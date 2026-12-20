@@ -11521,9 +11521,20 @@ function matchPassesFilters(m) {
   return true;
 }
 
+/** Data meczu (YYYY-MM-DD) + moment utworzenia → najnowsze na górze, niezależnie od kolejności w tablicy po merge z chmury. */
+function compareMatchesNewestFirst(a, b) {
+  const da = String(a?.date || '');
+  const db = String(b?.date || '');
+  if (da !== db) return da < db ? 1 : -1;
+  const ta = a?.createdAt || a?.firstSetStartedAt || 0;
+  const tb = b?.createdAt || b?.firstSetStartedAt || 0;
+  if (ta !== tb) return tb - ta;
+  return (b?.id || 0) - (a?.id || 0);
+}
+
 function getMatchesListForDisplay() {
-  if (!hasActiveMatchFilters()) return matches;
-  return matches.filter(matchPassesFilters);
+  const list = hasActiveMatchFilters() ? matches.filter(matchPassesFilters) : [...matches];
+  return list.sort(compareMatchesNewestFirst);
 }
 
 function getMatchesListLabel(list) {
@@ -11676,6 +11687,10 @@ function filterEntityHistoryMatches(matchList, filters, lockedParticipantIds = [
 }
 
 function resolveEntityHistoryBaseMatches(meta) {
+  return resolveEntityHistoryBaseMatchesUnsorted(meta).sort(compareMatchesNewestFirst);
+}
+
+function resolveEntityHistoryBaseMatchesUnsorted(meta) {
   if (!meta) return [];
   if (meta.type === 'player') {
     return matches.filter(m => playerSideInMatch(meta.playerId, m));
@@ -15680,13 +15695,28 @@ async function executeDeletePlayer({ useBiometric = false } = {}) {
   if (!playerId || !canDeletePlayer(player) || getPlayerLiveMatch(playerId)) return;
   try {
     await verifySecurityAction({ pinInputId: 'delete-player-pin', useBiometric });
+    // v316: admin usuwa też konto logowania w Supabase — inaczej zawodnik wracał po kolejnym logowaniu tym mailem.
+    let authDeleteFailed = false;
+    if (player.authUserId && isAppAdmin() && typeof BadmintonCloud !== 'undefined'
+      && BadmintonCloud.isConfigured() && BadmintonCloud.getUser()) {
+      try {
+        await BadmintonCloud.adminDeleteUser(player.authUserId);
+      } catch (err) {
+        console.warn('[admin_delete_user]', err);
+        authDeleteFailed = true;
+      }
+    }
     const result = deletePlayerById(playerId);
     if (!result.ok) throw new Error(result.error || 'Nie udało się usunąć zawodnika');
     deletePlayerOpen = false;
     deletePlayerId = null;
     openPlayerId = null;
     await persistLeagueDeletion();
-    showToast(player.isGuest ? 'Usunięto gościa' : 'Usunięto zawodnika', 'info');
+    if (authDeleteFailed) {
+      showToast('Usunięto zawodnika, ale konto logowania zostało w Supabase — usuń je w Authentication → Users', 'warn');
+    } else {
+      showToast(player.isGuest ? 'Usunięto gościa' : 'Usunięto zawodnika', 'info');
+    }
     render();
   } catch (err) {
     deletePlayerError = err.message || 'Nie udało się usunąć zawodnika';

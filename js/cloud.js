@@ -611,6 +611,14 @@
     setStatus('idle');
   }
 
+  /** Admin: usuwa konto logowania innego użytkownika (RPC admin_delete_user, v316). */
+  async function adminDeleteUser(targetUserId) {
+    const sb = getClient();
+    if (!sb) throw new Error('Synchronizacja nie jest skonfigurowana');
+    const { error } = await sb.rpc('admin_delete_user', { target_user_id: targetUserId });
+    if (error) throw error;
+  }
+
   function getAuthProvider() {
     if (!currentUser) return null;
     const identities = currentUser.identities || [];
@@ -825,6 +833,7 @@
     requestPasswordReset,
     updatePassword,
     deleteAccount,
+    adminDeleteUser,
     getAuthProvider,
     manualSync,
     forcePushState,

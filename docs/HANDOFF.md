@@ -12,9 +12,10 @@
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
 | **Ostatni push** | v315 — znacznik zaznaczenia meczu nie nachodzi na awatary |
-| **Cache PWA** | `sw.js` → `badminton-stats-v315`; `index.html` → `APP_CACHE_VER = '315'` |
-| **Skrypty** | `js/app.js?v=315`, `js/cloud.js?v=315`, `js/push.js?v=315`, `css/styles.css?v=315` |
-| **Wersja danych** | `STATE_VERSION = 26` w `js/app.js` |
+| **W przygotowaniu** | v316 (gałąź `fix/kolejnosc-meczow-usuwanie-konta`) — kolejność meczów, admin usuwa konto w Supabase |
+| **Cache PWA** | `sw.js` → `badminton-stats-v316`; `index.html` → `APP_CACHE_VER = '316'` |
+| **Skrypty** | `js/app.js?v=316`, `js/cloud.js?v=316`, `js/push.js?v=316`, `css/styles.css?v=316` |
+| **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
 
@@ -607,7 +608,8 @@ matchSeriesExpanded: Set<seriesId>
 | `manifest.json` | Ikony PWA |
 | `supabase/schema.sql` | Tabela `app_state` |
 | `supabase/league_schema.sql` | Tabela `league_state` + RLS |
-| `supabase/delete_account.sql` | RPC usuwania konta |
+| `supabase/delete_account.sql` | RPC usuwania własnego konta |
+| `supabase/admin_delete_user.sql` | RPC usuwania konta innego użytkownika przez admina (v316) |
 | `AGENTS.md` | Skrót dla agenta (odnośnik tutaj) |
 
 ---
@@ -671,6 +673,7 @@ matchSeriesExpanded: Set<seriesId>
 | v313 | **Sync claim do chmury:** push po przejęciu gościa nie blokowany jako „regresja”; merge graczy preferuje konto nad gościem; force push po claim / logowaniu |
 | v314 | **Zaznaczanie meczów:** fix `healOrphanUiState` kasującego tryb wyboru; `user-select: none` w apce (inputy bez zmian); long press bez zaznaczania tekstu |
 | v315 | **UI zaznaczania:** znacznik na pełnej karcie meczu przy dacie (nie na wysokości avatarów); większy lewy padding |
+| v316 | **Kolejność meczów:** lista i historia w profilach sortowane `compareMatchesNewestFirst` (data ↓, `createdAt` ↓) — wcześniej kolejność tablicy po merge z chmury (mecz z innego urządzenia lądował na końcu). **Usuwanie konta przez admina:** RPC `admin_delete_user` (`supabase/admin_delete_user.sql`) kasuje `auth.users` + `app_state`; wcześniej zostawało konto logowania i zawodnik wracał przy kolejnym logowaniu |
 
 ---
 
@@ -693,6 +696,8 @@ matchSeriesExpanded: Set<seriesId>
 15. **`mergePlanNotifications`** łączy lokalne i zdalne — usunięcie wymaga filtrowania + push; brak tombstone dla powiadomień
 16. **Statystyki:** `computePlayerStats` zwraca `{ singles, doubles, combined }` — nie traktuj wyniku jako płaskiego obiektu
 17. **Rotacja składów** — przycisk tylko w **aktywnym** deblu z ≥1 setem; znika po zakończeniu meczu
+18. **Kolejność `matches[]` nie jest gwarantowana** — merge z chmury dopisuje nowe mecze na końcu. Do wyświetlania zawsze sortuj (`compareMatchesNewestFirst`), nie polegaj na `unshift`
+19. **Usunięcie zawodnika z kontem** — sam tombstone nie wystarczy; konto w `auth.users` odtworzy zawodnika (`ensurePlayerForAuthUser`) przy logowaniu. Admin woła `admin_delete_user`
 
 ---
 
@@ -779,4 +784,4 @@ FAB (planowanie): tylko zalogowany zawodnik, zakładka mecze + planned
 
 ---
 
-*Ostatnia aktualizacja dokumentacji: lipiec 2026, cache v315, `STATE_VERSION` 27.*
+*Ostatnia aktualizacja dokumentacji: grudzień 2026, cache v316, `STATE_VERSION` 27.*
