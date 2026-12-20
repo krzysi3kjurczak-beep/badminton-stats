@@ -870,6 +870,38 @@ function applyMergedLiveSet(match, liveSet) {
   return m;
 }
 
+/**
+ * v318: czas w milisekundach (z ułamkiem sekundy). Wcześniej merge i tyknięcia zaokrąglały w dół
+ * i ustawiały punkt odniesienia na „teraz”, gubiąc do ~1 s przy każdym merge — telefony rozjeżdżały się.
+ */
+function clockElapsedMs(elapsedSec, tickAt, running) {
+  let ms = (elapsedSec || 0) * 1000;
+  if (running && tickAt) ms += Math.max(0, Date.now() - tickAt);
+  return ms;
+}
+
+function matchClockElapsedMs(m) {
+  if (!m?.matchClock || isManualArchiveMatch(m)) return 0;
+  const mc = m.matchClock;
+  return clockElapsedMs(mc.elapsedSec, mc.lastTickAt, mc.status === 'running');
+}
+
+function liveSetElapsedMs(m) {
+  if (!m?.liveSet) return 0;
+  return clockElapsedMs(m.liveSet.elapsedSec, m.liveSet.lastTickAt, m.liveSet.status === 'running');
+}
+
+function serveDuelElapsedMs(m) {
+  if (!m?.serveDuel) return 0;
+  return clockElapsedMs(m.serveDuel.serveSec, m.serveDuel.serveTickAt, true);
+}
+
+/** Rozbija ms na pełne sekundy + punkt odniesienia zachowujący ułamek. */
+function splitClockMs(ms, now, running) {
+  const sec = Math.floor(ms / 1000);
+  return { sec, tickAt: running ? now - (ms - sec * 1000) : null };
+}
+
 function mergeMatchTimings(local, remote, result) {
   if (!result || result.status !== 'active') return result;
   const l = local || {};
@@ -877,15 +909,16 @@ function mergeMatchTimings(local, remote, result) {
   const now = Date.now();
   const out = { ...result };
 
-  const maxMc = Math.max(getMatchClockElapsed(l), getMatchClockElapsed(r), getMatchClockElapsed(out));
+  const maxMcMs = Math.max(matchClockElapsedMs(l), matchClockElapsedMs(r), matchClockElapsedMs(out));
   const mcBase = out.matchClock || l.matchClock || r.matchClock;
   if (mcBase) {
     const status = mcBase.status || 'idle';
+    const mc = splitClockMs(maxMcMs, now, status === 'running');
     out.matchClock = {
       ...mcBase,
-      elapsedSec: maxMc,
+      elapsedSec: mc.sec,
       status,
-      lastTickAt: status === 'running' ? now : null,
+      lastTickAt: mc.tickAt,
       startedAt: mcBase.startedAt || l.matchClock?.startedAt || r.matchClock?.startedAt || null,
     };
   }
@@ -895,26 +928,27 @@ function mergeMatchTimings(local, remote, result) {
     const rn = r.liveSet;
     const sameSet = (!ln || ln.n === out.liveSet.n) && (!rn || rn.n === out.liveSet.n);
     if (sameSet) {
-      const maxPlay = Math.max(
-        ln?.n === out.liveSet.n ? getLiveSetElapsed(l) : 0,
-        rn?.n === out.liveSet.n ? getLiveSetElapsed(r) : 0,
-        getLiveSetElapsed(out),
+      const maxPlayMs = Math.max(
+        ln?.n === out.liveSet.n ? liveSetElapsedMs(l) : 0,
+        rn?.n === out.liveSet.n ? liveSetElapsedMs(r) : 0,
+        liveSetElapsedMs(out),
       );
       const maxServe = Math.max(ln?.serveSec || 0, rn?.serveSec || 0, out.liveSet.serveSec || 0);
       const status = out.liveSet.status;
+      const ls = splitClockMs(maxPlayMs, now, status === 'running');
       out.liveSet = {
         ...out.liveSet,
         serveSec: maxServe,
-        elapsedSec: maxPlay,
+        elapsedSec: ls.sec,
         status,
-        lastTickAt: status === 'running' ? now : null,
+        lastTickAt: ls.tickAt,
       };
     }
   }
 
   if (out.serveDuel) {
-    const maxServe = Math.max(getServeDuelElapsed(l), getServeDuelElapsed(r), getServeDuelElapsed(out));
-    out.serveDuel = { ...out.serveDuel, serveSec: maxServe, serveTickAt: now };
+    const sd = splitClockMs(Math.max(serveDuelElapsedMs(l), serveDuelElapsedMs(r), serveDuelElapsedMs(out)), now, true);
+    out.serveDuel = { ...out.serveDuel, serveSec: sd.sec, serveTickAt: sd.tickAt };
   }
 
   const maxRest = Math.max(getTimingRest(l), getTimingRest(r), getTimingRest(out));
@@ -6072,7 +6106,7 @@ function tickMatchClock(m) {
   const delta = Math.floor((now - m.matchClock.lastTickAt) / 1000);
   if (delta > 0) {
     m.matchClock.elapsedSec += delta;
-    m.matchClock.lastTickAt = now;
+    m.matchClock.lastTickAt += delta * 1000; // v318: zachowaj ułamek sekundy (bez dryfu między telefonami)
     saveState({ skipCloudPush: true });
   }
 }
@@ -6585,7 +6619,7 @@ function tickServeDuel(m) {
   const delta = Math.floor((now - m.serveDuel.serveTickAt) / 1000);
   if (delta > 0) {
     m.serveDuel.serveSec = (m.serveDuel.serveSec || 0) + delta;
-    m.serveDuel.serveTickAt = now;
+    m.serveDuel.serveTickAt += delta * 1000; // v318: bez gubienia ułamków
     saveState({ skipCloudPush: true });
     if (matchInfoOpen) updateLiveTimingDOM(m);
     if (openMatchId === m.id) updateMatchDetailLiveBadge(m);
@@ -6637,7 +6671,7 @@ function tickLiveSet(m) {
   const delta = Math.floor((now - (m.liveSet.lastTickAt || now)) / 1000);
   if (delta > 0) {
     m.liveSet.elapsedSec = (m.liveSet.elapsedSec || 0) + delta;
-    m.liveSet.lastTickAt = now;
+    m.liveSet.lastTickAt += delta * 1000; // v318: bez gubienia ułamków
     saveState({ skipCloudPush: true });
     updateSetPlayClock(m);
     if (matchInfoOpen) updateLiveTimingDOM(m);

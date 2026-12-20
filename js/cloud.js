@@ -15,6 +15,50 @@
   let leagueChannel = null;
   let applyingRemoteLeague = false;
 
+  /**
+   * v318 — oszczędzanie transferu (egress) bez spowalniania synchronizacji:
+   * - leagueRowCache: ostatnia znana wersja wiersza league_state (z pobrania, Realtime lub własnego pusha).
+   *   pullFromLeague() najpierw pyta tylko o updated_at; pełny payload (~600 kB) pobiera tylko gdy się zmienił.
+   * - lastSyncedLeagueFp: odcisk ligi bez tykających pól zegarów. Cichy push co 4 s (pushLeagueQuiet)
+   *   pomija wysyłkę, gdy lokalnie nic się nie zmieniło poza zegarem (każde urządzenie liczy zegar samo).
+   */
+  let leagueRowCache = null;
+  let lastSyncedLeagueFp = null;
+  const VOLATILE_LEAGUE_KEYS = new Set(['elapsedSec', 'lastTickAt', 'serveSec', 'serveTickAt']);
+
+  function cloneJson(value) {
+    if (value == null) return value;
+    if (typeof structuredClone === 'function') return structuredClone(value);
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function rememberLeagueRow(row) {
+    if (!row?.payload) return;
+    leagueRowCache = {
+      updatedAtMs: parseCloudTime(row.updated_at),
+      updated_at: row.updated_at,
+      payload: cloneJson(row.payload),
+    };
+  }
+
+  function leagueFingerprint(league) {
+    if (!league) return null;
+    try {
+      return JSON.stringify(league, (k, v) => (VOLATILE_LEAGUE_KEYS.has(k) ? undefined : v));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** Czy lokalna liga nie ma zmian niewysłanych do chmury (pomijając zegary). */
+  function isLocalLeagueClean() {
+    return lastSyncedLeagueFp !== null && leagueFingerprint(getLeagueState()) === lastSyncedLeagueFp;
+  }
+
+  function markLeagueSynced(league) {
+    lastSyncedLeagueFp = leagueFingerprint(league || getLeagueState());
+  }
+
   function cfg() {
     return window.APP_CONFIG || {};
   }
@@ -210,7 +254,7 @@
     return data;
   }
 
-  async function pullFromLeague() {
+  async function pullFromLeagueFull() {
     const sb = getClient();
     const { data, error } = await sb
       .from('league_state')
@@ -218,7 +262,26 @@
       .eq('league_id', leagueId())
       .maybeSingle();
     if (error) throw error;
+    rememberLeagueRow(data);
     return data;
+  }
+
+  /** Najpierw tylko updated_at (kilkadziesiąt bajtów); pełny payload tylko gdy chmura się zmieniła. */
+  async function pullFromLeague() {
+    if (leagueRowCache) {
+      const sb = getClient();
+      const { data, error } = await sb
+        .from('league_state')
+        .select('updated_at')
+        .eq('league_id', leagueId())
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      if (parseCloudTime(data.updated_at) === leagueRowCache.updatedAtMs) {
+        return { payload: cloneJson(leagueRowCache.payload), updated_at: leagueRowCache.updated_at };
+      }
+    }
+    return pullFromLeagueFull();
   }
 
   async function pushToCloud(userId, payload) {
@@ -260,6 +323,8 @@
       updated_at: updatedAt,
     });
     if (error) throw error;
+    rememberLeagueRow({ payload, updated_at: updatedAt });
+    markLeagueSynced(payload);
     setSyncMeta({
       lastLeaguePushedAt: Date.now(),
       leagueCloudUpdatedAt: updatedAt,
@@ -291,11 +356,13 @@
       }, payload => {
         const row = payload.new;
         if (!row?.payload) return;
+        rememberLeagueRow(row);
         const meta = getSyncMeta();
         if (row.updated_at && row.updated_at === meta.leagueCloudUpdatedAt) return;
         applyingRemoteLeague = true;
         try {
           const localLeague = getLeagueState();
+          const wasClean = lastSyncedLeagueFp !== null && leagueFingerprint(localLeague) === lastSyncedLeagueFp;
           const cloudReset = row.payload.leagueResetAt || 0;
           const localReset = localLeague.leagueResetAt || 0;
           const cloudUpdatedAt = parseCloudTime(row.updated_at);
@@ -305,6 +372,7 @@
           );
           if (!apply) return;
           hooks.applyLeagueState(row.payload, { merge });
+          if (wasClean) markLeagueSynced();
           setSyncMeta({
             leagueCloudUpdatedAt: row.updated_at,
             lastLeaguePulledAt: Date.now(),
@@ -339,8 +407,10 @@
     const localReset = localLeague.leagueResetAt || 0;
     const lm = localLeague.matches?.length || 0;
     const cm = cloudPayload.matches?.length || 0;
+    const wasClean = lastSyncedLeagueFp !== null && leagueFingerprint(localLeague) === lastSyncedLeagueFp;
     if (cm > 0 && lm === 0) {
       hooks.applyLeagueState(cloudPayload, { merge: false, cloudSync: true });
+      markLeagueSynced();
       setSyncMeta({
         leagueCloudUpdatedAt: leagueRow.updated_at,
         lastLeaguePulledAt: Date.now(),
@@ -354,6 +424,7 @@
     );
     if (!apply) return false;
     hooks.applyLeagueState(cloudPayload, { merge, cloudSync: true });
+    if (wasClean || !merge) markLeagueSynced();
     setSyncMeta({
       leagueCloudUpdatedAt: leagueRow.updated_at,
       lastLeaguePulledAt: Date.now(),
@@ -774,6 +845,8 @@
     if (!navigator.onLine) return;
     try {
       await mergeLeagueFromCloud();
+      // v318: nic nowego lokalnie (poza tykającym zegarem) → nie wysyłaj 600 kB co 4 s.
+      if (isLocalLeagueClean()) return;
       const league = getLeagueState();
       const leagueRow = await pullFromLeague();
       if (!isLeagueRegression(league, leagueRow?.payload)) {

@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v316 — kolejność meczów, admin usuwa konto w Supabase (v317 w przygotowaniu: fix blokady pusha przy usuwaniu) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v317`; `index.html` → `APP_CACHE_VER = '317'` |
-| **Skrypty** | `js/app.js?v=317`, `js/cloud.js?v=317`, `js/push.js?v=317`, `css/styles.css?v=317` |
+| **Ostatni push** | v317 — fix blokady pusha przy usuwaniu (v318 w przygotowaniu: oszczędzanie transferu Supabase) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v318`; `index.html` → `APP_CACHE_VER = '318'` |
+| **Skrypty** | `js/app.js?v=318`, `js/cloud.js?v=318`, `js/push.js?v=318`, `css/styles.css?v=318` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -672,6 +672,7 @@ matchSeriesExpanded: Set<seriesId>
 | v313 | **Sync claim do chmury:** push po przejęciu gościa nie blokowany jako „regresja”; merge graczy preferuje konto nad gościem; force push po claim / logowaniu |
 | v314 | **Zaznaczanie meczów:** fix `healOrphanUiState` kasującego tryb wyboru; `user-select: none` w apce (inputy bez zmian); long press bez zaznaczania tekstu |
 | v315 | **UI zaznaczania:** znacznik na pełnej karcie meczu przy dacie (nie na wysokości avatarów); większy lewy padding |
+| v318 | **Oszczędzanie transferu Supabase (egress) bez spowolnienia syncu:** `pullFromLeague()` najpierw pyta tylko o `updated_at`, pełny payload (~620 kB) tylko gdy się zmienił (`leagueRowCache`, zasilany też z Realtime i własnego pusha). Cichy push co 4 s (`pushLeagueQuiet`) pomija wysyłkę, gdy zmieniły się tylko zegary (`elapsedSec`, `lastTickAt`, `serveSec`, `serveTickAt` — odcisk `leagueFingerprint`). Akcje użytkownika (`flushPush`, `immediatePush`) bez zmian — wysyłane od razu. Symulacja: 44 → 2 pełne pobrania, 14 → 3 zapisy. **Zegary bez dryfu:** tyknięcia przesuwają `lastTickAt += delta*1000`, a `mergeMatchTimings` liczy w ms (`splitClockMs`) zamiast zaokrąglać i ustawiać „teraz” — wcześniej ~21 s straty na 10 min przy nierównym tykaniu |
 | v317 | **Fix usuwania (sync):** `isLeagueRegression` liczy chmurę bez encji z lokalnym tombstone (`withoutLocallyDeleted`) — wcześniej każde usunięcie zawodnika/meczu/drużyny blokowało push i usunięty wracał po odświeżeniu. `removePlayerFromData` daje tombstone także meczom i drużynom, które znikają razem z zawodnikiem |
 | v316 | **Kolejność meczów:** lista i historia w profilach sortowane `compareMatchesNewestFirst` (data ↓, `createdAt` ↓) — wcześniej kolejność tablicy po merge z chmury (mecz z innego urządzenia lądował na końcu). **Usuwanie konta przez admina:** RPC `admin_delete_user` (`supabase/admin_delete_user.sql`) kasuje `auth.users` + `app_state`; wcześniej zostawało konto logowania i zawodnik wracał przy kolejnym logowaniu |
 
@@ -698,6 +699,7 @@ matchSeriesExpanded: Set<seriesId>
 17. **Rotacja składów** — przycisk tylko w **aktywnym** deblu z ≥1 setem; znika po zakończeniu meczu
 18. **Kolejność `matches[]` nie jest gwarantowana** — merge z chmury dopisuje nowe mecze na końcu. Do wyświetlania zawsze sortuj (`compareMatchesNewestFirst`), nie polegaj na `unshift`
 19. **Usunięcie zawodnika z kontem** — sam tombstone nie wystarczy; konto w `auth.users` odtworzy zawodnika (`ensurePlayerForAuthUser`) przy logowaniu. Admin woła `admin_delete_user`
+20. **Limit egress Supabase (Free: 5 GB/mies.)** — liga to jeden JSON ~620 kB; każdy upsert jest rozsyłany przez Realtime do wszystkich urządzeń. Nie dodawaj pełnych pobrań ani pushy w pętlach; korzystaj z `pullFromLeague()` (cache + `updated_at`). Nowe pola tykające co sekundę dopisz do `VOLATILE_LEAGUE_KEYS` w `cloud.js`
 
 ---
 
@@ -784,4 +786,4 @@ FAB (planowanie): tylko zalogowany zawodnik, zakładka mecze + planned
 
 ---
 
-*Ostatnia aktualizacja dokumentacji: grudzień 2026, cache v317, `STATE_VERSION` 27.*
+*Ostatnia aktualizacja dokumentacji: grudzień 2026, cache v318, `STATE_VERSION` 27.*
