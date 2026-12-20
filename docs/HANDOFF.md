@@ -1,6 +1,6 @@
-# Handoff — Badminton App (lipiec 2026)
+﻿# Handoff â€” Badminton App (lipiec 2026)
 
-**Dla nowego agenta:** przeczytaj ten plik **w całości** przed zmianami. To jedyne źródło prawdy o projekcie. Po większych zmianach **zaktualizuj ten dokument** i podbij cache (checklist na końcu). Skrót: `AGENTS.md`.
+**Dla nowego agenta:** przeczytaj ten plik **w caĹ‚oĹ›ci** przed zmianami. To jedyne ĹşrĂłdĹ‚o prawdy o projekcie. Po wiÄ™kszych zmianach **zaktualizuj ten dokument** i podbij cache (checklist na koĹ„cu). SkrĂłt: `AGENTS.md`.
 
 ---
 
@@ -10,36 +10,36 @@
 |----|--------|
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
-| **Gałąź** | `main` |
-| **Ostatni push** | v318 — oszczędzanie transferu Supabase + zegary bez dryfu (v319 w przygotowaniu: zdjęcia w Storage) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v319`; `index.html` → `APP_CACHE_VER = '319'` |
-| **Skrypty** | `js/app.js?v=319`, `js/cloud.js?v=319`, `js/push.js?v=319`, `css/styles.css?v=319` |
+| **GaĹ‚Ä…Ĺş** | `main` |
+| **Ostatni push** | v318 â€” oszczÄ™dzanie transferu Supabase + zegary bez dryfu (v319 w przygotowaniu: zdjÄ™cia w Storage) |
+| **Cache PWA** | `sw.js` â†’ `badminton-stats-v320`; `index.html` â†’ `APP_CACHE_VER = '320'` |
+| **Skrypty** | `js/app.js?v=320`, `js/cloud.js?v=320`, `js/push.js?v=320`, `css/styles.css?v=320` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
-| **Język UI** | Polski |
+| **JÄ™zyk UI** | Polski |
 
-Lokalny dev: `node serve.js` → otwórz IP:3456 na telefonie (ta sama sieć Wi‑Fi).
+Lokalny dev: `node serve.js` â†’ otwĂłrz IP:3456 na telefonie (ta sama sieÄ‡ Wiâ€‘Fi).
 
 ---
 
 ## Architektura (jednym zdaniem)
 
-Jednoplikowa aplikacja **HTML + CSS + vanilla JS** (bez bundlera): stan w `localStorage`, opcjonalna synchronizacja **Supabase** (profil + wspólna liga), render przez `innerHTML` + delegacja zdarzeń na `#content`.
+Jednoplikowa aplikacja **HTML + CSS + vanilla JS** (bez bundlera): stan w `localStorage`, opcjonalna synchronizacja **Supabase** (profil + wspĂłlna liga), render przez `innerHTML` + delegacja zdarzeĹ„ na `#content`.
 
 ```
 index.html
-  ├── css/styles.css
-  ├── js/config.js          (URL + anon key Supabase — gitignored w produkcji użytkownika)
-  ├── js/cloud.js           (auth, push/pull, realtime league_state)
-  └── js/app.js             (~17k linii: UI, mecze live, statystyki, planowanie, powiadomienia, merge)
-  ├── js/push.js            (Web Push: rejestracja subskrypcji, lokalny push)
+  â”śâ”€â”€ css/styles.css
+  â”śâ”€â”€ js/config.js          (URL + anon key Supabase â€” gitignored w produkcji uĹĽytkownika)
+  â”śâ”€â”€ js/cloud.js           (auth, push/pull, realtime league_state)
+  â””â”€â”€ js/app.js             (~17k linii: UI, mecze live, statystyki, planowanie, powiadomienia, merge)
+  â”śâ”€â”€ js/push.js            (Web Push: rejestracja subskrypcji, lokalny push)
 sw.js                       (service worker, precache)
 manifest.json               (PWA)
 supabase/*.sql              (schema bazy)
 docs/                       (ten plik + setup Supabase/Google)
 ```
 
-**Brak frameworka, brak testów automatycznych, brak TypeScript.**
+**Brak frameworka, brak testĂłw automatycznych, brak TypeScript.**
 
 ---
 
@@ -47,40 +47,40 @@ docs/                       (ten plik + setup Supabase/Google)
 
 ### Lokalnie (`localStorage`)
 
-| Klucz | Zawartość |
+| Klucz | ZawartoĹ›Ä‡ |
 |-------|-----------|
-| `badminton-app-state` | Cały stan aplikacji (liga + sesja) |
-| `badminton-ui-state` | UI: zakładka, otwarty mecz, profil, `reopenMatchEdit` |
+| `badminton-app-state` | CaĹ‚y stan aplikacji (liga + sesja) |
+| `badminton-ui-state` | UI: zakĹ‚adka, otwarty mecz, profil, `reopenMatchEdit` |
 | `badminton-sync-meta` | Metadane syncu chmurowego (legacy); od v299 per konto: `badminton-sync-meta:<user_id>` |
 | `badminton-biometric-store` | WebAuthn credential IDs per user |
 | `badminton-install-dismiss` | Ukrycie banera instalacji PWA |
 
 ### `sessionStorage`
 
-| Klucz | Zawartość |
+| Klucz | ZawartoĹ›Ä‡ |
 |-------|-----------|
-| `badminton-pending-claim` | `{ playerId, token }` — deep link przejęcia gościa |
-| `badminton-pending-join` | `{ token }` — deep link zaproszenia do ligi |
-| `badminton-pending-plan` | `{ token }` — deep link planowania treningu (`?plan=`) |
-| `badminton-app-role` | `'spectator'` \| `'player'` — wybór roli z ekranu powitalnego (tylko `sessionStorage`) |
+| `badminton-pending-claim` | `{ playerId, token }` â€” deep link przejÄ™cia goĹ›cia |
+| `badminton-pending-join` | `{ token }` â€” deep link zaproszenia do ligi |
+| `badminton-pending-plan` | `{ token }` â€” deep link planowania treningu (`?plan=`) |
+| `badminton-app-role` | `'spectator'` \| `'player'` â€” wybĂłr roli z ekranu powitalnego (tylko `sessionStorage`) |
 | `badminton-serve-picker-match` | ID meczu z aktywnym serve pickerem |
-| `badminton-referee-session` | `{ matchId, joinedAt }` — aktywna sesja trybu sędziego (link `?referee=` lub po zatwierdzeniu prośby) |
-| `badminton-pending-referee` | ID meczu z URL `?referee=` przed wejściem w sesję |
+| `badminton-referee-session` | `{ matchId, joinedAt }` â€” aktywna sesja trybu sÄ™dziego (link `?referee=` lub po zatwierdzeniu proĹ›by) |
+| `badminton-pending-referee` | ID meczu z URL `?referee=` przed wejĹ›ciem w sesjÄ™ |
 
 ### Supabase (gdy `js/config.js` skonfigurowany)
 
-| Tabela | Zawartość |
+| Tabela | ZawartoĹ›Ä‡ |
 |--------|-----------|
-| `app_state` | `user_id` → JSON profilu (`userSession`, `pinHash`, powiadomienia) |
-| `league_state` | `league_id = 'default'` → JSON ligi (`players`, `teams`, `matches`, `plannedSessions`, **`planNotifications`**, **`pushSubscriptions`**, `tombstones`, `signupInvites`, `leagueResetAt`) |
+| `app_state` | `user_id` â†’ JSON profilu (`userSession`, `pinHash`, powiadomienia) |
+| `league_state` | `league_id = 'default'` â†’ JSON ligi (`players`, `teams`, `matches`, `plannedSessions`, **`planNotifications`**, **`pushSubscriptions`**, `tombstones`, `signupInvites`, `leagueResetAt`) |
 
-**Realtime:** subskrypcja zmian `league_state` → `applyLeagueState` z `merge: false` gdy `cloud.leagueResetAt > local`.
+**Realtime:** subskrypcja zmian `league_state` â†’ `applyLeagueState` z `merge: false` gdy `cloud.leagueResetAt > local`.
 
-**Usuwanie (v21+):** `recordLeagueTombstone()` + filtrowanie przed merge — tombstone zawsze wygrywa. Push ligi przez `exportLeagueState()`.
+**Usuwanie (v21+):** `recordLeagueTombstone()` + filtrowanie przed merge â€” tombstone zawsze wygrywa. Push ligi przez `exportLeagueState()`.
 
-**Wyzeruj ligę (v22+):** zostają tylko zawodnicy z `authUserId`; `leagueResetAt` wymusza pełne nadpisanie u wszystkich klientów (bez merge ze starym localStorage). ~~Admin v229: jednorazowy `adminRepairLeagueOnce()`~~ — **usunięte v259** (kasowało ligę przy pierwszym logowaniu admina na nowym urządzeniu). SQL awaryjny: `supabase/league_reset_keep_accounts.sql`.
+**Wyzeruj ligÄ™ (v22+):** zostajÄ… tylko zawodnicy z `authUserId`; `leagueResetAt` wymusza peĹ‚ne nadpisanie u wszystkich klientĂłw (bez merge ze starym localStorage). ~~Admin v229: jednorazowy `adminRepairLeagueOnce()`~~ â€” **usuniÄ™te v259** (kasowaĹ‚o ligÄ™ przy pierwszym logowaniu admina na nowym urzÄ…dzeniu). SQL awaryjny: `supabase/league_reset_keep_accounts.sql`.
 
-**Bez `config.js`:** tylko lokalnie; `matchPermissionsActive()` zwraca `false` → edycja meczów dla wszystkich.
+**Bez `config.js`:** tylko lokalnie; `matchPermissionsActive()` zwraca `false` â†’ edycja meczĂłw dla wszystkich.
 
 Instrukcje setup: `docs/SUPABASE-SETUP.md`, `docs/GOOGLE-LOGIN.md`.
 
@@ -94,14 +94,14 @@ Instrukcje setup: `docs/SUPABASE-SETUP.md`, `docs/GOOGLE-LOGIN.md`.
 {
   id: number,                    // kolejne int, unikalne
   displayName: string,           // unikalne case-insensitive w lidze
-  isGuest?: boolean,             // gość bez konta
+  isGuest?: boolean,             // goĹ›Ä‡ bez konta
   authUserId?: string,           // UUID Supabase po rejestracji
   avatarUrl?: string,            // data URL lub URL
-  createdByPlayerId?: number,  // kto dodał gościa
-  pendingClaim?: {               // zaproszenie gościa → pełne konto
+  createdByPlayerId?: number,  // kto dodaĹ‚ goĹ›cia
+  pendingClaim?: {               // zaproszenie goĹ›cia â†’ peĹ‚ne konto
     token: string,
     createdAt: number,
-    email?: string,              // opcjonalne wiązanie (rzadko używane)
+    email?: string,              // opcjonalne wiÄ…zanie (rzadko uĹĽywane)
     lastSharedAt?: number,
     lastSharedVia?: string,
   },
@@ -109,7 +109,7 @@ Instrukcje setup: `docs/SUPABASE-SETUP.md`, `docs/GOOGLE-LOGIN.md`.
 }
 ```
 
-### Drużyna (`teams[]`)
+### DruĹĽyna (`teams[]`)
 
 ```js
 { id, name, avatarUrl?, playerIds: [id1, id2], updatedAt? }
@@ -120,7 +120,7 @@ Instrukcje setup: `docs/SUPABASE-SETUP.md`, `docs/GOOGLE-LOGIN.md`.
 ```js
 {
   id, date, teamA: [playerId...], teamB: [...],
-  scoreA, scoreB,              // liczba WYGRANYCH setów (nie punkty!)
+  scoreA, scoreB,              // liczba WYGRANYCH setĂłw (nie punkty!)
   status: 'active' | 'finished',
   result?: 'win' | 'draw',
   winnerId?: number,
@@ -129,12 +129,12 @@ Instrukcje setup: `docs/SUPABASE-SETUP.md`, `docs/GOOGLE-LOGIN.md`.
   matchClock?: { elapsedSec, status: 'idle'|'running'|'stopped', lastTickAt, startedAt },
   matchTiming?: { restSec, breakPeriods[], phase, phaseStartedAt },
   firstSetStartedAt?, warmupStartedAt?,
-  liveSet?: LiveSet,          // trwający set (tylko gdy active)
+  liveSet?: LiveSet,          // trwajÄ…cy set (tylko gdy active)
   serveDuel?: { startedAt, serveSec, serveTickAt, startedByPlayerId },
   teamMeta?: { A: { name?, avatarUrl?, teamId? }, B: {...} },  // deble
-  tempGuests?: { [negativeId]: 'Imię' },  // goście tymczasowi w trakcie meczu
+  tempGuests?: { [negativeId]: 'ImiÄ™' },  // goĹ›cie tymczasowi w trakcie meczu
   isArchive?: boolean,
-  rotationSessionId?: number,     // ID korzenia serii (debel rotacja składów)
+  rotationSessionId?: number,     // ID korzenia serii (debel rotacja skĹ‚adĂłw)
   rotationFromMatchId?: number,   // poprzedni mecz w serii
   planMeta?: { sessionId, slotId, token? },  // mecz utworzony z planowania
   refereePlayerId?, refereeGuest?, refereeGuestName?, refereeRecord?,
@@ -172,9 +172,9 @@ Instrukcje setup: `docs/SUPABASE-SETUP.md`, `docs/GOOGLE-LOGIN.md`.
   scheduledAt,                  // ISO datetime
   placeId,                      // PLAN_VENUES (hardcoded)
   defaultFormat: 'singles' | 'doubles',
-  courtCount: 1–4,
+  courtCount: 1â€“4,
   status: 'open' | 'started' | 'cancelled',
-  pool: [playerId],             // wielokortowość: zapis przez link
+  pool: [playerId],             // wielokortowoĹ›Ä‡: zapis przez link
   slots: [{
     id, label, format,
     teamA: (id|null)[], teamB: (id|null)[],
@@ -184,16 +184,16 @@ Instrukcje setup: `docs/SUPABASE-SETUP.md`, `docs/GOOGLE-LOGIN.md`.
 }
 ```
 
-**Flow:** FAB tylko w Planowaniu (konto wymagane) → link → logowanie → dołączenie (singiel 1 kort: auto A/B; debel 1 kort: wybór strony; multi: pula) → organizator przypisuje z puli → start pełnego kortu tworzy normalny `match`.
+**Flow:** FAB tylko w Planowaniu (konto wymagane) â†’ link â†’ logowanie â†’ doĹ‚Ä…czenie (singiel 1 kort: auto A/B; debel 1 kort: wybĂłr strony; multi: pula) â†’ organizator przypisuje z puli â†’ start peĹ‚nego kortu tworzy normalny `match`.
 
 ### Powiadomienia in-app (`planNotifications[]`, v246+)
 
-Przechowywane w **stanie ligi** (sync między urządzeniami). To **nie** osobna tabela — tablica w `league_state.payload`.
+Przechowywane w **stanie ligi** (sync miÄ™dzy urzÄ…dzeniami). To **nie** osobna tabela â€” tablica w `league_state.payload`.
 
 ```js
 {
   id: number,
-  type: string,           // patrz lista typów poniżej
+  type: string,           // patrz lista typĂłw poniĹĽej
   playerId: number,       // odbiorca
   sessionId?, matchId?, token?, joinToken?,
   fromPlayerId?, joinPlayerId?,
@@ -203,19 +203,19 @@ Przechowywane w **stanie ligi** (sync między urządzeniami). To **nie** osobna 
 
 **Typy aktywne:** `invite`, `league_invite`, `join`, `plan_updated`, `plan_cancelled`, `plan_started`, `plan_assigned`, `plan_leave`, `plan_reminder_24h`, `plan_reminder_2h`, `match_finished_won`, `match_finished_lost`, `match_finished_draw`, `win_streak`, `referee_request`, `referee_approved`, `referee_rejected`.
 
-**Wyłączone / ukryte:** `match_set_won`, `match_set_lost` — nie generowane (v267).
+**WyĹ‚Ä…czone / ukryte:** `match_set_won`, `match_set_lost` â€” nie generowane (v267).
 
 **Kluczowe funkcje:** `queueLeagueNotification()`, `processIncomingPlanNotifications()`, `showNotifFloatingBanner()`, `openPlanNotification()`, `deletePlanNotificationsByIds()`.
 
-**Push:** `dispatchPlanPush()` → Edge Function `send-push`; lokalnie `showLocalPlanPush()` + baner 4 s gdy apka widoczna.
+**Push:** `dispatchPlanPush()` â†’ Edge Function `send-push`; lokalnie `showLocalPlanPush()` + baner 4 s gdy apka widoczna.
 
-**Preferencje kategorii (v297+):** profil → „Włącz powiadomienia” (od razu panel checkboxów) → „Zarządzaj powiadomieniami”. Grupy: `invites`, `plans`, `matches`. Sędziowanie zawsze włączone. Zapis w `userSession.notificationPrefs` + kopia na `player.notificationPrefs`.
+**Preferencje kategorii (v297+):** profil â†’ â€žWĹ‚Ä…cz powiadomieniaâ€ť (od razu panel checkboxĂłw) â†’ â€žZarzÄ…dzaj powiadomieniamiâ€ť. Grupy: `invites`, `plans`, `matches`. SÄ™dziowanie zawsze wĹ‚Ä…czone. Zapis w `userSession.notificationPrefs` + kopia na `player.notificationPrefs`.
 
 **Kluczowe funkcje (v297):** `normalizeNotificationPrefs()`, `shouldDeliverNotificationToPlayer()`, `renderProfileNotificationsCard()`.
 
 ### `pushSubscriptions` (v250+)
 
-Mapa `{ [playerId]: PushSubscriptionJSON }` w stanie ligi — używana przez backend do wysyłki Web Push.
+Mapa `{ [playerId]: PushSubscriptionJSON }` w stanie ligi â€” uĹĽywana przez backend do wysyĹ‚ki Web Push.
 
 ### `userSession`
 
@@ -238,208 +238,208 @@ Mapa `{ [playerId]: PushSubscriptionJSON }` w stanie ligi — używana przez bac
 
 ## Autentykacja i onboarding
 
-### Ekran powitalny (wybór roli) — v153
+### Ekran powitalny (wybĂłr roli) â€” v153
 
-Przed logowaniem użytkownik **musi wybrać rolę** (`sessionStorage` → `badminton-app-role`):
+Przed logowaniem uĹĽytkownik **musi wybraÄ‡ rolÄ™** (`sessionStorage` â†’ `badminton-app-role`):
 
-| Rola | Wartość | Zachowanie |
+| Rola | WartoĹ›Ä‡ | Zachowanie |
 |------|---------|------------|
-| **Kibic** | `spectator` | Bez logowania; zakładki **Statystyki** + **Mecze**; **Zawodnicy** ukryci; brak FAB; brak profili; nagłówek „Zaloguj się i graj” |
-| **Zawodnik** | `player` | Bramka logowania (`renderAuthScreen` z chmurą lub `renderPlayerLocalAuthScreen` bez `config.js`) |
+| **Kibic** | `spectator` | Bez logowania; zakĹ‚adki **Statystyki** + **Mecze**; **Zawodnicy** ukryci; brak FAB; brak profili; nagĹ‚Ăłwek â€žZaloguj siÄ™ i grajâ€ť |
+| **Zawodnik** | `player` | Bramka logowania (`renderAuthScreen` z chmurÄ… lub `renderPlayerLocalAuthScreen` bez `config.js`) |
 
-**Kiedy welcome:** cold start (brak roli), po **każdym wylogowaniu** (`clearSessionRole()`), po zamknięciu apki.
+**Kiedy welcome:** cold start (brak roli), po **kaĹĽdym wylogowaniu** (`clearSessionRole()`), po zamkniÄ™ciu apki.
 
-**Funkcje:** `needsWelcomeScreen()`, `shouldShowPlayerAuthChrome()`, `isSpectatorMode()`, `enforceSpectatorTabAccess()`, `canCreateMatch()` → `false` dla kibica.
+**Funkcje:** `needsWelcomeScreen()`, `shouldShowPlayerAuthChrome()`, `isSpectatorMode()`, `enforceSpectatorTabAccess()`, `canCreateMatch()` â†’ `false` dla kibica.
 
-**Deep linki `?claim=` / `?join=`:** welcome z wyróżnioną kartą „Graj jako zawodnik” + baner zaproszenia (nie pomijają welcome).
+**Deep linki `?claim=` / `?join=`:** welcome z wyrĂłĹĽnionÄ… kartÄ… â€žGraj jako zawodnikâ€ť + baner zaproszenia (nie pomijajÄ… welcome).
 
 ### Bramka logowania (po wyborze zawodnika)
 
-- `shouldShowPlayerAuthChrome()` — rola `player`, brak `userSession.loggedIn`
-- `shouldShowAuthChrome()` — alias do powyższego
-- `needsInviteAuthScreen()` — deep link w sesji (baner na welcome/auth)
-- Bez Supabase: `renderPlayerLocalAuthScreen()` — „Kontynuuj lokalnie” + hint o `config.js`
+- `shouldShowPlayerAuthChrome()` â€” rola `player`, brak `userSession.loggedIn`
+- `shouldShowAuthChrome()` â€” alias do powyĹĽszego
+- `needsInviteAuthScreen()` â€” deep link w sesji (baner na welcome/auth)
+- Bez Supabase: `renderPlayerLocalAuthScreen()` â€” â€žKontynuuj lokalnieâ€ť + hint o `config.js`
 
 ### Rejestracja e-mail
 
-- **Confirm email OFF** w Supabase (Providers → Email) — konto aktywne od razu po e-mail + hasło + PIN
-- `completeEmailRegistration()` → `signUpWithEmail()`; jeśli brak sesji, fallback `signInWithPassword()`
-- Walidacja po polsku (`formatAuthError`, `novalidate` na formularzu); kostka losuje hasło (jak przy nazwie drużyny)
-- PIN 4 cyfry przy rejestracji → `setUserPin()` po pierwszym logowaniu
-- Google OAuth: `signInWithGoogle()` — nie działa w webview Messengera/Instagram (`isInAppBrowser()` → ostrzeżenie)
+- **Confirm email OFF** w Supabase (Providers â†’ Email) â€” konto aktywne od razu po e-mail + hasĹ‚o + PIN
+- `completeEmailRegistration()` â†’ `signUpWithEmail()`; jeĹ›li brak sesji, fallback `signInWithPassword()`
+- Walidacja po polsku (`formatAuthError`, `novalidate` na formularzu); kostka losuje hasĹ‚o (jak przy nazwie druĹĽyny)
+- PIN 4 cyfry przy rejestracji â†’ `setUserPin()` po pierwszym logowaniu
+- Google OAuth: `signInWithGoogle()` â€” nie dziaĹ‚a w webview Messengera/Instagram (`isInAppBrowser()` â†’ ostrzeĹĽenie)
 
-### Przejęcie konta gościa (`?claim=PLAYER_ID&t=TOKEN`)
+### PrzejÄ™cie konta goĹ›cia (`?claim=PLAYER_ID&t=TOKEN`)
 
-1. `parseClaimFromUrl()` → `sessionStorage` + `inviteAuthMode = 'guest'` + rola `player` (pomija welcome i kibica)
-2. Od razu ekran auth (Google + e-mail) — bez welcome i kibica; domyślnie zakładka „Załóż konto”
-3. Po rejestracji/logowaniu: `tryApplyGuestClaim(user)` w `finishAuthSession()` (`allowGuestClaim: true`) — **nie** przy samym otwarciu linku
+1. `parseClaimFromUrl()` â†’ `sessionStorage` + `inviteAuthMode = 'guest'` + rola `player` (pomija welcome i kibica)
+2. Od razu ekran auth (Google + e-mail) â€” bez welcome i kibica; domyĹ›lnie zakĹ‚adka â€žZaĹ‚ĂłĹĽ kontoâ€ť
+3. Po rejestracji/logowaniu: `tryApplyGuestClaim(user)` w `finishAuthSession()` (`allowGuestClaim: true`) â€” **nie** przy samym otwarciu linku
    - Ten sam `player.id`, `isGuest=false`, `authUserId=user.id`
-   - Mecze/statystyki/drużyny zostają (ID się nie zmienia)
-   - **Jednorazowe** — po claim token nieważny
-   - Przy linku na nowym urządzeniu: bez lokalnego gościa rejestracja **czeka** na sync ligi (`claimPending`); po `applyLeagueStateUiFromCloud()` → `tryRetryGuestClaimAfterLeagueSync()`
-   - Przy aktywnym `?claim=` nie tworzy nowego zawodnika — czeka na sync lub łączy z gościem po tokenie z linku
-   - Token z linku działa nawet gdy `pendingClaim` nie zdążył zsynchronizować się z chmury
-   - Po błędnym utworzeniu duplikatu: `repairFailedGuestClaimMerges()` łączy gościa ze statystykami z pustym kontem (np. Milan/Mlian)
-   - Przy aktywnym `?claim=` nie łączy gościa po samym imieniu — tylko po tokenie z URL
-   - Zalogowany użytkownik z profilem otwierający link testowy — claim ignorowany (gość zostaje gościem)
-4. Admin w profilu gościa: „Wyślij link do przejęcia konta” / „Kopiuj link” (panel `renderGuestClaimAdminCard`)
-5. → automatycznie panel użytkownika (PIN, avatar, instalacja)
+   - Mecze/statystyki/druĹĽyny zostajÄ… (ID siÄ™ nie zmienia)
+   - **Jednorazowe** â€” po claim token niewaĹĽny
+   - Przy linku na nowym urzÄ…dzeniu: bez lokalnego goĹ›cia rejestracja **czeka** na sync ligi (`claimPending`); po `applyLeagueStateUiFromCloud()` â†’ `tryRetryGuestClaimAfterLeagueSync()`
+   - Przy aktywnym `?claim=` nie tworzy nowego zawodnika â€” czeka na sync lub Ĺ‚Ä…czy z goĹ›ciem po tokenie z linku
+   - Token z linku dziaĹ‚a nawet gdy `pendingClaim` nie zdÄ…ĹĽyĹ‚ zsynchronizowaÄ‡ siÄ™ z chmury
+   - Po bĹ‚Ä™dnym utworzeniu duplikatu: `repairFailedGuestClaimMerges()` Ĺ‚Ä…czy goĹ›cia ze statystykami z pustym kontem (np. Milan/Mlian)
+   - Przy aktywnym `?claim=` nie Ĺ‚Ä…czy goĹ›cia po samym imieniu â€” tylko po tokenie z URL
+   - Zalogowany uĹĽytkownik z profilem otwierajÄ…cy link testowy â€” claim ignorowany (goĹ›Ä‡ zostaje goĹ›ciem)
+4. Admin w profilu goĹ›cia: â€žWyĹ›lij link do przejÄ™cia kontaâ€ť / â€žKopiuj linkâ€ť (panel `renderGuestClaimAdminCard`)
+5. â†’ automatycznie panel uĹĽytkownika (PIN, avatar, instalacja)
 
 ### Zaproszenie nowego gracza (`?join=TOKEN`)
 
-1. `parseJoinFromUrl()` → `signupInvites` rozwiązywane po syncu
-2. Ekran **welcome** z banerem „X zaprasza” → wybór roli → „Graj jako zawodnik” → rejestracja
-3. FAB **Zaproś nowego gracza** — udostępnia tekst + link (jak sędziowanie), bez samej grafiki
+1. `parseJoinFromUrl()` â†’ `signupInvites` rozwiÄ…zywane po syncu
+2. Ekran **welcome** z banerem â€žX zapraszaâ€ť â†’ wybĂłr roli â†’ â€žGraj jako zawodnikâ€ť â†’ rejestracja
+3. FAB **ZaproĹ› nowego gracza** â€” udostÄ™pnia tekst + link (jak sÄ™dziowanie), bez samej grafiki
 
 ### PIN i biometria
 
-- PIN: 4 cyfry, pola `.pin-input` — `bindPinInputGuards()` (tylko cyfry)
+- PIN: 4 cyfry, pola `.pin-input` â€” `bindPinInputGuards()` (tylko cyfry)
 - Hash: `hashPin(pin, userKey)` w `userSession.pinHash`
-- Operacje chronione: usuwanie drużyny/zawodnika, reset statystyk, zmiana Google, usunięcie konta
+- Operacje chronione: usuwanie druĹĽyny/zawodnika, reset statystyk, zmiana Google, usuniÄ™cie konta
 - WebAuthn opcjonalnie (`hasBiometricEnrolled`, `verifyDeviceBiometric`)
 
 ---
 
-## Zaproszenia i udostępnianie
+## Zaproszenia i udostÄ™pnianie
 
-### Źródła zaproszeń
+### ĹąrĂłdĹ‚a zaproszeĹ„
 
 | Akcja | Funkcja |
 |-------|---------|
-| FAB → Zaproś nowego gracza | `createSignupInvite()` → share sheet |
-| Profil gościa → Wyślij link do przejęcia konta | `ensureGuestClaimToken()` → `shareTextInvite()` (tekst + link, native share) |
-| Profil gościa → Kopiuj link | schowek: tekst + URL `?claim=` |
+| FAB â†’ ZaproĹ› nowego gracza | `createSignupInvite()` â†’ share sheet |
+| Profil goĹ›cia â†’ WyĹ›lij link do przejÄ™cia konta | `ensureGuestClaimToken()` â†’ `shareTextInvite()` (tekst + link, native share) |
+| Profil goĹ›cia â†’ Kopiuj link | schowek: tekst + URL `?claim=` |
 
 ### Share sheet (`openInviteShareSheet`, `dispatchInviteShare`)
 
-**Gość / nowy gracz:** tylko tekst + klikalny URL (`navigator.share` lub schowek) — **bez grafiki PNG**.
+**GoĹ›Ä‡ / nowy gracz:** tylko tekst + klikalny URL (`navigator.share` lub schowek) â€” **bez grafiki PNG**.
 
-**Sędziowanie / kibicowanie:** tekst + link (bez grafiki).
+**SÄ™dziowanie / kibicowanie:** tekst + link (bez grafiki).
 
-**Inne (legacy):** kanały z grafiką PNG w schowku — tylko jeśli sheet zostanie otwarty dla innego typu payloadu.
+**Inne (legacy):** kanaĹ‚y z grafikÄ… PNG w schowku â€” tylko jeĹ›li sheet zostanie otwarty dla innego typu payloadu.
 
-**Ważne (ograniczenia platform):**
-- **Nie używać** `navigator.share({ files })` dla zaproszeń gościa / do ligi — Messengery często wysyłają sam obrazek bez linku
-- Baner PNG: `generateInviteShareImage()` — tylko dla legacy share sheet
+**WaĹĽne (ograniczenia platform):**
+- **Nie uĹĽywaÄ‡** `navigator.share({ files })` dla zaproszeĹ„ goĹ›cia / do ligi â€” Messengery czÄ™sto wysyĹ‚ajÄ… sam obrazek bez linku
+- Baner PNG: `generateInviteShareImage()` â€” tylko dla legacy share sheet
 
 ### Deep linki
 
 ```
-https://.../badminton-stats/?claim=3&t=uuid      → przejęcie gościa
-https://.../badminton-stats/?join=uuid           → zaproszenie do ligi
-https://.../badminton-stats/?plan=token          → zaplanowana gra
-https://.../badminton-stats/?match=ID            → otwarcie meczu (push/deep link)
-https://.../badminton-stats/?referee=ID          → tryb sędziego (link do meczu)
-https://.../badminton-stats/?watch=ID            → oglądanie meczu (kibic)
+https://.../badminton-stats/?claim=3&t=uuid      â†’ przejÄ™cie goĹ›cia
+https://.../badminton-stats/?join=uuid           â†’ zaproszenie do ligi
+https://.../badminton-stats/?plan=token          â†’ zaplanowana gra
+https://.../badminton-stats/?match=ID            â†’ otwarcie meczu (push/deep link)
+https://.../badminton-stats/?referee=ID          â†’ tryb sÄ™dziego (link do meczu)
+https://.../badminton-stats/?watch=ID            â†’ oglÄ…danie meczu (kibic)
 ```
 
 Po parsowaniu query usuwane przez `history.replaceState` (zostaje w `sessionStorage`).
 
 ---
 
-## Tryb sędziego (v203–v204)
+## Tryb sÄ™dziego (v203â€“v204)
 
-- Link `?referee=MATCH_ID` → sesja w `sessionStorage` (`badminton-referee-session`)
-- Sędzia: konto zalogowane **lub** gość z imieniem (`refereeGuest`, `refereeGuestName`)
-- Uprawnienia: serwis, punkty, zakończenie seta/meczu — jak uczestnik + `canRefereeControlMatch`
-- Prośba o sędziowanie → powiadomienie `referee_request` / `approved` / `rejected`
-- Po zakończeniu meczu przez sędziego-gościa: przejście w tryb kibica na tym meczu
-- UI: badge „Sędzia: …”, ukryte zaproszenia dla aktywnego sędziego
+- Link `?referee=MATCH_ID` â†’ sesja w `sessionStorage` (`badminton-referee-session`)
+- SÄ™dzia: konto zalogowane **lub** goĹ›Ä‡ z imieniem (`refereeGuest`, `refereeGuestName`)
+- Uprawnienia: serwis, punkty, zakoĹ„czenie seta/meczu â€” jak uczestnik + `canRefereeControlMatch`
+- ProĹ›ba o sÄ™dziowanie â†’ powiadomienie `referee_request` / `approved` / `rejected`
+- Po zakoĹ„czeniu meczu przez sÄ™dziego-goĹ›cia: przejĹ›cie w tryb kibica na tym meczu
+- UI: badge â€žSÄ™dzia: â€¦â€ť, ukryte zaproszenia dla aktywnego sÄ™dziego
 
 ---
 
-## Mecze na żywo — logika kluczowa
+## Mecze na ĹĽywo â€” logika kluczowa
 
 ### Fazy meczu (`getMatchPhase`)
 
-`warmup` → `serve_duel` (1. set) → `live` (set trwa) → `break` (pauza seta) → kolejny set
+`warmup` â†’ `serve_duel` (1. set) â†’ `live` (set trwa) â†’ `break` (pauza seta) â†’ kolejny set
 
 ### Zegary
 
-- Główny zegar meczu startuje przy **1. secie** (`firstSetStartedAt`)
+- GĹ‚Ăłwny zegar meczu startuje przy **1. secie** (`firstSetStartedAt`)
 - Przed 1. setem: sub-zegar rozgrzewki (niebieski)
-- Między setami: sub-zegar przerwy (żółty); główny zegar leci dalej
-- Set live: własny zegar; pauza tylko w overlay (`pauseLiveSet` → `paused`)
+- MiÄ™dzy setami: sub-zegar przerwy (ĹĽĂłĹ‚ty); gĹ‚Ăłwny zegar leci dalej
+- Set live: wĹ‚asny zegar; pauza tylko w overlay (`pauseLiveSet` â†’ `paused`)
 
 ### Rozegranie seta
 
-1. Serve picker (kto serwuje) — `renderServePickerOverlay`, `finalizeServeSide`
-2. Overlay seta — `renderSetPlayOverlay`, `setPlayOpen = true`
-3. Punkty: `adjustLiveScore` → `immediatePush`; auto-koniec przy `isSetComplete()` (21+ z 2 pkt przewagi, 30 max)
-4. **Zakończ set:** `finishLiveSet` → `syncScoresFromSetForm` → `commitLiveSet`
-   - Sync wyniku: **nie nadpisuj** wyniku z +/- zerami z pól formularza (`domA+domB >= modelA+modelB`)
-   - Po commicie: `beginLiveSettling(3000)` — ochrona przed nadpisaniem ze zdalnej kopii
+1. Serve picker (kto serwuje) â€” `renderServePickerOverlay`, `finalizeServeSide`
+2. Overlay seta â€” `renderSetPlayOverlay`, `setPlayOpen = true`
+3. Punkty: `adjustLiveScore` â†’ `immediatePush`; auto-koniec przy `isSetComplete()` (21+ z 2 pkt przewagi, 30 max)
+4. **ZakoĹ„cz set:** `finishLiveSet` â†’ `syncScoresFromSetForm` â†’ `commitLiveSet`
+   - Sync wyniku: **nie nadpisuj** wyniku z +/- zerami z pĂłl formularza (`domA+domB >= modelA+modelB`)
+   - Po commicie: `beginLiveSettling(3000)` â€” ochrona przed nadpisaniem ze zdalnej kopii
 
-### Zakończony set — UI
+### ZakoĹ„czony set â€” UI
 
-- Klik w wiersz seta → `setDetailN` → podgląd (`renderSetDetailOverlay`)
-- Edytuj / Usuń (gdy `canEditSetScores`)
-- Zakończony mecz: edycja setów po „Edytuj mecz” (`reopenMatchEdit`)
+- Klik w wiersz seta â†’ `setDetailN` â†’ podglÄ…d (`renderSetDetailOverlay`)
+- Edytuj / UsuĹ„ (gdy `canEditSetScores`)
+- ZakoĹ„czony mecz: edycja setĂłw po â€žEdytuj meczâ€ť (`reopenMatchEdit`)
 
 ### Uprawnienia
 
 | Akcja | Kto |
 |-------|-----|
-| Podgląd meczów / live | wszyscy |
+| PodglÄ…d meczĂłw / live | wszyscy |
 | Nowy mecz | zalogowany z kontem Supabase (`canCreateMatch`) |
-| Edycja/usuwanie meczu, setów, live | uczestnik meczu **lub** admin |
+| Edycja/usuwanie meczu, setĂłw, live | uczestnik meczu **lub** admin |
 | Admin | `APP_ADMIN_EMAILS` w `app.js` |
 
-`canEditMatch(m)`, `canEditSetScores(m)`, `isMatchPlayableLive(m)` — sprawdzać przed akcjami.
+`canEditMatch(m)`, `canEditSetScores(m)`, `isMatchPlayableLive(m)` â€” sprawdzaÄ‡ przed akcjami.
 
-### Status „W GRZE”
+### Status â€žW GRZEâ€ť
 
-- Chip `ingame-chip` tylko gdy `isMatchPlayableLive(m)` (aktywny mecz + uczestnik może wejść)
-- Klik → `openMatch(id)`
+- Chip `ingame-chip` tylko gdy `isMatchPlayableLive(m)` (aktywny mecz + uczestnik moĹĽe wejĹ›Ä‡)
+- Klik â†’ `openMatch(id)`
 
 ---
 
 ## Synchronizacja multi-device
 
-### Przepływ zapisu
+### PrzepĹ‚yw zapisu
 
 ```
 saveState({ immediatePush? })
-  → localStorage
-  → debounced push (cloud.js) lub immediatePush przy live
-  → flushPush() najpierw mergeLeagueFromCloud(), potem upsert
+  â†’ localStorage
+  â†’ debounced push (cloud.js) lub immediatePush przy live
+  â†’ flushPush() najpierw mergeLeagueFromCloud(), potem upsert
 ```
 
-### Merge meczów (`mergeMatchByUpdatedAt`)
+### Merge meczĂłw (`mergeMatchByUpdatedAt`)
 
-Kolejność reguł (skrót):
+KolejnoĹ›Ä‡ reguĹ‚ (skrĂłt):
 
-1. Lokalnie zakończony set, zdalnie wciąż `liveSet` → **preferuj lokalny** (`isSetFinishedInMatch`)
-2. Lokalny aktywny set, zdalnie brak → preferuj lokalny (jeśli `lT >= rT`)
-3. Zdalne anulowanie live + nowszy `updatedAt` → preferuj zdalny
-4. `openProtected` — otwarty widok seta / serve picker / `isLiveSettling()` → chroni lokalny stan (~1 s tolerancja)
-5. Domyślnie: nowszy `updatedAt` wygrywa
-6. Oba mają ten sam live set → `mergeActiveLiveSetScores` (nowszy czas lub wyższa suma punktów)
+1. Lokalnie zakoĹ„czony set, zdalnie wciÄ…ĹĽ `liveSet` â†’ **preferuj lokalny** (`isSetFinishedInMatch`)
+2. Lokalny aktywny set, zdalnie brak â†’ preferuj lokalny (jeĹ›li `lT >= rT`)
+3. Zdalne anulowanie live + nowszy `updatedAt` â†’ preferuj zdalny
+4. `openProtected` â€” otwarty widok seta / serve picker / `isLiveSettling()` â†’ chroni lokalny stan (~1 s tolerancja)
+5. DomyĹ›lnie: nowszy `updatedAt` wygrywa
+6. Oba majÄ… ten sam live set â†’ `mergeActiveLiveSetScores` (nowszy czas lub wyĹĽsza suma punktĂłw)
 
 ### Merge czasu (`mergeMatchTimings`)
 
-- **Max** elapsed dla meczu, seta, rozgrzewki, przerwy (nigdy nie cofaj czasu w dół)
-- Status zegara z wyniku merge, nie „running zawsze wygrywa”
+- **Max** elapsed dla meczu, seta, rozgrzewki, przerwy (nigdy nie cofaj czasu w dĂłĹ‚)
+- Status zegara z wyniku merge, nie â€žrunning zawsze wygrywaâ€ť
 
 ### Po merge
 
-`scrubGhostLiveSet()` → `repairSetRows()` → `recalcMatchScores()` (wynik meczu = liczba wygranych setów)
+`scrubGhostLiveSet()` â†’ `repairSetRows()` â†’ `recalcMatchScores()` (wynik meczu = liczba wygranych setĂłw)
 
-### UI bez pełnego renderu
+### UI bez peĹ‚nego renderu
 
-- `softUpdateMatchDetail(m, remoteHints)` — aktualizuje DOM meczu przy realtime
-- `reconcileRemoteMatchView(before, after)` — hinty: `closeSetPlay`, `mountSetPlay`, `liveSetEnded`
-- `pendingRemoteMatchUi` — bufor hintów między merge a paint
+- `softUpdateMatchDetail(m, remoteHints)` â€” aktualizuje DOM meczu przy realtime
+- `reconcileRemoteMatchView(before, after)` â€” hinty: `closeSetPlay`, `mountSetPlay`, `liveSetEnded`
+- `pendingRemoteMatchUi` â€” bufor hintĂłw miÄ™dzy merge a paint
 
 ---
 
-## Centrum powiadomień (v267–v269)
+## Centrum powiadomieĹ„ (v267â€“v269)
 
 ### UI
-- **Dzwonek** w pasku górnym (`#notif-center-btn`, `#notif-center-badge`) — widoczny dla zalogowanych z kontem (nie kibic)
+- **Dzwonek** w pasku gĂłrnym (`#notif-center-btn`, `#notif-center-badge`) â€” widoczny dla zalogowanych z kontem (nie kibic)
 - **Panel** montowany na `#app` jako `#notif-center-root` (NIE w `#content`!)
-- **Pływający baner** ~4 s (`#notif-float`) przy nowym powiadomieniu — tap otwiera szczegóły
-- Stare zielone banery w treści usunięte (`mountPlanNotificationBanners` = no-op)
+- **PĹ‚ywajÄ…cy baner** ~4 s (`#notif-float`) przy nowym powiadomieniu â€” tap otwiera szczegĂłĹ‚y
+- Stare zielone banery w treĹ›ci usuniÄ™te (`mountPlanNotificationBanners` = no-op)
 
 ### Stan UI
 ```
@@ -447,80 +447,80 @@ notifCenterOpen, notifListSelectMode, notifListSelectedIds
 notifFloatShownIds, notifFloatTimer
 ```
 
-### Handlery zdarzeń
-- **`document.addEventListener('click', handleNotifUiClick)`** — zamykanie (X, backdrop), otwieranie, usuwanie, zaznaczanie
-- **Pułapka v268:** handlery na `#content` nie widzą panelu → panel nie zamykał się; naprawione przez delegację na `document`
-- **Pułapka v269:** pasek multi-select (`.notif-list-select-bar`) wymaga `pointer-events: auto` — root ma `pointer-events: none`
-- Long-press na pozycji → tryb zaznaczania + usuń (jak mecze/plany)
-- `refreshNotifCenterUi()` — odświeża panel bez pełnego `render()`; zachowuje `scrollTop` listy
+### Handlery zdarzeĹ„
+- **`document.addEventListener('click', handleNotifUiClick)`** â€” zamykanie (X, backdrop), otwieranie, usuwanie, zaznaczanie
+- **PuĹ‚apka v268:** handlery na `#content` nie widzÄ… panelu â†’ panel nie zamykaĹ‚ siÄ™; naprawione przez delegacjÄ™ na `document`
+- **PuĹ‚apka v269:** pasek multi-select (`.notif-list-select-bar`) wymaga `pointer-events: auto` â€” root ma `pointer-events: none`
+- Long-press na pozycji â†’ tryb zaznaczania + usuĹ„ (jak mecze/plany)
+- `refreshNotifCenterUi()` â€” odĹ›wieĹĽa panel bez peĹ‚nego `render()`; zachowuje `scrollTop` listy
 
 ### Otwieranie powiadomienia
-`openPlanNotification(id)` — oznacza `readAt`, zamyka panel, nawiguje (plan / mecz / join / profil).
+`openPlanNotification(id)` â€” oznacza `readAt`, zamyka panel, nawiguje (plan / mecz / join / profil).
 
 ---
 
-## Statystyki zawodników (v270)
+## Statystyki zawodnikĂłw (v270)
 
-### Podział singiel / debel
-`computePlayerStats(id)` zwraca **trzy kubełki:**
+### PodziaĹ‚ singiel / debel
+`computePlayerStats(id)` zwraca **trzy kubeĹ‚ki:**
 ```js
 { singles: Stats, doubles: Stats, combined: Stats }
 ```
-Routing: `isDoublesMatch(m)` → `(teamA.length > 1 || teamB.length > 1)`.
+Routing: `isDoublesMatch(m)` â†’ `(teamA.length > 1 || teamB.length > 1)`.
 
-**Przełącznik** `Łącznie | Singiel | Debel` (`statsFormatView`, `h2hFormatView`):
+**PrzeĹ‚Ä…cznik** `ĹÄ…cznie | Singiel | Debel` (`statsFormatView`, `h2hFormatView`):
 - Statystyki globalne ligi
-- Ranking zawodników (sortowanie per format!)
+- Ranking zawodnikĂłw (sortowanie per format!)
 - Profil zawodnika
-- Konfrontacja H2H (filtruje też listę meczów) — **Zawodnicy | Drużyny** (`h2hEntityView`), drużyny tylko debel (`computeTeamH2HStats`)
+- Konfrontacja H2H (filtruje teĹĽ listÄ™ meczĂłw) â€” **Zawodnicy | DruĹĽyny** (`h2hEntityView`), druĹĽyny tylko debel (`computeTeamH2HStats`)
 
-**Partial refresh (v272):** `set-stats-format` / `set-h2h-format` → `refreshStatsFormatUi()` — aktualizuje tylko `#stats-format-content`, `#player-detail-stats` lub `#h2h-comparison` (+ klasy przycisków toggle), bez pełnego `render()`. Scroll `#content` zachowany.
+**Partial refresh (v272):** `set-stats-format` / `set-h2h-format` â†’ `refreshStatsFormatUi()` â€” aktualizuje tylko `#stats-format-content`, `#player-detail-stats` lub `#h2h-comparison` (+ klasy przyciskĂłw toggle), bez peĹ‚nego `render()`. Scroll `#content` zachowany.
 
-**Konfrontacja (v273):** menu „Konfrontacja”; przełącznik `Zawodnicy | Drużyny`; dyskretny „Wyczyść wybór”; `resetH2HView()` przy wyjściu (stats-back, zmiana podwidoku, zmiana zakładki).
+**Konfrontacja (v273):** menu â€žKonfrontacjaâ€ť; przeĹ‚Ä…cznik `Zawodnicy | DruĹĽyny`; dyskretny â€žWyczyĹ›Ä‡ wybĂłrâ€ť; `resetH2HView()` przy wyjĹ›ciu (stats-back, zmiana podwidoku, zmiana zakĹ‚adki).
 
-**Bez podziału (celowo):**
-- Kafelki zawodników na liście — `computeWins()` łącznie
-- Statystyki drużyn — tylko debel (`computeTeamStats`)
+**Bez podziaĹ‚u (celowo):**
+- Kafelki zawodnikĂłw na liĹ›cie â€” `computeWins()` Ĺ‚Ä…cznie
+- Statystyki druĹĽyn â€” tylko debel (`computeTeamStats`)
 
-### Metryki w kubełku (`createParticipantStatsShell` → `finalizeParticipantStats`)
-Mecze/sety/wygrane, skuteczność %, punkty, tempo, przewagi (margin), serwis (z lotką / bez), czas gry.
+### Metryki w kubeĹ‚ku (`createParticipantStatsShell` â†’ `finalizeParticipantStats`)
+Mecze/sety/wygrane, skutecznoĹ›Ä‡ %, punkty, tempo, przewagi (margin), serwis (z lotkÄ… / bez), czas gry.
 
-**Funkcje:** `pickParticipantStatsBucket()`, `renderStatsFormatToggle()`, `renderParticipantStatsRows()`, `computeH2HStats()`, `computeGlobalStats()` (też S/D/combined).
+**Funkcje:** `pickParticipantStatsBucket()`, `renderStatsFormatToggle()`, `renderParticipantStatsRows()`, `computeH2HStats()`, `computeGlobalStats()` (teĹĽ S/D/combined).
 
 ---
 
-## Serie meczów i rotacja składów (v256–v266)
+## Serie meczĂłw i rotacja skĹ‚adĂłw (v256â€“v266)
 
-### Seria meczów
-- Pole `rotationSessionId` na meczach debla — wspólny ID serii
-- Lista meczów grupuje serie w zwijane bloki (`matchSeriesExpanded`)
-- Serie **nie wpływają na ranking** — to wizualna grupa powiązanych meczów
-- Long-press nagłówka serii → usuń całą serię
-- Long-press meczu → multi-select: usuń / połącz w serię (ten sam dzień)
+### Seria meczĂłw
+- Pole `rotationSessionId` na meczach debla â€” wspĂłlny ID serii
+- Lista meczĂłw grupuje serie w zwijane bloki (`matchSeriesExpanded`)
+- Serie **nie wpĹ‚ywajÄ… na ranking** â€” to wizualna grupa powiÄ…zanych meczĂłw
+- Long-press nagĹ‚Ăłwka serii â†’ usuĹ„ caĹ‚Ä… seriÄ™
+- Long-press meczu â†’ multi-select: usuĹ„ / poĹ‚Ä…cz w seriÄ™ (ten sam dzieĹ„)
 
-### Rotacja składów (debel)
-- **Po zakończeniu meczu:** FAB/historia — „Zmiana składów” (gdy `canOpenRosterRotation` — tylko **aktywny debel**, ≥1 set, widok live)
-- Kończy bieżący mecz, otwiera formularz nowego z tymi samymi zawodnikami
-- Sync: uczestnicy nowego meczu przechodzą automatycznie (`processRotationLeagueSync`)
+### Rotacja skĹ‚adĂłw (debel)
+- **Po zakoĹ„czeniu meczu:** FAB/historia â€” â€žZmiana skĹ‚adĂłwâ€ť (gdy `canOpenRosterRotation` â€” tylko **aktywny debel**, â‰Ą1 set, widok live)
+- KoĹ„czy bieĹĽÄ…cy mecz, otwiera formularz nowego z tymi samymi zawodnikami
+- Sync: uczestnicy nowego meczu przechodzÄ… automatycznie (`processRotationLeagueSync`)
 - Formularz rotacji **nie** jest usuwany przez `dismissAllMatchOverlays` przy syncu
 
 ---
 
-## Zaznaczanie wielokrotne (v264–v265)
+## Zaznaczanie wielokrotne (v264â€“v265)
 
-| Kontekst | Wejście | Akcje |
+| Kontekst | WejĹ›cie | Akcje |
 |----------|---------|-------|
-| Lista meczów | Long-press karty | Usuń, Połącz w serię |
-| Zaplanowane gry | Long-press karty | Usuń wiele |
-| Centrum powiadomień | Long-press pozycji | Usuń wiele |
+| Lista meczĂłw | Long-press karty | UsuĹ„, PoĹ‚Ä…cz w seriÄ™ |
+| Zaplanowane gry | Long-press karty | UsuĹ„ wiele |
+| Centrum powiadomieĹ„ | Long-press pozycji | UsuĹ„ wiele |
 
-Wspólny wzorzec: `*ListSelectMode`, `*ListSelectedIds`, pasek na dole (`match-list-select-bar`).
+WspĂłlny wzorzec: `*ListSelectMode`, `*ListSelectedIds`, pasek na dole (`match-list-select-bar`).
 
 ---
 
 ## Render i stan UI
 
-### Główne zmienne (pamięć)
+### GĹ‚Ăłwne zmienne (pamiÄ™Ä‡)
 
 ```
 // Nawigacja
@@ -562,44 +562,44 @@ rolePickerOpen  // welcome screen
 matchSeriesExpanded: Set<seriesId>
 ```
 
-### Punkt wejścia
+### Punkt wejĹ›cia
 
-`bootstrap()` → `BadmintonCloud.init()` → `render()`
+`bootstrap()` â†’ `BadmintonCloud.init()` â†’ `render()`
 
-`render()` kolejność:
-1. `needsWelcomeScreen()` → `renderWelcomeChrome` (STOP)
-2. `shouldShowPlayerAuthChrome()` → `renderAuthGateChrome` (STOP)
-3. `profileOpen` → `renderProfile()`
-4. Zakładka: stats / matches / players
-5. Overlays: `mountNotifCenterPanel()`, `mountPlanOverlays()`, `mountInviteShareSheet()`, …
+`render()` kolejnoĹ›Ä‡:
+1. `needsWelcomeScreen()` â†’ `renderWelcomeChrome` (STOP)
+2. `shouldShowPlayerAuthChrome()` â†’ `renderAuthGateChrome` (STOP)
+3. `profileOpen` â†’ `renderProfile()`
+4. ZakĹ‚adka: stats / matches / players
+5. Overlays: `mountNotifCenterPanel()`, `mountPlanOverlays()`, `mountInviteShareSheet()`, â€¦
 
-### Delegacja zdarzeń
+### Delegacja zdarzeĹ„
 
 | Cel | Zakres | Uwagi |
 |-----|--------|-------|
-| Główna logika UI | `#content` click (**`async`!**) | mecze, profile, plany, formularze |
+| GĹ‚Ăłwna logika UI | `#content` click (**`async`!**) | mecze, profile, plany, formularze |
 | Invite share sheet | `#app` click | modal poza content |
-| **Centrum powiadomień** | **`document` click** | panel w `#app`, nie w `#content` |
+| **Centrum powiadomieĹ„** | **`document` click** | panel w `#app`, nie w `#content` |
 | Long-press (notif) | `document` pointerdown/up | anulowanie timera |
 | Plan modal host | `document` capture (v249) | klik poza modalem |
 
-**Pułapka:** `await` poza `async` handler = **martwy JS** (v151/v152).
+**PuĹ‚apka:** `await` poza `async` handler = **martwy JS** (v151/v152).
 
 ### Modale
 
-- `showAppConfirm()` — Promise, overlay `#app-confirm` (nie `window.confirm` dla ważnych akcji)
+- `showAppConfirm()` â€” Promise, overlay `#app-confirm` (nie `window.confirm` dla waĹĽnych akcji)
 - `showToast(message, 'success'|'warn'|'info')`
 
 ---
 
-## Pliki — mapa odpowiedzialności
+## Pliki â€” mapa odpowiedzialnoĹ›ci
 
 | Plik | Rola |
 |------|------|
-| `js/app.js` | Cała logika UI (~17k linii): stan, mecze live, statystyki, planowanie, powiadomienia, merge |
+| `js/app.js` | CaĹ‚a logika UI (~17k linii): stan, mecze live, statystyki, planowanie, powiadomienia, merge |
 | `js/cloud.js` | Supabase client, auth, push/pull, realtime, `resendSignupEmail` |
 | `js/push.js` | Web Push: permission, subscription, `showLocalPlanPush` |
-| `js/config.js` | `window.APP_CONFIG` — **nie commituj prawdziwych kluczy** |
+| `js/config.js` | `window.APP_CONFIG` â€” **nie commituj prawdziwych kluczy** |
 | `js/config.example.js` | Szablon configu |
 | `css/styles.css` | Wszystkie style (~6k linii) |
 | `sw.js` | Service worker, lista `ASSETS`, `CACHE` version |
@@ -607,132 +607,134 @@ matchSeriesExpanded: Set<seriesId>
 | `manifest.json` | Ikony PWA |
 | `supabase/schema.sql` | Tabela `app_state` |
 | `supabase/league_schema.sql` | Tabela `league_state` + RLS |
-| `supabase/delete_account.sql` | RPC usuwania własnego konta |
-| `supabase/admin_delete_user.sql` | RPC usuwania konta innego użytkownika przez admina (v316) |
-| `supabase/avatars_storage.sql` | Bucket `avatars` na zdjęcia + polityka zapisu (v319) |
-| `AGENTS.md` | Skrót dla agenta (odnośnik tutaj) |
+| `supabase/delete_account.sql` | RPC usuwania wĹ‚asnego konta |
+| `supabase/admin_delete_user.sql` | RPC usuwania konta innego uĹĽytkownika przez admina (v316) |
+| `supabase/avatars_storage.sql` | Bucket `avatars` na zdjÄ™cia + polityka zapisu (v319) |
+| `AGENTS.md` | SkrĂłt dla agenta (odnoĹ›nik tutaj) |
 
 ---
 
-## Changelog (v144–v153)
+## Changelog (v144â€“v153)
 
 | Wersja | Temat |
 |--------|--------|
-| v144 | Status „W GRZE” tylko przy realnym aktywnym meczu; klikalny chip |
-| v145 | Zaproszenia gość→konto + nowy gracz; share sheet; landing logowania |
-| v146 | Reset nawigacji zakładek; baner PIN po logowaniu |
+| v144 | Status â€žW GRZEâ€ť tylko przy realnym aktywnym meczu; klikalny chip |
+| v145 | Zaproszenia goĹ›Ä‡â†’konto + nowy gracz; share sheet; landing logowania |
+| v146 | Reset nawigacji zakĹ‚adek; baner PIN po logowaniu |
 | v147 | Baner zaproszenia PNG; fix profilu przy sync |
 | v148 | Instagram + SMS zamiast Facebook w share |
-| v149 | Share per-kanał z linkiem; `?claim=` wymusza auth; przejęcie gościa |
+| v149 | Share per-kanaĹ‚ z linkiem; `?claim=` wymusza auth; przejÄ™cie goĹ›cia |
 | v150 | Pola PIN: tylko cyfry (`bindPinInputGuards`) |
-| v151 | Rejestracja: zielony komunikat + resend; fix kończenia seta |
-| v152 | **Hotfix:** `content` click handler → `async` (v151 miał `await` w sync → cały JS się nie ładował) |
-| v204 | **Tryb sędziego v2:** jeden sędzia (konto/gość), auto-przypisanie z linku dla zalogowanych, upgrade gość→konto po logowaniu, badge „Sędzia: …”, ukryte zaproszenia dla sędziego, padding niebieskiej ramki |
-| v203 | **Tryb sędziego (naprawa):** sesja linkowa przetrwa odświeżenie; sync chmury (`ensureRefereeLeagueSync`); uprawnienia linku tylko gdy brak innego sędziego; serve picker + anulowanie dla sędziego; auto-mount UI przy syncu zdalnym |
-| v169 | **Info meczu:** „Sety przedłużone” (z ?), tempo pkt/min (strony + mecz), oś czasu (rozgrzewka/serwis/gra/przerwy między setami), najkrótszy set |
-| v244 | **Planowanie UX:** Zaproś do gry, edycja/korty do 6, nazwy kortów, mapy, fix przypisywania z ligi |
-| v245 | **Planowanie v2:** ikona miejsca, „Zaplanuj”, mapy w szczegółach, realtime pula, archiwum/auto-archiwum, Edytuj/Archiwizuj/Usuń (admin+twórca), start kortu → widok meczu |
-| v246 | **Planowanie zaproszenia:** menu Zaproś w aplikacji / link, `planNotifications`, przypisywanie tylko z puli, debel 2v1 z potwierdzeniem, ikony UI |
-| v247 | **Planowanie UI fix:** sloty z ciągłą obwódką (nieaktywne bez puli), modal zaproszeń wyśrodkowany ze scrollem |
-| v248 | **Fix modal zaproszeń** (klik na #app), `planMeta` w meczu z planowania, mapy w widoku meczu |
-| v249 | **Fix modal zaproszeń v2:** `document` capture + `body` host, auto-zamykanie przy zmianie zakładki, Escape |
-| v250 | **Push planowania:** Web Push (zaproszenie + dołączenie), `js/push.js`, `pushSubscriptions`, tekst „zaprasza do gry” |
-| v253 | **Nawigacja/UX planów:** domyślnie zakładka Mecze, „Zaplanowane” zamiast „Planowanie”, szybsze wejście z `?plan=` bezpośrednio do zaplanowanej gry dla zalogowanego zawodnika |
-| v254 | **Push pełny:** przypomnienia 24h/2h, zmiana/odwołanie/start planu, leave/assign, set/mecz live, sędziowanie, zaproszenia do ligi in-app, seria 5 wygranych; `queueLeagueNotification`, cron `plan-reminders`, deep-link `?match=` |
-| v256 | **Rotacja składów po deblu:** przycisk „Zmiana składów” po zakończeniu meczu, formularz nowego meczu z tymi samymi zawodnikami |
-| v257 | **Fix rotacji:** klik nie działał (przechwytywany przez `[data-match-id]` → `openMatch`); przycisk zielony (`btn--primary`) |
-| v258 | **Rotacja v2:** pusty formularz, auto-dopasowanie istniejącej drużyny po składzie, unikalne nazwy drużyn, ikona zdjęcia zamiast avatarów graczy, sędzia w składzie → widok zawodnika bez auto-sędziowania |
-| v259 | **Fix sync:** usunięty `adminRepairLeagueOnce` (kasował ligę na nowym urządzeniu admina); blokada pustego pusha nad pełną chmurą |
-| v260 | **Fix rotacji:** formularz „Zmiana składów” nie znika przy syncu chmury (`dismissAllMatchOverlays` nie usuwa warstwy rotacji) |
-| v261 | **Seria meczów:** start przy „Zmiana składów” (`rotationSessionId` na korzeniu); rozwijana grupa w liście meczów (bez wpływu na ranking) |
-| v262 | **Seria fix:** zwijanie przez CSS (góra/dół); jednorazowa migracja — wczorajsze mecze → jedna seria |
-| v263 | **Rotacja w trakcie meczu:** „Zmiana składów” obok „Zakończ mecz” (debel, gdy `canEndMatch`); klik kończy mecz i otwiera formularz; sync — uczestnicy nowego meczu przechodzą automatycznie |
-| v264 | **Serie + zaznaczanie:** neutralny styl ramek serii; long-press serii → usuń całą serię; long-press meczu → tryb zaznaczania (usuń / połącz w serię — ten sam dzień) |
-| v265 | **Zaznaczanie planów:** long-press na zaplanowanej grze → tryb zaznaczania (usuń wiele naraz); działa na aktywnych i zarchiwizowanych |
-| v266 | **Fix rotacji:** „Zmiana składów” tylko w trakcie aktywnego debla (≥1 set); znika po zakończeniu / powrocie do historii |
-| v267 | **Centrum powiadomień:** dzwonek z licznikiem w pasku; push także przy otwartej apce; bez powiadomień o setach |
-| v268 | **Centrum powiadomień UX:** fix zamykania (X + klik poza); long-press → zaznaczanie wielu + usuń; pływający baner ~4 s przy nowym powiadomieniu |
-| v269 | **Fix powiadomień:** pasek usuń klikalny (`pointer-events`); zachowanie scrolla listy przy zaznaczaniu |
-| v270 | **Statystyki S/D:** przełącznik Łącznie/Singiel/Debel w globalnych, rankingu, profilu i H2H; kafelki zawodników bez zmian (łącznie) |
-| v297 | **Preferencje powiadomień:** profil — Włącz/Wyłącz + „Zarządzaj powiadomieniami” (4 kategorie); filtr push, centrum i banera |
-| v298 | **Fix UX powiadomień:** panel bez flashu, Włącz → od razu checkboxy, sędziowanie zawsze ON, zielony „Zarządzaj” |
-| v299 | **Fix sync multi-konto:** meta sync per user_id, pusta lokalna liga → zawsze pull z chmury, odświeżanie przy focus/online |
-| v300 | **Fix sync częściowej ligi:** chmura wygrywa gdy ma więcej meczów/zawodników; avatar z app_state; strzałka na Zarządzaj |
-| v301 | **Fix sync tombstones:** merge z chmury nie filtruje remote lokalnymi tombstones; pełny pull gdy brak meczów |
-| v302 | **Krytyczny fix push:** blokada regresji (uboższy stan nie nadpisuje chmury); auto-restore z localStorage |
-| v303 | **Reset hasła e-mail:** link „Nie pamiętam hasła”, walidacja e-maila zawodnika, ekran nowego hasła z linku; wyśrodkowany guzik „Zarządzaj powiadomieniami” |
-| v304 | **Merge drużyn po składzie:** `mergeDuplicateTeamsByRoster` + relink `teamId` w meczach po `playerIds` (fix 9 lipca: Krzysztof+Kamila → drużyna 6) |
-| v305 | **Uprawnienia drużyn:** edycja nazwy/zdjęcia — członkowie składu + admin; usuwanie drużyny — tylko admin; edycja w meczu per strona A/B. Admin: tylko `krzysi3k.jurczak@gmail.com` |
-| v306 | **Historia meczów w profilach:** rozwijana sekcja pod statystykami (zawodnik, drużyna, H2H) z filtrami jak w księdze meczów; uczestnik profilu zablokowany jako „wymagany” |
-| v307 | **Powiadomienia:** dyskretny link „Zaznacz wszystkie” na pasku zaznaczania (gdy nie wszystkie zaznaczone) |
-| v308 | **Statystyki meczu/seta:** wspólny układ panelu — strzałka powrotu nad kartą; nagłówek ze stronami bez ciemnego tła; scroll tylko w treści (fix nachodzenia danych) |
-| v309 | **Fix scroll** paneli statystyk meczu/seta (flex height); **sticky** paski Mecze/Zaplanowane i Zawodnicy/Drużyny przy scrollu |
-| v310 | **Strzałka powrotu** w panelu statystyk meczu/seta — wewnątrz karty (absolute), bez zajmowania miejsca na nazwy |
-| v311 | **Fix claim gościa:** brak duplikatu przy rejestracji z linku; auto-merge gość+konto; natychmiastowy push tokenu claim |
-| v312 | **Claim gościa v2:** naprawa gdy stary link w sesji blokował dopasowanie po nazwie; auto-merge po sync z chmury + push; admin: ręczne podpięcie UUID z Supabase Authentication |
-| v313 | **Sync claim do chmury:** push po przejęciu gościa nie blokowany jako „regresja”; merge graczy preferuje konto nad gościem; force push po claim / logowaniu |
-| v314 | **Zaznaczanie meczów:** fix `healOrphanUiState` kasującego tryb wyboru; `user-select: none` w apce (inputy bez zmian); long press bez zaznaczania tekstu |
-| v315 | **UI zaznaczania:** znacznik na pełnej karcie meczu przy dacie (nie na wysokości avatarów); większy lewy padding |
-| v319 | **Zdjęcia w Supabase Storage:** bucket `avatars` (`supabase/avatars_storage.sql`, publiczny odczyt, zapis tylko `authenticated`, 1 MB, jpeg/png/webp). Nowe zdjęcia: `prepareAvatarFromFile` → `BadmintonCloud.uploadAvatarDataUrl` (nazwa = SHA-256, `cacheControl` 1 rok, sprawdzenie HEAD) → w danych tylko URL; bez sesji/sieci fallback na data URL. `migrateInlineAvatarsToStorage()` (po starcie i po syncu ligi) przenosi istniejące data URL z zawodników, drużyn i `teamMeta` zakończonych meczów. `sw.js`: cache-first dla avatarów w osobnej pamięci `badminton-avatars-v1` (przetrwa aktualizacje). Przed migracją zdjęcia = ~557 z 618 kB ligi (5 unikalnych, 22 kopie w meczach) |
-| v318 | **Oszczędzanie transferu Supabase (egress) bez spowolnienia syncu:** `pullFromLeague()` najpierw pyta tylko o `updated_at`, pełny payload (~620 kB) tylko gdy się zmienił (`leagueRowCache`, zasilany też z Realtime i własnego pusha). Cichy push co 4 s (`pushLeagueQuiet`) pomija wysyłkę, gdy zmieniły się tylko zegary (`elapsedSec`, `lastTickAt`, `serveSec`, `serveTickAt` — odcisk `leagueFingerprint`). Akcje użytkownika (`flushPush`, `immediatePush`) bez zmian — wysyłane od razu. Symulacja: 44 → 2 pełne pobrania, 14 → 3 zapisy. **Zegary bez dryfu:** tyknięcia przesuwają `lastTickAt += delta*1000`, a `mergeMatchTimings` liczy w ms (`splitClockMs`) zamiast zaokrąglać i ustawiać „teraz” — wcześniej ~21 s straty na 10 min przy nierównym tykaniu |
-| v317 | **Fix usuwania (sync):** `isLeagueRegression` liczy chmurę bez encji z lokalnym tombstone (`withoutLocallyDeleted`) — wcześniej każde usunięcie zawodnika/meczu/drużyny blokowało push i usunięty wracał po odświeżeniu. `removePlayerFromData` daje tombstone także meczom i drużynom, które znikają razem z zawodnikiem |
-| v316 | **Kolejność meczów:** lista i historia w profilach sortowane `compareMatchesNewestFirst` (data ↓, `createdAt` ↓) — wcześniej kolejność tablicy po merge z chmury (mecz z innego urządzenia lądował na końcu). **Usuwanie konta przez admina:** RPC `admin_delete_user` (`supabase/admin_delete_user.sql`) kasuje `auth.users` + `app_state`; wcześniej zostawało konto logowania i zawodnik wracał przy kolejnym logowaniu |
+| v151 | Rejestracja: zielony komunikat + resend; fix koĹ„czenia seta |
+| v152 | **Hotfix:** `content` click handler â†’ `async` (v151 miaĹ‚ `await` w sync â†’ caĹ‚y JS siÄ™ nie Ĺ‚adowaĹ‚) |
+| v204 | **Tryb sÄ™dziego v2:** jeden sÄ™dzia (konto/goĹ›Ä‡), auto-przypisanie z linku dla zalogowanych, upgrade goĹ›Ä‡â†’konto po logowaniu, badge â€žSÄ™dzia: â€¦â€ť, ukryte zaproszenia dla sÄ™dziego, padding niebieskiej ramki |
+| v203 | **Tryb sÄ™dziego (naprawa):** sesja linkowa przetrwa odĹ›wieĹĽenie; sync chmury (`ensureRefereeLeagueSync`); uprawnienia linku tylko gdy brak innego sÄ™dziego; serve picker + anulowanie dla sÄ™dziego; auto-mount UI przy syncu zdalnym |
+| v169 | **Info meczu:** â€žSety przedĹ‚uĹĽoneâ€ť (z ?), tempo pkt/min (strony + mecz), oĹ› czasu (rozgrzewka/serwis/gra/przerwy miÄ™dzy setami), najkrĂłtszy set |
+| v244 | **Planowanie UX:** ZaproĹ› do gry, edycja/korty do 6, nazwy kortĂłw, mapy, fix przypisywania z ligi |
+| v245 | **Planowanie v2:** ikona miejsca, â€žZaplanujâ€ť, mapy w szczegĂłĹ‚ach, realtime pula, archiwum/auto-archiwum, Edytuj/Archiwizuj/UsuĹ„ (admin+twĂłrca), start kortu â†’ widok meczu |
+| v246 | **Planowanie zaproszenia:** menu ZaproĹ› w aplikacji / link, `planNotifications`, przypisywanie tylko z puli, debel 2v1 z potwierdzeniem, ikony UI |
+| v247 | **Planowanie UI fix:** sloty z ciÄ…gĹ‚Ä… obwĂłdkÄ… (nieaktywne bez puli), modal zaproszeĹ„ wyĹ›rodkowany ze scrollem |
+| v248 | **Fix modal zaproszeĹ„** (klik na #app), `planMeta` w meczu z planowania, mapy w widoku meczu |
+| v249 | **Fix modal zaproszeĹ„ v2:** `document` capture + `body` host, auto-zamykanie przy zmianie zakĹ‚adki, Escape |
+| v250 | **Push planowania:** Web Push (zaproszenie + doĹ‚Ä…czenie), `js/push.js`, `pushSubscriptions`, tekst â€žzaprasza do gryâ€ť |
+| v253 | **Nawigacja/UX planĂłw:** domyĹ›lnie zakĹ‚adka Mecze, â€žZaplanowaneâ€ť zamiast â€žPlanowanieâ€ť, szybsze wejĹ›cie z `?plan=` bezpoĹ›rednio do zaplanowanej gry dla zalogowanego zawodnika |
+| v254 | **Push peĹ‚ny:** przypomnienia 24h/2h, zmiana/odwoĹ‚anie/start planu, leave/assign, set/mecz live, sÄ™dziowanie, zaproszenia do ligi in-app, seria 5 wygranych; `queueLeagueNotification`, cron `plan-reminders`, deep-link `?match=` |
+| v256 | **Rotacja skĹ‚adĂłw po deblu:** przycisk â€žZmiana skĹ‚adĂłwâ€ť po zakoĹ„czeniu meczu, formularz nowego meczu z tymi samymi zawodnikami |
+| v257 | **Fix rotacji:** klik nie dziaĹ‚aĹ‚ (przechwytywany przez `[data-match-id]` â†’ `openMatch`); przycisk zielony (`btn--primary`) |
+| v258 | **Rotacja v2:** pusty formularz, auto-dopasowanie istniejÄ…cej druĹĽyny po skĹ‚adzie, unikalne nazwy druĹĽyn, ikona zdjÄ™cia zamiast avatarĂłw graczy, sÄ™dzia w skĹ‚adzie â†’ widok zawodnika bez auto-sÄ™dziowania |
+| v259 | **Fix sync:** usuniÄ™ty `adminRepairLeagueOnce` (kasowaĹ‚ ligÄ™ na nowym urzÄ…dzeniu admina); blokada pustego pusha nad peĹ‚nÄ… chmurÄ… |
+| v260 | **Fix rotacji:** formularz â€žZmiana skĹ‚adĂłwâ€ť nie znika przy syncu chmury (`dismissAllMatchOverlays` nie usuwa warstwy rotacji) |
+| v261 | **Seria meczĂłw:** start przy â€žZmiana skĹ‚adĂłwâ€ť (`rotationSessionId` na korzeniu); rozwijana grupa w liĹ›cie meczĂłw (bez wpĹ‚ywu na ranking) |
+| v262 | **Seria fix:** zwijanie przez CSS (gĂłra/dĂłĹ‚); jednorazowa migracja â€” wczorajsze mecze â†’ jedna seria |
+| v263 | **Rotacja w trakcie meczu:** â€žZmiana skĹ‚adĂłwâ€ť obok â€žZakoĹ„cz meczâ€ť (debel, gdy `canEndMatch`); klik koĹ„czy mecz i otwiera formularz; sync â€” uczestnicy nowego meczu przechodzÄ… automatycznie |
+| v264 | **Serie + zaznaczanie:** neutralny styl ramek serii; long-press serii â†’ usuĹ„ caĹ‚Ä… seriÄ™; long-press meczu â†’ tryb zaznaczania (usuĹ„ / poĹ‚Ä…cz w seriÄ™ â€” ten sam dzieĹ„) |
+| v265 | **Zaznaczanie planĂłw:** long-press na zaplanowanej grze â†’ tryb zaznaczania (usuĹ„ wiele naraz); dziaĹ‚a na aktywnych i zarchiwizowanych |
+| v266 | **Fix rotacji:** â€žZmiana skĹ‚adĂłwâ€ť tylko w trakcie aktywnego debla (â‰Ą1 set); znika po zakoĹ„czeniu / powrocie do historii |
+| v267 | **Centrum powiadomieĹ„:** dzwonek z licznikiem w pasku; push takĹĽe przy otwartej apce; bez powiadomieĹ„ o setach |
+| v268 | **Centrum powiadomieĹ„ UX:** fix zamykania (X + klik poza); long-press â†’ zaznaczanie wielu + usuĹ„; pĹ‚ywajÄ…cy baner ~4 s przy nowym powiadomieniu |
+| v269 | **Fix powiadomieĹ„:** pasek usuĹ„ klikalny (`pointer-events`); zachowanie scrolla listy przy zaznaczaniu |
+| v270 | **Statystyki S/D:** przeĹ‚Ä…cznik ĹÄ…cznie/Singiel/Debel w globalnych, rankingu, profilu i H2H; kafelki zawodnikĂłw bez zmian (Ĺ‚Ä…cznie) |
+| v297 | **Preferencje powiadomieĹ„:** profil â€” WĹ‚Ä…cz/WyĹ‚Ä…cz + â€žZarzÄ…dzaj powiadomieniamiâ€ť (4 kategorie); filtr push, centrum i banera |
+| v298 | **Fix UX powiadomieĹ„:** panel bez flashu, WĹ‚Ä…cz â†’ od razu checkboxy, sÄ™dziowanie zawsze ON, zielony â€žZarzÄ…dzajâ€ť |
+| v299 | **Fix sync multi-konto:** meta sync per user_id, pusta lokalna liga â†’ zawsze pull z chmury, odĹ›wieĹĽanie przy focus/online |
+| v300 | **Fix sync czÄ™Ĺ›ciowej ligi:** chmura wygrywa gdy ma wiÄ™cej meczĂłw/zawodnikĂłw; avatar z app_state; strzaĹ‚ka na ZarzÄ…dzaj |
+| v301 | **Fix sync tombstones:** merge z chmury nie filtruje remote lokalnymi tombstones; peĹ‚ny pull gdy brak meczĂłw |
+| v302 | **Krytyczny fix push:** blokada regresji (uboĹĽszy stan nie nadpisuje chmury); auto-restore z localStorage |
+| v303 | **Reset hasĹ‚a e-mail:** link â€žNie pamiÄ™tam hasĹ‚aâ€ť, walidacja e-maila zawodnika, ekran nowego hasĹ‚a z linku; wyĹ›rodkowany guzik â€žZarzÄ…dzaj powiadomieniamiâ€ť |
+| v304 | **Merge druĹĽyn po skĹ‚adzie:** `mergeDuplicateTeamsByRoster` + relink `teamId` w meczach po `playerIds` (fix 9 lipca: Krzysztof+Kamila â†’ druĹĽyna 6) |
+| v305 | **Uprawnienia druĹĽyn:** edycja nazwy/zdjÄ™cia â€” czĹ‚onkowie skĹ‚adu + admin; usuwanie druĹĽyny â€” tylko admin; edycja w meczu per strona A/B. Admin: tylko `krzysi3k.jurczak@gmail.com` |
+| v306 | **Historia meczĂłw w profilach:** rozwijana sekcja pod statystykami (zawodnik, druĹĽyna, H2H) z filtrami jak w ksiÄ™dze meczĂłw; uczestnik profilu zablokowany jako â€žwymaganyâ€ť |
+| v307 | **Powiadomienia:** dyskretny link â€žZaznacz wszystkieâ€ť na pasku zaznaczania (gdy nie wszystkie zaznaczone) |
+| v308 | **Statystyki meczu/seta:** wspĂłlny ukĹ‚ad panelu â€” strzaĹ‚ka powrotu nad kartÄ…; nagĹ‚Ăłwek ze stronami bez ciemnego tĹ‚a; scroll tylko w treĹ›ci (fix nachodzenia danych) |
+| v309 | **Fix scroll** paneli statystyk meczu/seta (flex height); **sticky** paski Mecze/Zaplanowane i Zawodnicy/DruĹĽyny przy scrollu |
+| v310 | **StrzaĹ‚ka powrotu** w panelu statystyk meczu/seta â€” wewnÄ…trz karty (absolute), bez zajmowania miejsca na nazwy |
+| v311 | **Fix claim goĹ›cia:** brak duplikatu przy rejestracji z linku; auto-merge goĹ›Ä‡+konto; natychmiastowy push tokenu claim |
+| v312 | **Claim goĹ›cia v2:** naprawa gdy stary link w sesji blokowaĹ‚ dopasowanie po nazwie; auto-merge po sync z chmury + push; admin: rÄ™czne podpiÄ™cie UUID z Supabase Authentication |
+| v313 | **Sync claim do chmury:** push po przejÄ™ciu goĹ›cia nie blokowany jako â€žregresjaâ€ť; merge graczy preferuje konto nad goĹ›ciem; force push po claim / logowaniu |
+| v314 | **Zaznaczanie meczĂłw:** fix `healOrphanUiState` kasujÄ…cego tryb wyboru; `user-select: none` w apce (inputy bez zmian); long press bez zaznaczania tekstu |
+| v315 | **UI zaznaczania:** znacznik na peĹ‚nej karcie meczu przy dacie (nie na wysokoĹ›ci avatarĂłw); wiÄ™kszy lewy padding |
+| v320 | **Systemowe â€žwsteczâ€ť (Android):** wczeĹ›niej zamykaĹ‚o PWA (apka nie uĹĽywa historii). Teraz `syncNavGuards()` trzyma w `history` po jednym wpisie `{bmBack:n}` na otwarte okno i podekran (`getBackDepth`), `popstate` klika widoczny przycisk z `BACK_OVERLAY_ACTIONS`, a potem `BACK_SCREEN_ACTIONS`. StrzaĹ‚ka w apce zdejmuje nadmiarowe wpisy (`history.go(-n)` + `navPopSuppress`). Na ekranie gĹ‚Ăłwnym â€žwsteczâ€ť zamyka apkÄ™ jak dawniej |
+| v319 | **ZdjÄ™cia w Supabase Storage:** bucket `avatars` (`supabase/avatars_storage.sql`, publiczny odczyt, zapis tylko `authenticated`, 1 MB, jpeg/png/webp). Nowe zdjÄ™cia: `prepareAvatarFromFile` â†’ `BadmintonCloud.uploadAvatarDataUrl` (nazwa = SHA-256, `cacheControl` 1 rok, sprawdzenie HEAD) â†’ w danych tylko URL; bez sesji/sieci fallback na data URL. `migrateInlineAvatarsToStorage()` (po starcie i po syncu ligi) przenosi istniejÄ…ce data URL z zawodnikĂłw, druĹĽyn i `teamMeta` zakoĹ„czonych meczĂłw. `sw.js`: cache-first dla avatarĂłw w osobnej pamiÄ™ci `badminton-avatars-v1` (przetrwa aktualizacje). Przed migracjÄ… zdjÄ™cia = ~557 z 618 kB ligi (5 unikalnych, 22 kopie w meczach) |
+| v318 | **OszczÄ™dzanie transferu Supabase (egress) bez spowolnienia syncu:** `pullFromLeague()` najpierw pyta tylko o `updated_at`, peĹ‚ny payload (~620 kB) tylko gdy siÄ™ zmieniĹ‚ (`leagueRowCache`, zasilany teĹĽ z Realtime i wĹ‚asnego pusha). Cichy push co 4 s (`pushLeagueQuiet`) pomija wysyĹ‚kÄ™, gdy zmieniĹ‚y siÄ™ tylko zegary (`elapsedSec`, `lastTickAt`, `serveSec`, `serveTickAt` â€” odcisk `leagueFingerprint`). Akcje uĹĽytkownika (`flushPush`, `immediatePush`) bez zmian â€” wysyĹ‚ane od razu. Symulacja: 44 â†’ 2 peĹ‚ne pobrania, 14 â†’ 3 zapisy. **Zegary bez dryfu:** tykniÄ™cia przesuwajÄ… `lastTickAt += delta*1000`, a `mergeMatchTimings` liczy w ms (`splitClockMs`) zamiast zaokrÄ…glaÄ‡ i ustawiaÄ‡ â€žterazâ€ť â€” wczeĹ›niej ~21 s straty na 10 min przy nierĂłwnym tykaniu |
+| v317 | **Fix usuwania (sync):** `isLeagueRegression` liczy chmurÄ™ bez encji z lokalnym tombstone (`withoutLocallyDeleted`) â€” wczeĹ›niej kaĹĽde usuniÄ™cie zawodnika/meczu/druĹĽyny blokowaĹ‚o push i usuniÄ™ty wracaĹ‚ po odĹ›wieĹĽeniu. `removePlayerFromData` daje tombstone takĹĽe meczom i druĹĽynom, ktĂłre znikajÄ… razem z zawodnikiem |
+| v316 | **KolejnoĹ›Ä‡ meczĂłw:** lista i historia w profilach sortowane `compareMatchesNewestFirst` (data â†“, `createdAt` â†“) â€” wczeĹ›niej kolejnoĹ›Ä‡ tablicy po merge z chmury (mecz z innego urzÄ…dzenia lÄ…dowaĹ‚ na koĹ„cu). **Usuwanie konta przez admina:** RPC `admin_delete_user` (`supabase/admin_delete_user.sql`) kasuje `auth.users` + `app_state`; wczeĹ›niej zostawaĹ‚o konto logowania i zawodnik wracaĹ‚ przy kolejnym logowaniu |
 
 ---
 
-## Pułapki dla agenta (czytaj!)
+## PuĹ‚apki dla agenta (czytaj!)
 
-1. **`await` tylko w `async` funkcjach** — błąd składni = martwa aplikacja (zero kliknięć). Handler: `content?.addEventListener('click', async e => {`
+1. **`await` tylko w `async` funkcjach** â€” bĹ‚Ä…d skĹ‚adni = martwa aplikacja (zero klikniÄ™Ä‡). Handler: `content?.addEventListener('click', async e => {`
 2. **Cache:** podbij **trzy miejsca:** `sw.js` `CACHE`, `index.html` `APP_CACHE_VER`, oraz `?v=` na `app.js`, `cloud.js`, `push.js` i `styles.css` w `index.html`
-3. **Nie używaj** `navigator.share({ files })` jako domyślnego share dla Messengera/WhatsApp
-4. **Welcome przed auth** — `?claim=` / `?join=` / `?plan=` pokazują welcome z wyróżnionym „Graj jako zawodnik”
-5. **`commitLiveSet`** + merge: po zakończeniu seta chroni `beginLiveSettling` i reguła `isSetFinishedInMatch`
-6. **`syncScoresFromSetForm`:** pola input mogą być nieaktualne vs model z przycisków +
-7. **Supabase Confirm email:** mail idzie z Supabase, nie z apki — sprawdź SMTP/spam; w dev można wyłączyć Confirm
-8. **`js/config.js`** w `.gitignore` — na Pages musi być w deployu u użytkownika
-9. **Commit/push** tylko na wyraźną prośbę użytkownika
-10. **`_live_app.js`, `fonts/roboto-mono*`** — lokalne śmieci, nie commitować
-11. **Przyciski z `data-match-id` + `data-action`** — ogólny handler listy meczów ignoruje elementy z `data-action`; inaczej klik trafia w `openMatch()` zamiast w dedykowany handler
-12. **Sync między urządzeniami** wymaga **tego samego konta Google/e-mail** + chmury Supabase; każda przeglądarka ma własny `localStorage`. Pusty stan na nowym PC = zaloguj się i dotknij badge sync w profilu. **Nigdy** nie pushuj pustej/uboższej ligi nad pełną (v302: `isLeagueRegression` w `pushToLeague`; v259: pusta liga)
-13. **Centrum powiadomień** montuje się na `#app`, handlery na `document` — nie przenoś logiki z powrotem na `#content`
-14. **Pasek zaznaczania powiadomień** — `pointer-events: auto` (rodzic `.notif-center-root` ma `none`)
-15. **`mergePlanNotifications`** łączy lokalne i zdalne — usunięcie wymaga filtrowania + push; brak tombstone dla powiadomień
-16. **Statystyki:** `computePlayerStats` zwraca `{ singles, doubles, combined }` — nie traktuj wyniku jako płaskiego obiektu
-17. **Rotacja składów** — przycisk tylko w **aktywnym** deblu z ≥1 setem; znika po zakończeniu meczu
-18. **Kolejność `matches[]` nie jest gwarantowana** — merge z chmury dopisuje nowe mecze na końcu. Do wyświetlania zawsze sortuj (`compareMatchesNewestFirst`), nie polegaj na `unshift`
-19. **Usunięcie zawodnika z kontem** — sam tombstone nie wystarczy; konto w `auth.users` odtworzy zawodnika (`ensurePlayerForAuthUser`) przy logowaniu. Admin woła `admin_delete_user`
-20. **Limit egress Supabase (Free: 5 GB/mies.)** — liga to jeden JSON ~620 kB; każdy upsert jest rozsyłany przez Realtime do wszystkich urządzeń. Nie dodawaj pełnych pobrań ani pushy w pętlach; korzystaj z `pullFromLeague()` (cache + `updated_at`). Nowe pola tykające co sekundę dopisz do `VOLATILE_LEAGUE_KEYS` w `cloud.js`
-21. **Zdjęcia nigdy jako data URL w danych ligi** — zawsze przez `prepareAvatarFromFile` (Storage). Pliki w `avatars` są niezmienne (nazwa = hash); nie nadpisuj ich pod tą samą nazwą
+3. **Nie uĹĽywaj** `navigator.share({ files })` jako domyĹ›lnego share dla Messengera/WhatsApp
+4. **Welcome przed auth** â€” `?claim=` / `?join=` / `?plan=` pokazujÄ… welcome z wyrĂłĹĽnionym â€žGraj jako zawodnikâ€ť
+5. **`commitLiveSet`** + merge: po zakoĹ„czeniu seta chroni `beginLiveSettling` i reguĹ‚a `isSetFinishedInMatch`
+6. **`syncScoresFromSetForm`:** pola input mogÄ… byÄ‡ nieaktualne vs model z przyciskĂłw +
+7. **Supabase Confirm email:** mail idzie z Supabase, nie z apki â€” sprawdĹş SMTP/spam; w dev moĹĽna wyĹ‚Ä…czyÄ‡ Confirm
+8. **`js/config.js`** w `.gitignore` â€” na Pages musi byÄ‡ w deployu u uĹĽytkownika
+9. **Commit/push** tylko na wyraĹşnÄ… proĹ›bÄ™ uĹĽytkownika
+10. **`_live_app.js`, `fonts/roboto-mono*`** â€” lokalne Ĺ›mieci, nie commitowaÄ‡
+11. **Przyciski z `data-match-id` + `data-action`** â€” ogĂłlny handler listy meczĂłw ignoruje elementy z `data-action`; inaczej klik trafia w `openMatch()` zamiast w dedykowany handler
+12. **Sync miÄ™dzy urzÄ…dzeniami** wymaga **tego samego konta Google/e-mail** + chmury Supabase; kaĹĽda przeglÄ…darka ma wĹ‚asny `localStorage`. Pusty stan na nowym PC = zaloguj siÄ™ i dotknij badge sync w profilu. **Nigdy** nie pushuj pustej/uboĹĽszej ligi nad peĹ‚nÄ… (v302: `isLeagueRegression` w `pushToLeague`; v259: pusta liga)
+13. **Centrum powiadomieĹ„** montuje siÄ™ na `#app`, handlery na `document` â€” nie przenoĹ› logiki z powrotem na `#content`
+14. **Pasek zaznaczania powiadomieĹ„** â€” `pointer-events: auto` (rodzic `.notif-center-root` ma `none`)
+15. **`mergePlanNotifications`** Ĺ‚Ä…czy lokalne i zdalne â€” usuniÄ™cie wymaga filtrowania + push; brak tombstone dla powiadomieĹ„
+16. **Statystyki:** `computePlayerStats` zwraca `{ singles, doubles, combined }` â€” nie traktuj wyniku jako pĹ‚askiego obiektu
+17. **Rotacja skĹ‚adĂłw** â€” przycisk tylko w **aktywnym** deblu z â‰Ą1 setem; znika po zakoĹ„czeniu meczu
+18. **KolejnoĹ›Ä‡ `matches[]` nie jest gwarantowana** â€” merge z chmury dopisuje nowe mecze na koĹ„cu. Do wyĹ›wietlania zawsze sortuj (`compareMatchesNewestFirst`), nie polegaj na `unshift`
+19. **UsuniÄ™cie zawodnika z kontem** â€” sam tombstone nie wystarczy; konto w `auth.users` odtworzy zawodnika (`ensurePlayerForAuthUser`) przy logowaniu. Admin woĹ‚a `admin_delete_user`
+20. **Limit egress Supabase (Free: 5 GB/mies.)** â€” liga to jeden JSON ~620 kB; kaĹĽdy upsert jest rozsyĹ‚any przez Realtime do wszystkich urzÄ…dzeĹ„. Nie dodawaj peĹ‚nych pobraĹ„ ani pushy w pÄ™tlach; korzystaj z `pullFromLeague()` (cache + `updated_at`). Nowe pola tykajÄ…ce co sekundÄ™ dopisz do `VOLATILE_LEAGUE_KEYS` w `cloud.js`
+22. **Nowe okno / podekran ze strzaĹ‚kÄ… lub â€žZamknijâ€ť** â€” dopisz jego `data-action` do `BACK_OVERLAY_ACTIONS` (okna) lub `BACK_SCREEN_ACTIONS` (ekrany), inaczej systemowe â€žwsteczâ€ť go pominie
+21. **ZdjÄ™cia nigdy jako data URL w danych ligi** â€” zawsze przez `prepareAvatarFromFile` (Storage). Pliki w `avatars` sÄ… niezmienne (nazwa = hash); nie nadpisuj ich pod tÄ… samÄ… nazwÄ…
 
 ---
 
 ## Backlog / znane ograniczenia
 
-- [ ] Wiele lig / `league_members` — teraz jedna liga `default`
-- [x] Powiadomienia push + centrum in-app — `planNotifications[]`, `queueLeagueNotification`, baner, multi-delete
-- [x] Statystyki singiel/debel z przełącznikiem (v270)
+- [ ] Wiele lig / `league_members` â€” teraz jedna liga `default`
+- [x] Powiadomienia push + centrum in-app â€” `planNotifications[]`, `queueLeagueNotification`, baner, multi-delete
+- [x] Statystyki singiel/debel z przeĹ‚Ä…cznikiem (v270)
 - [ ] Normalizacja SQL zamiast JSON blob w `league_state`
-- [ ] Share: Messengers nie zawsze wspierają obrazek+link programowo (schowek + deep link to workaround)
-- [ ] Reset hasła e-mail — brak dedykowanego UI w apce
-- [ ] Testy automatyczne — brak
+- [ ] Share: Messengers nie zawsze wspierajÄ… obrazek+link programowo (schowek + deep link to workaround)
+- [ ] Reset hasĹ‚a e-mail â€” brak dedykowanego UI w apce
+- [ ] Testy automatyczne â€” brak
 
 ### Ustalenia MVP ligi
 
-1. Jedna wspólna liga (`league_id = default`)
-2. Realtime + tombstones dla usunięć
-3. Nowy mecz: każdy zalogowany z kontem
-4. Edycja: uczestnik + admin; podgląd live: wszyscy
+1. Jedna wspĂłlna liga (`league_id = default`)
+2. Realtime + tombstones dla usuniÄ™Ä‡
+3. Nowy mecz: kaĹĽdy zalogowany z kontem
+4. Edycja: uczestnik + admin; podglÄ…d live: wszyscy
 
 ---
 
-## Checklist po większych zmianach
+## Checklist po wiÄ™kszych zmianach
 
 - [ ] `CACHE` w `sw.js`
 - [ ] `APP_CACHE_VER` w `index.html`
 - [ ] `?v=` na `js/app.js`, `js/cloud.js`, **`js/push.js`**, **`css/styles.css`** w `index.html`
-- [ ] `STATE_VERSION` + migracja w `applyLeagueState()` / `loadState()` jeśli zmiana modelu
-- [ ] Zaktualizuj **ten plik** (`docs/HANDOFF.md`) — wersja, changelog, nowe pułapki
-- [ ] Zaktualizuj `AGENTS.md` jeśli zmieniły się konwencje
+- [ ] `STATE_VERSION` + migracja w `applyLeagueState()` / `loadState()` jeĹ›li zmiana modelu
+- [ ] Zaktualizuj **ten plik** (`docs/HANDOFF.md`) â€” wersja, changelog, nowe puĹ‚apki
+- [ ] Zaktualizuj `AGENTS.md` jeĹ›li zmieniĹ‚y siÄ™ konwencje
 - [ ] Przetestuj na telefonie: live set, sync, claim URL, rejestracja
 
 ---
@@ -747,7 +749,7 @@ matchSeriesExpanded: Set<seriesId>
 
 ---
 
-## Słownik funkcji (najczęściej używane)
+## SĹ‚ownik funkcji (najczÄ™Ĺ›ciej uĹĽywane)
 
 | Obszar | Funkcje |
 |--------|---------|
@@ -765,28 +767,28 @@ matchSeriesExpanded: Set<seriesId>
 
 ---
 
-## Mapa zakładek UI
+## Mapa zakĹ‚adek UI
 
 ```
 Bottom nav
-├── Statystyki (stats)
-│   ├── Statystyki globalne   [statsSubView=global]   + przełącznik S/D
-│   ├── Ranking zawodników    [statsSubView=players]  + przełącznik S/D
-│   └── Konfrontacja (H2H)    [statsSubView=h2h]      + przełącznik S/D
-├── Mecze (matches)
-│   ├── Lista / filtry / serie / multi-select
-│   ├── Szczegół meczu (openMatchId)
-│   ├── Zaplanowane (matchesRosterTab=planned)
-│   └── Overlay: set play, serve picker, info meczu
-└── Zawodnicy (players) — ukryte dla kibica
-    ├── Kafelki zawodników (wygrane łącznie)
-    ├── Kafelki drużyn
-    └── Profil zawodnika / drużyny + przełącznik S/D
+â”śâ”€â”€ Statystyki (stats)
+â”‚   â”śâ”€â”€ Statystyki globalne   [statsSubView=global]   + przeĹ‚Ä…cznik S/D
+â”‚   â”śâ”€â”€ Ranking zawodnikĂłw    [statsSubView=players]  + przeĹ‚Ä…cznik S/D
+â”‚   â””â”€â”€ Konfrontacja (H2H)    [statsSubView=h2h]      + przeĹ‚Ä…cznik S/D
+â”śâ”€â”€ Mecze (matches)
+â”‚   â”śâ”€â”€ Lista / filtry / serie / multi-select
+â”‚   â”śâ”€â”€ SzczegĂłĹ‚ meczu (openMatchId)
+â”‚   â”śâ”€â”€ Zaplanowane (matchesRosterTab=planned)
+â”‚   â””â”€â”€ Overlay: set play, serve picker, info meczu
+â””â”€â”€ Zawodnicy (players) â€” ukryte dla kibica
+    â”śâ”€â”€ Kafelki zawodnikĂłw (wygrane Ĺ‚Ä…cznie)
+    â”śâ”€â”€ Kafelki druĹĽyn
+    â””â”€â”€ Profil zawodnika / druĹĽyny + przeĹ‚Ä…cznik S/D
 
-Top bar: logo | dzwonek powiadomień | avatar → profil
-FAB (planowanie): tylko zalogowany zawodnik, zakładka mecze + planned
+Top bar: logo | dzwonek powiadomieĹ„ | avatar â†’ profil
+FAB (planowanie): tylko zalogowany zawodnik, zakĹ‚adka mecze + planned
 ```
 
 ---
 
-*Ostatnia aktualizacja dokumentacji: grudzień 2026, cache v319, `STATE_VERSION` 27.*
+*Ostatnia aktualizacja dokumentacji: grudzieĹ„ 2026, cache v319, `STATE_VERSION` 27.*

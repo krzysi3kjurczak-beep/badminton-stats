@@ -19172,6 +19172,81 @@ if (teamAvatarInput) {
   });
 }
 
+/*
+ * v320 — systemowe „wstecz” (przycisk / gest Androida, swipe w przeglądarce).
+ * Aplikacja nie ma prawdziwych adresów ekranów, więc „wstecz” zamykało całą PWA.
+ * Teraz za każdy otwarty poziom (okno + podekran) trzymamy wpis w historii,
+ * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
+ */
+const BACK_OVERLAY_ACTIONS = [
+  'app-confirm-cancel', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
+  'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
+  'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker',
+  'dismiss-watch-prompt', 'dismiss-referee-prompt', 'close-notif-center', 'close-match-info',
+  'close-roster-rotation', 'close-set-edit', 'close-set-play', 'cancel-match-edit',
+  'close-new-team', 'close-new-match', 'close-new-planned', 'close-plan-edit',
+  'match-list-select-cancel', 'notif-list-select-cancel', 'plan-list-select-cancel',
+];
+const BACK_SCREEN_ACTIONS = [
+  'spectator-player-back', 'spectator-back-to-match', 'close-match', 'player-back', 'team-back',
+  'plan-back', 'stats-back', 'close-login-profile', 'back-to-welcome',
+];
+let navGuardDepth = Number(history.state?.bmBack) || 0;
+let navPopSuppress = 0;
+
+function findVisibleAction(actions) {
+  for (const action of actions) {
+    for (const el of document.querySelectorAll(`[data-action="${action}"]`)) {
+      if (el.disabled || !el.isConnected || !el.getClientRects().length) continue;
+      return el;
+    }
+  }
+  return null;
+}
+
+function findBackTarget() {
+  return findVisibleAction(BACK_OVERLAY_ACTIONS) || findVisibleAction(BACK_SCREEN_ACTIONS);
+}
+
+function getBackDepth() {
+  return (findVisibleAction(BACK_OVERLAY_ACTIONS) ? 1 : 0) + (findVisibleAction(BACK_SCREEN_ACTIONS) ? 1 : 0);
+}
+
+function syncNavGuards() {
+  const want = getBackDepth();
+  if (want > navGuardDepth) {
+    while (navGuardDepth < want) {
+      navGuardDepth++;
+      history.pushState({ bmBack: navGuardDepth }, '');
+    }
+  } else if (want < navGuardDepth) {
+    // Zamknięto coś strzałką w aplikacji — zdejmujemy nadmiarowe wpisy, żeby „wstecz” nie było „puste”.
+    const n = navGuardDepth - want;
+    navGuardDepth = want;
+    navPopSuppress++;
+    history.go(-n);
+  }
+}
+
+function scheduleNavGuardSync() {
+  setTimeout(syncNavGuards, 0);
+  setTimeout(syncNavGuards, 400); // handlery z await / animacje zamykania
+}
+
+window.addEventListener('popstate', e => {
+  navGuardDepth = Number(e.state?.bmBack) || 0;
+  if (navPopSuppress > 0) {
+    navPopSuppress--;
+    return;
+  }
+  const target = findBackTarget();
+  if (target) target.click();
+  scheduleNavGuardSync();
+});
+
+document.addEventListener('click', scheduleNavGuardSync);
+
 async function bootstrap() {
   forceClearModals();
   if (userSession.loggedIn) dismissBootCover();
