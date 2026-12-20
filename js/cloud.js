@@ -130,8 +130,28 @@
     return (payload?.players || []).filter(p => p && !p.isGuest && p.authUserId).length;
   }
 
-  function isLeagueRegression(localPayload, cloudPayload) {
-    if (!cloudPayload || isEmptyLeaguePayload(cloudPayload)) return false;
+  /**
+   * v317: chmura „widziana” po odjęciu encji, które lokalnie mają tombstone.
+   * Bez tego każde usunięcie zawodnika/meczu/drużyny wyglądało jak regresja i push był blokowany
+   * (usunięty wracał po odświeżeniu).
+   */
+  function withoutLocallyDeleted(cloudPayload, localPayload) {
+    const ts = localPayload?.tombstones || {};
+    const alive = (items, kind) => {
+      const map = ts[kind] || {};
+      return (items || []).filter(x => !(x && (map[String(x.id)] || map[x.id])));
+    };
+    return {
+      ...cloudPayload,
+      players: alive(cloudPayload.players, 'players'),
+      teams: alive(cloudPayload.teams, 'teams'),
+      matches: alive(cloudPayload.matches, 'matches'),
+    };
+  }
+
+  function isLeagueRegression(localPayload, cloudPayloadRaw) {
+    if (!cloudPayloadRaw || isEmptyLeaguePayload(cloudPayloadRaw)) return false;
+    const cloudPayload = withoutLocallyDeleted(cloudPayloadRaw, localPayload);
     const lm = localPayload?.matches?.length || 0;
     const cm = cloudPayload.matches?.length || 0;
     const lt = localPayload?.teams?.length || 0;

@@ -7552,11 +7552,20 @@ function removePlayerFromData(playerId) {
     m.teamA = (m.teamA || []).filter(id => id !== playerId);
     m.teamB = (m.teamB || []).filter(id => id !== playerId);
   });
-  matches = matches.filter(m => m.teamA.length > 0 && m.teamB.length > 0);
+  matches = matches.filter(m => {
+    const keep = m.teamA.length > 0 && m.teamB.length > 0;
+    // v317: mecz znikający razem z zawodnikiem też dostaje tombstone — inaczej wraca z chmury.
+    if (!keep) recordLeagueTombstone('matches', m.id);
+    return keep;
+  });
   teams = teams.map(t => ({
     ...t,
     playerIds: (t.playerIds || []).filter(id => id !== playerId),
-  })).filter(t => t.playerIds.length >= 2);
+  })).filter(t => {
+    if (t.playerIds.length >= 2) return true;
+    recordLeagueTombstone('teams', t.id);
+    return false;
+  });
 }
 
 function deletePlayerById(playerId) {

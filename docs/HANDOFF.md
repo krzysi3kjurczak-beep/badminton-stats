@@ -11,10 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v315 — znacznik zaznaczenia meczu nie nachodzi na awatary |
-| **W przygotowaniu** | v316 (gałąź `fix/kolejnosc-meczow-usuwanie-konta`) — kolejność meczów, admin usuwa konto w Supabase |
-| **Cache PWA** | `sw.js` → `badminton-stats-v316`; `index.html` → `APP_CACHE_VER = '316'` |
-| **Skrypty** | `js/app.js?v=316`, `js/cloud.js?v=316`, `js/push.js?v=316`, `css/styles.css?v=316` |
+| **Ostatni push** | v316 — kolejność meczów, admin usuwa konto w Supabase (v317 w przygotowaniu: fix blokady pusha przy usuwaniu) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v317`; `index.html` → `APP_CACHE_VER = '317'` |
+| **Skrypty** | `js/app.js?v=317`, `js/cloud.js?v=317`, `js/push.js?v=317`, `css/styles.css?v=317` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -673,6 +672,7 @@ matchSeriesExpanded: Set<seriesId>
 | v313 | **Sync claim do chmury:** push po przejęciu gościa nie blokowany jako „regresja”; merge graczy preferuje konto nad gościem; force push po claim / logowaniu |
 | v314 | **Zaznaczanie meczów:** fix `healOrphanUiState` kasującego tryb wyboru; `user-select: none` w apce (inputy bez zmian); long press bez zaznaczania tekstu |
 | v315 | **UI zaznaczania:** znacznik na pełnej karcie meczu przy dacie (nie na wysokości avatarów); większy lewy padding |
+| v317 | **Fix usuwania (sync):** `isLeagueRegression` liczy chmurę bez encji z lokalnym tombstone (`withoutLocallyDeleted`) — wcześniej każde usunięcie zawodnika/meczu/drużyny blokowało push i usunięty wracał po odświeżeniu. `removePlayerFromData` daje tombstone także meczom i drużynom, które znikają razem z zawodnikiem |
 | v316 | **Kolejność meczów:** lista i historia w profilach sortowane `compareMatchesNewestFirst` (data ↓, `createdAt` ↓) — wcześniej kolejność tablicy po merge z chmury (mecz z innego urządzenia lądował na końcu). **Usuwanie konta przez admina:** RPC `admin_delete_user` (`supabase/admin_delete_user.sql`) kasuje `auth.users` + `app_state`; wcześniej zostawało konto logowania i zawodnik wracał przy kolejnym logowaniu |
 
 ---
@@ -784,4 +784,4 @@ FAB (planowanie): tylko zalogowany zawodnik, zakładka mecze + planned
 
 ---
 
-*Ostatnia aktualizacja dokumentacji: grudzień 2026, cache v316, `STATE_VERSION` 27.*
+*Ostatnia aktualizacja dokumentacji: grudzień 2026, cache v317, `STATE_VERSION` 27.*
