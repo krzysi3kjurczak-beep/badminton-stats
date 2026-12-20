@@ -8175,6 +8175,94 @@ function renderSideAvatars(m, side, sizeClass = 'avatar-sm', opts = {}) {
   return renderPlayerAvatars(ids, sizeClass, { border, match: m, linkPlayers });
 }
 
+/**
+ * v319: zdjęcie z pliku → zmniejszone → wysłane do Supabase Storage (URL).
+ * Bez sesji / bez sieci zostaje data URL (jak dawniej) — migrateInlineAvatarsToStorage przeniesie je później.
+ */
+async function prepareAvatarFromFile(file) {
+  const dataUrl = await resizeAvatarFile(file);
+  return storeAvatarInCloud(dataUrl);
+}
+
+async function storeAvatarInCloud(dataUrl) {
+  if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.getUser?.() || !BadmintonCloud.uploadAvatarDataUrl) {
+    return dataUrl;
+  }
+  try {
+    return await BadmintonCloud.uploadAvatarDataUrl(dataUrl);
+  } catch (err) {
+    console.warn('[avatar upload]', err);
+    return dataUrl;
+  }
+}
+
+const isInlineAvatar = url => typeof url === 'string' && url.startsWith('data:image/');
+let avatarMigrationRunning = false;
+let avatarMigrationTimer = null;
+
+function scheduleAvatarMigration(delayMs = 4000) {
+  clearTimeout(avatarMigrationTimer);
+  avatarMigrationTimer = setTimeout(() => {
+    migrateInlineAvatarsToStorage().catch(err => console.warn('[avatar migration]', err));
+  }, delayMs);
+}
+
+/** Jednorazowo przenosi zdjęcia zapisane w danych ligi (data URL) do magazynu i podmienia je na adresy. */
+async function migrateInlineAvatarsToStorage() {
+  if (avatarMigrationRunning) return;
+  if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.getUser?.() || !BadmintonCloud.uploadAvatarDataUrl) return;
+  if (!navigator.onLine) return;
+  const unique = new Set();
+  players.forEach(p => { if (isInlineAvatar(p.avatarUrl)) unique.add(p.avatarUrl); });
+  teams.forEach(t => { if (isInlineAvatar(t.avatarUrl)) unique.add(t.avatarUrl); });
+  matches.forEach(m => {
+    if (m.status === 'active') return; // trwający mecz zostawiamy w spokoju (merge live)
+    ['A', 'B'].forEach(side => { if (isInlineAvatar(m.teamMeta?.[side]?.avatarUrl)) unique.add(m.teamMeta[side].avatarUrl); });
+  });
+  if (!unique.size) return;
+  avatarMigrationRunning = true;
+  try {
+    const uploaded = new Map();
+    for (const dataUrl of unique) {
+      try {
+        uploaded.set(dataUrl, await BadmintonCloud.uploadAvatarDataUrl(dataUrl));
+      } catch (err) {
+        console.warn('[avatar migration] upload failed', err);
+      }
+    }
+    if (!uploaded.size) return;
+    // Ponowny przegląd — stan mógł się zmienić w trakcie wysyłania (sync z chmury).
+    let changed = false;
+    players.forEach(p => {
+      const url = uploaded.get(p.avatarUrl);
+      if (url) { p.avatarUrl = url; touchPlayerUpdated(p); changed = true; }
+    });
+    teams.forEach(t => {
+      const url = uploaded.get(t.avatarUrl);
+      if (url) { t.avatarUrl = url; touchTeamUpdated(t); changed = true; }
+    });
+    matches.forEach(m => {
+      if (m.status === 'active') return;
+      let matchChanged = false;
+      ['A', 'B'].forEach(side => {
+        const meta = m.teamMeta?.[side];
+        const url = meta && uploaded.get(meta.avatarUrl);
+        if (url) { meta.avatarUrl = url; matchChanged = true; }
+      });
+      if (matchChanged) { touchMatchUpdated(m); changed = true; }
+    });
+    if (changed) {
+      syncUserSessionAvatarFromPlayer();
+      saveState();
+      updateHeaderAvatar();
+      scheduleLeagueStateUiApply();
+      console.info(`[avatar migration] przeniesiono ${uploaded.size} zdjęć do magazynu`);
+    }
+  } finally {
+    avatarMigrationRunning = false;
+  }
+}
+
 function resizeAvatarFile(file) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -18718,7 +18806,7 @@ avatarInput?.addEventListener('change', async e => {
   if (!file) return;
   if (!file.type.startsWith('image/')) return;
   try {
-    setUserAvatar(await resizeAvatarFile(file));
+    setUserAvatar(await prepareAvatarFromFile(file));
     saveState();
     render();
   } catch (_) {
@@ -19031,7 +19119,7 @@ if (teamAvatarInput) {
     e.target.value = '';
     if (!file || !file.type.startsWith('image/')) return;
     try {
-      const url = await resizeAvatarFile(file);
+      const url = await prepareAvatarFromFile(file);
       if (matchTeamAvatarSide && openMatchId) {
         const m = matches.find(x => x.id === openMatchId);
         if (m && canEditMatchTeamSide(m, matchTeamAvatarSide)) {
@@ -19140,6 +19228,7 @@ async function bootstrap() {
         },
         onLeagueStateApplied: () => {
           scheduleLeagueStateUiApply();
+          scheduleAvatarMigration();
         },
         onLeagueRestored: () => {
           showToast('Przywrócono ligę z pamięci urządzenia do chmury', 'success');
@@ -19208,6 +19297,7 @@ async function bootstrap() {
         if (cloudResult.session?.user && isAppAdmin()) {
           // adminRepairLeagueOnce usunięte — na nowym urządzeniu kasowało ligę w chmurze
         }
+        if (cloudResult.session?.user) scheduleAvatarMigration(6000);
       }
     }
   } catch (err) {

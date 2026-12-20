@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v318';
+const CACHE = 'badminton-stats-v319';
 
 const ASSETS = [
   './',
@@ -30,6 +30,11 @@ const ASSETS = [
 
 const NETWORK_FIRST = /\.(?:js|css|html)$|\/badminton-stats\/?$/;
 
+// v319: zdjęcia z Supabase Storage — nazwa = hash zawartości, plik nigdy się nie zmienia.
+// Osobna pamięć, która przetrwa aktualizacje aplikacji (nie jest kasowana w 'activate').
+const AVATAR_CACHE = 'badminton-avatars-v1';
+const AVATAR_URL = /\/storage\/v1\/object\/public\/avatars\//;
+
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
   self.skipWaiting();
@@ -38,7 +43,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k !== CACHE && k !== AVATAR_CACHE).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -90,6 +95,18 @@ self.addEventListener('notificationclick', event => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const path = new URL(e.request.url).pathname;
+
+  if (AVATAR_URL.test(path)) {
+    e.respondWith(
+      caches.open(AVATAR_CACHE).then(cache =>
+        cache.match(e.request).then(cached => cached || fetch(e.request).then(res => {
+          if (res.ok || res.type === 'opaque') cache.put(e.request, res.clone());
+          return res;
+        })),
+      ),
+    );
+    return;
+  }
 
   if (NETWORK_FIRST.test(path)) {
     e.respondWith(

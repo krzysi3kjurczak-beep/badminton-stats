@@ -702,6 +702,51 @@
     setStatus('idle');
   }
 
+  /*
+   * v319 — zdjęcia (avatary) w Supabase Storage zamiast data URL w JSON ligi.
+   * Nazwa pliku = SHA-256 zawartości → to samo zdjęcie to zawsze ten sam plik (bez duplikatów),
+   * plik nigdy się nie zmienia → telefon może go trzymać w pamięci podręcznej na zawsze.
+   */
+  const AVATAR_BUCKET = 'avatars';
+
+  function dataUrlToBlob(dataUrl) {
+    const comma = dataUrl.indexOf(',');
+    const head = dataUrl.slice(0, comma);
+    const mime = (head.match(/^data:([^;,]+)/) || [])[1] || 'image/jpeg';
+    const bin = atob(dataUrl.slice(comma + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+
+  async function sha256Hex(blob) {
+    const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+    return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  /** Wysyła zdjęcie (data URL) do magazynu i zwraca publiczny URL. Rzuca błąd, gdy się nie uda. */
+  async function uploadAvatarDataUrl(dataUrl) {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return dataUrl;
+    const sb = getClient();
+    if (!sb || !currentUser) throw new Error('Brak sesji — zdjęcie zostaje lokalnie');
+    const blob = dataUrlToBlob(dataUrl);
+    const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+    const path = `${(await sha256Hex(blob)).slice(0, 40)}.${ext}`;
+    const { error } = await sb.storage.from(AVATAR_BUCKET).upload(path, blob, {
+      contentType: blob.type,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+    const alreadyThere = error && (String(error.statusCode) === '409' || /exist|duplicate/i.test(error.message || ''));
+    if (error && !alreadyThere) throw error;
+    const url = sb.storage.from(AVATAR_BUCKET).getPublicUrl(path)?.data?.publicUrl;
+    if (!url) throw new Error('Brak adresu zdjęcia');
+    // Podmieniamy dane dopiero, gdy zdjęcie naprawdę jest dostępne pod adresem.
+    const check = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    if (!check.ok) throw new Error(`Zdjęcie niedostępne (${check.status})`);
+    return url;
+  }
+
   /** Admin: usuwa konto logowania innego użytkownika (RPC admin_delete_user, v316). */
   async function adminDeleteUser(targetUserId) {
     const sb = getClient();
@@ -927,6 +972,7 @@
     updatePassword,
     deleteAccount,
     adminDeleteUser,
+    uploadAvatarDataUrl,
     getAuthProvider,
     manualSync,
     forcePushState,
