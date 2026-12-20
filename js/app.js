@@ -19209,8 +19209,21 @@ function findBackTarget() {
   return findVisibleAction(BACK_OVERLAY_ACTIONS) || findVisibleAction(BACK_SCREEN_ACTIONS);
 }
 
+/* v321: na ekranie głównym pierwszy „wstecz” tylko ostrzega, drugi (w ciągu 2 s) zamyka apkę. */
+const EXIT_CONFIRM_MS = 2000;
+let exitArmedUntil = 0;
+
+function isMainAppUi() {
+  const appEl = document.getElementById('app');
+  if (!appEl) return false;
+  return !['app--welcome', 'app--booting', 'app--auth-gate'].some(c => appEl.classList.contains(c));
+}
+
 function getBackDepth() {
-  return (findVisibleAction(BACK_OVERLAY_ACTIONS) ? 1 : 0) + (findVisibleAction(BACK_SCREEN_ACTIONS) ? 1 : 0);
+  const layers = (findVisibleAction(BACK_OVERLAY_ACTIONS) ? 1 : 0) + (findVisibleAction(BACK_SCREEN_ACTIONS) ? 1 : 0);
+  // +1 = wpis „ekran główny”, który łapie pierwsze „wstecz” (chyba że właśnie czekamy na drugie)
+  const rootGuard = isMainAppUi() && Date.now() >= exitArmedUntil ? 1 : 0;
+  return layers + rootGuard;
 }
 
 function syncNavGuards() {
@@ -19241,11 +19254,21 @@ window.addEventListener('popstate', e => {
     return;
   }
   const target = findBackTarget();
-  if (target) target.click();
+  if (target) {
+    target.click();
+  } else if (navGuardDepth === 0 && isMainAppUi()) {
+    exitArmedUntil = Date.now() + EXIT_CONFIRM_MS;
+    showToast('Naciśnij wstecz jeszcze raz, aby wyjść');
+    setTimeout(syncNavGuards, EXIT_CONFIRM_MS + 50); // po czasie znów chronimy przed wyjściem
+    return;
+  }
   scheduleNavGuardSync();
 });
 
-document.addEventListener('click', scheduleNavGuardSync);
+document.addEventListener('click', () => {
+  exitArmedUntil = 0;
+  scheduleNavGuardSync();
+});
 
 async function bootstrap() {
   forceClearModals();

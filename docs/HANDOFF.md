@@ -1,4 +1,4 @@
-﻿# Handoff â€” Badminton App (lipiec 2026)
+# Handoff â€” Badminton App (lipiec 2026)
 
 **Dla nowego agenta:** przeczytaj ten plik **w caĹ‚oĹ›ci** przed zmianami. To jedyne ĹşrĂłdĹ‚o prawdy o projekcie. Po wiÄ™kszych zmianach **zaktualizuj ten dokument** i podbij cache (checklist na koĹ„cu). SkrĂłt: `AGENTS.md`.
 
@@ -12,8 +12,8 @@
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **GaĹ‚Ä…Ĺş** | `main` |
 | **Ostatni push** | v318 â€” oszczÄ™dzanie transferu Supabase + zegary bez dryfu (v319 w przygotowaniu: zdjÄ™cia w Storage) |
-| **Cache PWA** | `sw.js` â†’ `badminton-stats-v320`; `index.html` â†’ `APP_CACHE_VER = '320'` |
-| **Skrypty** | `js/app.js?v=320`, `js/cloud.js?v=320`, `js/push.js?v=320`, `css/styles.css?v=320` |
+| **Cache PWA** | `sw.js` â†’ `badminton-stats-v321`; `index.html` â†’ `APP_CACHE_VER = '321'` |
+| **Skrypty** | `js/app.js?v=321`, `js/cloud.js?v=321`, `js/push.js?v=321`, `css/styles.css?v=321` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **JÄ™zyk UI** | Polski |
