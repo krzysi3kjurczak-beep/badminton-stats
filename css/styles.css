@@ -11109,3 +11109,10 @@ body {
 }
 .admin-action--danger { background: rgba(139, 92, 246, 0.16); }
 .confirm-sheet--admin .confirm-sheet__title { color: var(--admin); }
+
+/* v360: podpis pod imieniem zamiast „pigułki” (nie myli się z filtrami) */
+.player-detail__badge, .player-detail__badge--registered {
+  display: block; padding: 0; border: 0; border-radius: 0; background: none;
+  font-size: 0.82rem; font-weight: 500; color: var(--text-secondary);
+}
+.slot-tile__empty-avatar svg { display: block; }

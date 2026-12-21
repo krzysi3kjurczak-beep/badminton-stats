@@ -1909,8 +1909,32 @@ function handleWatchLeagueSync() {
   }
 }
 
-function getRefereeMatchUrl(matchId) {
-  return `${getAppShareUrl()}?referee=${matchId}`;
+const REFEREE_LINK_TOKEN_KEY = 'badminton-referee-link-token';
+
+function newRefereeToken() {
+  return crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+}
+
+/** v360: link sędziowski z tajnym kodem — sam numer meczu dało się zgadnąć. */
+function ensureRefereeToken(m) {
+  if (m.refereeToken) return m.refereeToken;
+  m.refereeToken = newRefereeToken();
+  touchMatchUpdated(m);
+  saveState({ immediatePush: true });
+  return m.refereeToken;
+}
+
+function getRefereeMatchUrl(m) {
+  return `${getAppShareUrl()}?referee=${m.id}&rt=${ensureRefereeToken(m)}`;
+}
+
+function getRefereeLinkToken(matchId) {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(REFEREE_LINK_TOKEN_KEY) || 'null');
+    return raw && Number(raw.matchId) === Number(matchId) ? raw.token : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 function buildRefereeInvitePayload(m) {
@@ -1918,12 +1942,13 @@ function buildRefereeInvitePayload(m) {
   const metaB = getTeamMeta(m, 'B');
   const nameA = formatTeam(m.teamA, metaA, m);
   const nameB = formatTeam(m.teamB, metaB, m);
+  const who = getCurrentPlayer()?.displayName;
   return {
     kind: 'referee',
     matchId: m.id,
     title: `Sędziuj: ${nameA} vs ${nameB}`,
-    text: `Sędziuj mecz badmintona na żywo: ${nameA} vs ${nameB}.`,
-    url: getRefereeMatchUrl(m.id),
+    text: `${who ? `${who} prosi Cię o sędziowanie` : 'Prośba o sędziowanie'} 🏸 ${nameA} vs ${nameB}. Otwórz link i licz punkty na żywo:`,
+    url: getRefereeMatchUrl(m),
     bannerTag: 'Sędziowanie na żywo',
     bannerHeadline: `${nameA} vs ${nameB}`,
     bannerSub: 'Kliknij link i sędziuj mecz',
@@ -1935,6 +1960,7 @@ function parseRefereeFromUrl() {
   const matchId = parseInt(params.get('referee') || '', 10);
   if (!matchId || isNaN(matchId)) return;
   try {
+    sessionStorage.setItem(REFEREE_LINK_TOKEN_KEY, JSON.stringify({ matchId, token: params.get('rt') || '' }));
     sessionStorage.setItem(PENDING_REFEREE_KEY, String(matchId));
     sessionStorage.setItem(REFEREE_NAME_PENDING_KEY, String(matchId));
   } catch (_) {}
@@ -2011,6 +2037,9 @@ function tryClaimRefereeRole(m) {
   if (m.status === 'finished' || !isMatchActive(m) || isMatchEditMode(m)) {
     return { ok: false, reason: 'finished' };
   }
+  if (m.refereeToken && getRefereeLinkToken(m.id) !== m.refereeToken) {
+    return { ok: false, reason: 'badtoken' };
+  }
 
   if (userSession.loggedIn && userSession.playerId) {
     if (m.refereePlayerId && m.refereePlayerId !== userSession.playerId) {
@@ -2086,6 +2115,8 @@ function dismissInvalidRefereeEntry(reason, matchId) {
     showToast('Ten mecz jest już zakończony — link sędziowski wygasł', 'warn');
   } else if (reason === 'taken') {
     showToast('Ten mecz ma już innego sędziego', 'warn');
+  } else if (reason === 'badtoken') {
+    showToast('Ten link sędziowski jest nieaktualny — poproś o nowy', 'warn');
   }
   const mid = matchId ?? openMatchId;
   clearRefereeSession();
@@ -2271,7 +2302,7 @@ function buildWatchInvitePayload(m) {
     kind: 'watch',
     matchId: m.id,
     title: `Kibicuj: ${nameA} vs ${nameB}`,
-    text: `Oglądaj mecz badmintona na żywo: ${nameA} vs ${nameB}.`,
+    text: `${getCurrentPlayer()?.displayName ? `${getCurrentPlayer().displayName} zaprasza Cię do kibicowania` : 'Kibicuj na żywo'} 🏸 ${nameA} vs ${nameB} — wynik punkt po punkcie:`,
     url: getWatchMatchUrl(m.id),
     bannerTag: 'Kibicowanie na żywo',
     bannerHeadline: `${nameA} vs ${nameB}`,
@@ -5978,7 +6009,7 @@ function renderSlotTileButton(draft, slot, extraCls = '') {
   const leftId = !display && draft.leftSlots ? draft.leftSlots[slot] : null;
   const leftName = leftId ? getPlayerName(leftId) : '';
   return `<button type="button" class="slot-tile${display ? ' slot-tile--filled' : ''}${open ? ' slot-tile--open' : ''}${leftName ? ' slot-tile--left' : ''}${extraCls}" data-action="toggle-player-picker" data-slot="${slot}" aria-expanded="${open ? 'true' : 'false'}">
-      ${p ? renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm') : '<span class="slot-tile__empty-avatar">+</span>'}
+      ${p ? renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm') : '<span class="slot-tile__empty-avatar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>'}
       <span class="slot-tile__name">${display ? escAttr(display.name) : 'Wybierz'}</span>
       ${display?.meta ? `<span class="slot-tile__meta">${display.meta}</span>` : ''}
       ${leftName ? `<span class="slot-tile__meta slot-tile__left-note">${escAttr(leftName)} ${guessPolishLeftVerb(leftName)}</span>` : ''}
@@ -12839,6 +12870,7 @@ function revokeRefereeRole(m) {
   m.refereeGuestName = null;
   m.refereeRequestPlayerId = null;
   m.refereeRevokedAt = Date.now();
+  m.refereeToken = newRefereeToken();
   touchMatchUpdated(m);
   saveState({ immediatePush: true });
   showToast('Sędziowanie odebrane', 'info');
@@ -12864,7 +12896,7 @@ function renderMatchInviteRow(m) {
     <div class="match-invite-row${solo ? ' match-invite-row--solo' : ''}">
       ${showWatch ? `
       <button class="match-invite-row__btn match-invite-row__btn--watch" data-action="share-watch-invite" type="button">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
         Zaproś do kibicowania
       </button>` : ''}
       ${showRefereeInvite ? `
@@ -16149,7 +16181,7 @@ function renderTeamDetail(teamId) {
         <div class="player-detail__hero">
           ${renderTeamEntityAvatar(team, 'avatar-lg', { border: 'accent' })}
           <h2 class="player-detail__name">${escAttr(getTeamDisplayLines(team).title)}</h2>
-          <span class="player-detail__badge player-detail__badge--registered">Drużyna deblowa</span>
+          <span class="player-detail__badge">Drużyna deblowa</span>
           ${renderEntityLiveLink(liveMatch, { profile: true })}
         </div>
       `}
@@ -16197,7 +16229,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
       <div class="player-detail__hero">
         ${renderAvatarHtml(player.displayName, avatarUrl, 'avatar-lg')}
         <h2 class="player-detail__name">${escAttr(player.displayName)}</h2>
-        ${player.isGuest ? '<span class="player-detail__badge">Gość</span>' : '<span class="player-detail__badge player-detail__badge--registered">Konto</span>'}
+        ${player.isGuest ? '<span class="player-detail__badge">Gość · bez konta</span>' : ''}
         ${renderEntityLiveLink(liveMatch, { profile: true })}
       </div>
 
