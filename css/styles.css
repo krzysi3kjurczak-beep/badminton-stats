@@ -1,4 +1,8 @@
 :root {
+  --admin: #a78bfa;
+  --admin-strong: #8b5cf6;
+  --admin-bg: rgba(139, 92, 246, 0.12);
+  --admin-border: rgba(167, 139, 250, 0.45);
   --bg-base: #0f1419;
   --bg-surface: #1a222d;
   --bg-elevated: #232d3b;
@@ -11057,3 +11061,51 @@ body {
 
 /* v357 */
 .onboard__dots { letter-spacing: 1px; font-size: 1.1em; }
+
+/* v359: osiągnięcia */
+.achievements-card__count { float: right; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
+.achievements-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.achievement {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 4px; text-align: center;
+  border-radius: var(--radius-md); border: 1px solid var(--border); opacity: 0.38; filter: grayscale(1);
+}
+.achievement--on { opacity: 1; filter: none; border-color: rgba(61, 214, 140, 0.35); background: rgba(61, 214, 140, 0.06); }
+.achievement__icon { font-size: 1.5rem; line-height: 1.2; }
+.achievement__title { font-size: 0.74rem; font-weight: 700; line-height: 1.2; }
+.achievement__desc { font-size: 0.64rem; line-height: 1.25; color: var(--text-secondary); }
+/* v359: kolor admina */
+.admin-only, .profile-danger-action.admin-only, .icon-btn--danger.admin-only, .ctx-actions__btn--danger.admin-only,
+.plan-manage-actions__btn--danger.admin-only { color: var(--admin) !important; }
+.icon-btn--danger.admin-only, .ctx-actions__btn--danger.admin-only, .plan-manage-actions__btn--danger.admin-only {
+  background: var(--admin-bg) !important; border-color: var(--admin-border) !important;
+}
+.admin-card { border-color: var(--admin-border); background: linear-gradient(180deg, var(--admin-bg), transparent 70%), var(--bg-card); }
+.admin-card .profile-card__title { color: var(--admin); }
+.admin-card .btn--primary { background: var(--admin-strong); color: #fff; border-color: var(--admin-strong); box-shadow: none; }
+.admin-card .btn--secondary { border-color: var(--admin-border); color: var(--admin); }
+.admin-card .player-detail__guest-repair-summary { color: var(--admin); }
+.btn--admin { background: var(--admin-strong); color: #fff; border: 1px solid var(--admin-strong); }
+.btn--admin:disabled { opacity: 0.45; }
+/* v359: panel admina */
+.admin-panel {
+  width: 100%; margin-top: 18px; border: 1px solid var(--admin-border); border-radius: var(--radius-md, 14px);
+  background: var(--admin-bg); color: var(--text-primary, #fff); font: inherit;
+}
+.admin-panel--locked { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; text-align: left; }
+.admin-panel--open { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 16px; }
+.admin-panel__head { display: flex; align-items: center; gap: 12px; }
+.admin-panel__icon { display: inline-flex; color: var(--admin); }
+.admin-panel__text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.admin-panel__title { font-weight: 700; color: var(--admin); }
+.admin-panel__sub { font-size: 0.8rem; color: var(--text-secondary); }
+.admin-panel__lock, .admin-panel__relock { display: inline-flex; color: var(--admin); }
+.admin-panel__relock { padding: 8px; border: 1px solid var(--admin-border); border-radius: 10px; background: none; cursor: pointer; }
+.admin-panel__group { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid var(--admin-border); border-bottom: 1px solid var(--admin-border); }
+.admin-panel__select { margin: 0; }
+.admin-action {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid var(--admin-border); background: rgba(139, 92, 246, 0.08); color: var(--admin);
+  font: inherit; font-weight: 600; font-size: 0.9rem; text-align: left; cursor: pointer;
+}
+.admin-action--danger { background: rgba(139, 92, 246, 0.16); }
+.confirm-sheet--admin .confirm-sheet__title { color: var(--admin); }

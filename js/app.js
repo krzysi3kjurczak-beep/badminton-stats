@@ -409,6 +409,9 @@ let syncManualActive = false;
 let deleteAccountOpen = false;
 let deleteAccountError = '';
 let resetStatsOpen = false;
+let adminPanelUnlocked = false;
+let adminUnlockOpen = false;
+let adminUnlockError = '';
 let resetStatsError = '';
 let suppressAutoPlayerBootstrap = false;
 let changeGoogleOpen = false;
@@ -3224,6 +3227,7 @@ const NOTIFICATION_PREF_GROUPS = [
   { key: 'invites', label: 'Zaproszenia', desc: 'Do ligi, do gry i dołączenia do planowanego meczu' },
   { key: 'plans', label: 'Zaplanowane mecze', desc: 'Terminy, przypomnienia, zmiany i start zaplanowanego meczu' },
   { key: 'matches', label: 'Mecze', desc: 'Wyniki meczów z Twoim udziałem i serie zwycięstw' },
+  { key: 'achievements', label: 'Osiągnięcia', desc: 'Nowe odznaki za mecze, serie i rekordy' },
 ];
 
 const NOTIFICATION_TYPE_CATEGORIES = {
@@ -3241,13 +3245,14 @@ const NOTIFICATION_TYPE_CATEGORIES = {
   match_finished_lost: 'matches',
   match_finished_draw: 'matches',
   win_streak: 'matches',
+  achievement: 'achievements',
   referee_request: 'referee',
   referee_approved: 'referee',
   referee_rejected: 'referee',
 };
 
 function defaultNotificationPrefs() {
-  return { invites: true, plans: true, matches: true, referee: true, push: true };
+  return { invites: true, plans: true, matches: true, achievements: true, referee: true, push: true };
 }
 
 function normalizeNotificationPrefs(raw) {
@@ -3457,6 +3462,146 @@ function countConsecutiveWins(playerId) {
     else break;
   }
   return count;
+}
+
+// ===== v359: osiągnięcia =====
+const ACHIEVEMENTS = [
+  { id: 'first_match', icon: '🏸', title: 'Pierwszy mecz', desc: 'Rozegraj pierwszy mecz' },
+  { id: 'first_win', icon: '🏆', title: 'Pierwsza wygrana', desc: 'Wygraj pierwszy mecz' },
+  { id: 'first_doubles', icon: '👥', title: 'Pierwszy debel', desc: 'Zagraj pierwszy mecz w deblu' },
+  { id: 'matches_10', icon: '🎯', title: '10 meczów', desc: 'Rozegraj 10 meczów' },
+  { id: 'matches_25', icon: '⭐', title: '25 meczów', desc: 'Rozegraj 25 meczów' },
+  { id: 'matches_50', icon: '💪', title: '50 meczów', desc: 'Rozegraj 50 meczów' },
+  { id: 'matches_100', icon: '💯', title: '100 meczów', desc: 'Rozegraj 100 meczów' },
+  { id: 'streak_3', icon: '🔥', title: 'Seria 3', desc: '3 wygrane mecze z rzędu' },
+  { id: 'streak_5', icon: '⚡', title: 'Seria 5', desc: '5 wygranych meczów z rzędu' },
+  { id: 'streak_10', icon: '🚀', title: 'Seria 10', desc: '10 wygranych meczów z rzędu' },
+  { id: 'sets_50', icon: '🪶', title: '50 setów', desc: 'Wygraj 50 setów' },
+  { id: 'sets_100', icon: '👑', title: '100 setów', desc: 'Wygraj 100 setów' },
+  { id: 'deuce_win', icon: '🧊', title: 'Zimna krew', desc: 'Wygraj set na przewagi' },
+  { id: 'comeback', icon: '🔄', title: 'Powrót', desc: 'Wygraj mecz po przegranym pierwszym secie' },
+  { id: 'clean_sweep', icon: '🧹', title: 'Bez straty seta', desc: 'Wygraj mecz bez przegranego seta' },
+  { id: 'rank_1', icon: '🥇', title: 'Lider', desc: 'Zajmij 1. miejsce w rankingu' },
+  { id: 'partner_10', icon: '🤝', title: 'Wierny partner', desc: '10 debli z tą samą osobą' },
+  { id: 'weeks_4', icon: '📅', title: 'Regularny', desc: 'Graj 4 tygodnie z rzędu' },
+];
+
+function achievementWeekIndex(ts) {
+  const d = new Date(ts);
+  const day = (d.getDay() + 6) % 7;
+  const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - day);
+  return Math.round(monday.getTime() / (7 * 86400000));
+}
+
+function isPlayerRankLeader(playerId, pool) {
+  const sorted = sortPlayersForRanking(
+    players
+      .map(p => ({ p, stats: computePlayerStats(p.id, pool) }))
+      .filter(x => playerHasVisibleStats(x.stats)),
+    'combined',
+  );
+  const me = sorted.find(x => x.p.id === playerId);
+  return !!me && me.rank === 1 && (pickParticipantStatsBucket(me.stats, 'combined').setsWon || 0) > 0;
+}
+
+/** Zbiór id zdobytych osiągnięć (z całej historii lub z podanej puli meczów). */
+function computePlayerAchievements(playerId, pool = matches) {
+  const got = new Set();
+  const finished = pool
+    .filter(m => m.status === 'finished' && playerSideInMatch(playerId, m))
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  if (!finished.length) return got;
+  got.add('first_match');
+  let wins = 0;
+  let setsWon = 0;
+  let streak = 0;
+  let bestStreak = 0;
+  let doubles = 0;
+  const partners = {};
+  const weeks = new Set();
+  finished.forEach(m => {
+    const side = playerSideInMatch(playerId, m);
+    const winners = getWinningTeamIds(m);
+    const won = !!winners?.some(id => planPlayerIdEq(id, playerId));
+    if (won) { wins += 1; streak += 1; } else streak = 0;
+    bestStreak = Math.max(bestStreak, streak);
+    if (isDoublesMatch(m)) {
+      doubles += 1;
+      (side === 'A' ? m.teamA : m.teamB).forEach(id => {
+        if (id !== playerId) partners[id] = (partners[id] || 0) + 1;
+      });
+    }
+    if (m.createdAt) weeks.add(achievementWeekIndex(m.createdAt));
+    const sets = (m.sets || []).filter(x => x.status === 'finished').sort((a, b) => (a.n || 0) - (b.n || 0));
+    let lost = 0;
+    sets.forEach((x, i) => {
+      const mine = side === 'A' ? x.scoreA : x.scoreB;
+      const opp = side === 'A' ? x.scoreB : x.scoreA;
+      if (mine > opp) {
+        setsWon += 1;
+        if (isSetOnAdvantage(x.scoreA, x.scoreB, getMatchSetPoints(m))) got.add('deuce_win');
+      } else if (mine < opp) {
+        lost += 1;
+        if (i === 0 && won) got.add('comeback');
+      }
+    });
+    if (won && sets.length >= 2 && lost === 0) got.add('clean_sweep');
+  });
+  const n = finished.length;
+  if (wins >= 1) got.add('first_win');
+  if (doubles >= 1) got.add('first_doubles');
+  [10, 25, 50, 100].forEach(k => { if (n >= k) got.add(`matches_${k}`); });
+  [3, 5, 10].forEach(k => { if (bestStreak >= k) got.add(`streak_${k}`); });
+  if (setsWon >= 50) got.add('sets_50');
+  if (setsWon >= 100) got.add('sets_100');
+  if (Object.values(partners).some(c => c >= 10)) got.add('partner_10');
+  const wk = [...weeks].sort((a, b) => a - b);
+  let run = 0;
+  wk.forEach((w, i) => { run = i && w === wk[i - 1] + 1 ? run + 1 : 1; if (run >= 4) got.add('weeks_4'); });
+  if (isPlayerRankLeader(playerId, pool)) got.add('rank_1');
+  return got;
+}
+
+function getAchievement(id) {
+  return ACHIEVEMENTS.find(a => a.id === id) || null;
+}
+
+/** Po zakończeniu meczu: nowe odznaki dla uczestników (porównanie z historią bez tego meczu). */
+function notifyAchievements(m) {
+  if (!m || m.status !== 'finished') return;
+  const before = matches.filter(x => x.id !== m.id);
+  getNotifiablePlayerIds(getMatchPlayerIds(m)).forEach(pid => {
+    const prev = computePlayerAchievements(pid, before);
+    const now = computePlayerAchievements(pid, matches);
+    ACHIEVEMENTS.filter(a => now.has(a.id) && !prev.has(a.id)).forEach(a => {
+      queueLeagueNotification({
+        playerIds: [pid],
+        type: 'achievement',
+        matchId: m.id,
+        dedupeKey: `ach-${a.id}`,
+        meta: { achId: a.id },
+      });
+    });
+  });
+}
+
+function renderPlayerAchievementsCard(playerId) {
+  const got = computePlayerAchievements(playerId);
+  if (!got.size) return '';
+  return `
+    <div class="profile-card achievements-card">
+      <h3 class="profile-card__title">Osiągnięcia <span class="achievements-card__count">${got.size} / ${ACHIEVEMENTS.length}</span></h3>
+      <div class="achievements-grid">
+        ${ACHIEVEMENTS.map(a => {
+          const on = got.has(a.id);
+          return `<div class="achievement${on ? ' achievement--on' : ''}" title="${escAttr(a.desc)}">
+            <span class="achievement__icon" aria-hidden="true">${a.icon}</span>
+            <span class="achievement__title">${escAttr(a.title)}</span>
+            <span class="achievement__desc">${escAttr(a.desc)}</span>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
 }
 
 function notifyWinStreaks(m) {
@@ -3671,6 +3816,14 @@ function getPlanNotificationCopy(n) {
       title: 'Mecz zakończony',
       body: `Remis ${score}`,
       bannerHtml: `Remis — wynik ${escAttr(score)}`,
+    };
+  }
+  if (n.type === 'achievement') {
+    const a = getAchievement(n.meta?.achId);
+    return {
+      title: 'Nowe osiągnięcie!',
+      body: a ? `${a.icon} ${a.title} — ${a.desc}` : 'Zdobyto nową odznakę',
+      bannerHtml: a ? `${a.icon} <strong>${escAttr(a.title)}</strong> — ${escAttr(a.desc)}` : 'Nowa odznaka!',
     };
   }
   if (n.type === 'win_streak') {
@@ -3913,7 +4066,7 @@ function getPlanNotificationIcon(type) {
   if (type === 'plan_started') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>';
   }
-  if (type === 'match_finished_won' || type === 'win_streak') {
+  if (type === 'match_finished_won' || type === 'win_streak' || type === 'achievement') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4zM5 5H3v1a3 3 0 003 3M19 5h2v1a3 3 0 01-3 3"/></svg>';
   }
   if (type === 'match_finished_lost' || type === 'match_finished_draw') {
@@ -4881,7 +5034,7 @@ function renderPlanManageActions(session) {
     <div class="plan-manage-actions">
       ${editBtn}
       ${archiveBtn}
-      <button class="plan-manage-actions__btn plan-manage-actions__btn--danger" data-action="plan-delete-session" data-session-id="${session.id}" type="button" aria-label="Usuń">${TRASH_ICON}<span>Usuń</span></button>
+      <button class="plan-manage-actions__btn plan-manage-actions__btn--danger${adminOnlyClass(isPlannedSessionOrganizer(session))}" data-action="plan-delete-session" data-session-id="${session.id}" type="button" aria-label="Usuń">${TRASH_ICON}<span>Usuń</span></button>
     </div>`;
 }
 
@@ -4898,7 +5051,7 @@ function renderPlanCtxActions(sessionId) {
     <div class="ctx-actions ctx-actions--plan">
       ${editBtn}
       ${archiveBtn}
-      <button class="ctx-actions__btn ctx-actions__btn--danger" data-action="ctx-plan-delete" data-session-id="${sessionId}" type="button" aria-label="Usuń">${TRASH_ICON}</button>
+      <button class="ctx-actions__btn ctx-actions__btn--danger${adminOnlyClass(isPlannedSessionOrganizer(session))}" data-action="ctx-plan-delete" data-session-id="${sessionId}" type="button" aria-label="Usuń">${TRASH_ICON}</button>
     </div>`;
 }
 
@@ -6918,6 +7071,11 @@ function canDeletePlayer(player) {
   return false;
 }
 
+/** v359: akcja dostępna tylko dzięki uprawnieniom admina → fioletowa klasa. */
+function adminOnlyClass(hasOwnRight, cls = 'admin-only') {
+  return isAppAdmin() && !hasOwnRight ? ` ${cls}` : '';
+}
+
 function canShareGuestInvite(player) {
   return !!player?.isGuest && isAppAdmin();
 }
@@ -6947,7 +7105,7 @@ function renderGuestClaimAdminCard(player) {
         <button class="btn btn--secondary btn--full" data-action="admin-merge-guest" data-player-id="${player.id}" type="button">Połącz z tym kontem</button>
       </details>` : '';
   return `
-    <div class="profile-card player-detail__guest-actions">
+    <div class="profile-card player-detail__guest-actions admin-card">
       <h3 class="profile-card__title">Gość → pełne konto</h3>
       <p class="profile-card__desc">Po założeniu konta <strong>${escAttr(player.displayName)}</strong> przejmie ten profil ze wszystkimi meczami.</p>
       ${shareHint ? `<p class="player-detail__claim-hint">${escAttr(shareHint)}</p>` : ''}
@@ -7097,7 +7255,7 @@ function renderCtxActions(type, matchId, setN = null) {
   return `
     <div class="ctx-actions">
       ${canEdit ? `<button class="ctx-actions__btn" data-action="ctx-edit" data-ctx-type="${type}" data-match-id="${matchId}"${setN ? ` data-set-n="${setN}"` : ''} type="button" aria-label="Edytuj">${EDIT_ICON}</button>` : ''}
-      ${canDelete ? `<button class="ctx-actions__btn ctx-actions__btn--danger" data-action="ctx-delete" data-ctx-type="${type}" data-match-id="${matchId}"${setN ? ` data-set-n="${setN}"` : ''} type="button" aria-label="Usuń">${TRASH_ICON}</button>` : ''}
+      ${canDelete ? `<button class="ctx-actions__btn ctx-actions__btn--danger${type === 'match' ? adminOnlyClass(!matchPermissionsActive() || isMatchCreator(m)) : ''}" data-action="ctx-delete" data-ctx-type="${type}" data-match-id="${matchId}"${setN ? ` data-set-n="${setN}"` : ''} type="button" aria-label="Usuń">${TRASH_ICON}</button>` : ''}
     </div>`;
 }
 
@@ -10322,14 +10480,12 @@ function buildMatchTimelineSegments(m) {
 const STAT_HELP_TEXTS = {
   'Skuteczność meczów': 'Ile procent meczów wygrane. Np. 6 wygranych z 10 = 60%.',
   'Skuteczność setów': 'Ile procent setów wygrane. Np. 9 wygranych z 15 = 60%.',
-  'Zdobyte punkty': 'Ile procent wszystkich punktów zdobyła ta strona. 50% to równa gra, powyżej 50% — przewaga.',
   'Tempo (pkt/min)': 'Ile punktów pada średnio na minutę gry. Przerwy i pauzy się nie liczą. Więcej = szybsze wymiany.',
   'Sety na przewagi': 'Sety, w których było 14:14 i grało się do 2 punktów różnicy, np. 17:15.',
   'Wygrane na przewagi': 'Sety wygrane po grze na przewagi (od 14:14), np. 17:15.',
   'Wygrane przy swoim serwisie': 'Sety wygrane, gdy ta strona zaczynała set serwisem. Porównaj z serwisem rywala, żeby sprawdzić, czy start z serwisem pomaga.',
   'Wygrane przy serwisie rywala': 'Sety wygrane, gdy set zaczynał serwisem przeciwnik.',
   'Przewaga': 'Różnica punktów w tym secie.',
-  'Remisy': 'Mecze zakończone równą liczbą setów, np. 1:1.',
 };
 
 function statHelpSlug(label) {
@@ -12467,7 +12623,6 @@ function softUpdatePlayerDetail(playerId) {
     'Wygrane sety': stats.setsWon,
     'Skuteczność meczów': stats.matchWinRate != null ? `${stats.matchWinRate}%` : undefined,
     'Skuteczność setów': stats.setWinRate != null ? `${stats.setWinRate}%` : undefined,
-    'Zdobyte punkty': stats.pointWinRate != null ? `${stats.pointWinRate}%` : undefined,
     'Punkty łącznie': stats.totalPoints,
     'Punkty w singlu': stats.totalPoints,
     'Punkty w deblu': stats.totalPoints,
@@ -14081,7 +14236,7 @@ function renderMatchDetailPage(rawM) {
           ${editable && (finished || canDeleteMatch(m)) ? `
           <div class="match-page__toolbar">
             ${finished ? `<button class="icon-btn" data-action="edit-match" type="button" aria-label="Edytuj mecz">${EDIT_ICON}</button>` : ''}
-            ${canDeleteMatch(m) ? `<button class="icon-btn icon-btn--danger" data-action="delete-match" type="button" aria-label="Usuń mecz">${TRASH_ICON}</button>` : ''}
+            ${canDeleteMatch(m) ? `<button class="icon-btn icon-btn--danger${adminOnlyClass(!matchPermissionsActive() || isMatchCreator(m))}" data-action="delete-match" type="button" aria-label="Usuń mecz">${TRASH_ICON}</button>` : ''}
           </div>` : ''}
         </div>
 
@@ -14328,7 +14483,7 @@ function finalizeMatch(rawM) {
   }
   touchMatchUpdated(m);
   notifyMatchFinished(m);
-  notifyWinStreaks(m);
+  notifyAchievements(m); // v359: serie zwycięstw są teraz osiągnięciami
   saveState({ immediatePush: true });
   return true;
 }
@@ -14651,7 +14806,7 @@ function renderStatsPlayersContent() {
   );
   return `
     <p class="section-label">Ranking zawodników</p>
-    <p class="ranking-hint">Liczy się liczba wygranych setów, a następnie skuteczność, wygrane mecze i zdobyte punkty.</p>
+    <p class="ranking-hint">Liczy się liczba wygranych setów, a następnie skuteczność setów i wygrane mecze.</p>
     ${sorted.length ? `
     <div class="leaderboard leaderboard--stats">
       <div class="leaderboard__head" aria-hidden="true">
@@ -14751,7 +14906,6 @@ function renderParticipantStatsRows(stats, { extended = true, formatView = 'comb
     const effectiveness = [];
     if (stats.matchWinRate != null) effectiveness.push(['Skuteczność meczów', `${stats.matchWinRate}%`]);
     if (stats.setWinRate != null) effectiveness.push(['Skuteczność setów', `${stats.setWinRate}%`]);
-    if (stats.pointWinRate != null) effectiveness.push(['Zdobyte punkty', `${stats.pointWinRate}%`]);
     if (effectiveness.length) sections.push({ title: 'Skuteczność', rows: effectiveness });
 
     sections.push({
@@ -14837,9 +14991,6 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
   }
   if (a.setWinRate != null || b.setWinRate != null) {
     effectiveness.push(['Skuteczność setów', `${a.setWinRate ?? 0}%`, `${b.setWinRate ?? 0}%`]);
-  }
-  if (a.pointWinRate != null || b.pointWinRate != null) {
-    effectiveness.push(['Zdobyte punkty', `${a.pointWinRate ?? 0}%`, `${b.pointWinRate ?? 0}%`]);
   }
 
   const sections = [
@@ -15181,14 +15332,10 @@ function renderH2HCard(idA, idB, winsA, winsB) {
 
 /** v347: < 0 → a wyżej, 0 → to samo miejsce (ex aequo; także wszyscy bez wygranego seta). */
 function compareRankingStats(sa, sb) {
-  // v348: wygrane sety (premiują granie) → skuteczność setów → wygrane mecze → część zdobytych punktów
+  // v359: wygrane sety (premiują granie) → skuteczność setów → wygrane mecze
   if (!sa.setsWon && !sb.setsWon) return 0;
-  const points = x => {
-    const all = x.totalPoints + (x.pointsAgainst || 0);
-    return all ? x.totalPoints / all : 0;
-  };
   const share = x => (x.setsPlayed ? x.setsWon / x.setsPlayed : 0);
-  return (sb.setsWon - sa.setsWon) || (share(sb) - share(sa)) || (sb.matchesWon - sa.matchesWon) || (points(sb) - points(sa));
+  return (sb.setsWon - sa.setsWon) || (share(sb) - share(sa)) || (sb.matchesWon - sa.matchesWon);
 }
 
 function sortPlayersForRanking(list, formatView = 'combined') {
@@ -16019,7 +16166,7 @@ function renderTeamDetail(teamId) {
       })}
 
       ${canDeleteTeam(team) ? `
-        <button class="profile-danger-action" data-action="open-delete-team" data-team-id="${team.id}" type="button">
+        <button class="profile-danger-action admin-only" data-action="open-delete-team" data-team-id="${team.id}" type="button">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
           Usuń drużynę
         </button>
@@ -16065,6 +16212,8 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
       ${renderStatsFormatToggle(statsFormatView)}
       ${renderPlayerDetailStatsBlock(playerId)}
 
+      ${renderPlayerAchievementsCard(playerId)}
+
       ${renderEntityMatchHistorySection({
         historyKey: `player:${playerId}`,
         meta: { type: 'player', playerId },
@@ -16075,7 +16224,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
       ${canDeletePlayer(player) ? (() => {
         const inLive = !!getPlayerLiveMatch(player.id);
         return `
-        <button class="profile-danger-action${inLive ? ' profile-danger-action--disabled' : ''}" data-action="open-delete-player" data-player-id="${player.id}" type="button"${inLive ? ' disabled title="Zawodnik bierze udział w trwającym meczu"' : ''}>
+        <button class="profile-danger-action${inLive ? ' profile-danger-action--disabled' : ''}${adminOnlyClass(player.isGuest && player.createdByPlayerId === userSession.playerId)}" data-action="open-delete-player" data-player-id="${player.id}" type="button"${inLive ? ' disabled title="Zawodnik bierze udział w trwającym meczu"' : ''}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
           ${player.isGuest ? 'Usuń gościa' : 'Usuń zawodnika'}
         </button>`;
@@ -17307,6 +17456,152 @@ function renderDangerSecondFactorFields(prefix, { provider, cloudUser, bioReady 
   return '';
 }
 
+// ===== v359: panel admina (tylko konto admina, odblokowanie PIN-em) =====
+const ADMIN_SAFE_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4"/><path d="M12 8v1M12 15v1M8 12h1M15 12h1"/><path d="M6 21v1M18 21v1"/></svg>';
+const ADMIN_LOCK_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>';
+const ADMIN_TRASH_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>';
+
+function renderAdminPanel() {
+  if (!isAppAdmin()) return '';
+  if (!adminPanelUnlocked) {
+    return `
+      <button class="admin-panel admin-panel--locked" data-action="admin-unlock-open" type="button">
+        <span class="admin-panel__icon">${ADMIN_SAFE_ICON}</span>
+        <span class="admin-panel__text">
+          <span class="admin-panel__title">Panel admina</span>
+          <span class="admin-panel__sub">Zablokowany</span>
+        </span>
+        <span class="admin-panel__lock">${ADMIN_LOCK_ICON}</span>
+      </button>`;
+  }
+  const deletable = players
+    .filter(p => p.id !== userSession.playerId && canDeletePlayer(p))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  const cloudOn = typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured();
+  return `
+    <div class="admin-panel admin-panel--open">
+      <div class="admin-panel__head">
+        <span class="admin-panel__icon">${ADMIN_SAFE_ICON}</span>
+        <span class="admin-panel__text">
+          <span class="admin-panel__title">Panel admina</span>
+          <span class="admin-panel__sub">Odblokowany</span>
+        </span>
+        <button class="admin-panel__relock" data-action="admin-lock" type="button" aria-label="Zablokuj">${ADMIN_LOCK_ICON}</button>
+      </div>
+      <button class="admin-action" data-action="admin-backup" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+        Pobierz kopię ligi
+      </button>
+      <div class="admin-panel__group">
+        <select class="profile-card__input admin-panel__select" id="admin-delete-player-select" aria-label="Zawodnik do usunięcia">
+          <option value="">Wybierz zawodnika…</option>
+          ${deletable.map(p => `<option value="${p.id}"${getPlayerLiveMatch(p.id) ? ' disabled' : ''}>${escAttr(p.displayName)}${p.isGuest ? ' (gość)' : ''}</option>`).join('')}
+        </select>
+        <button class="admin-action admin-action--danger" data-action="admin-delete-player" type="button">${ADMIN_TRASH_ICON}Usuń zawodnika</button>
+      </div>
+      <button class="admin-action admin-action--danger" data-action="open-reset-stats" type="button">${ADMIN_TRASH_ICON}Wyzeruj ligę (mecze, drużyny, goście)</button>
+      ${cloudOn ? `
+      <button class="admin-action admin-action--danger" data-action="open-delete-account" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        Usuń konto i wszystkie dane
+      </button>` : ''}
+    </div>`;
+}
+
+function renderAdminUnlockModal() {
+  if (!adminUnlockOpen || !isAppAdmin()) return '';
+  const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
+  const bioReady = !!(cloudUser && hasBiometricEnrolled(cloudUser.id));
+  return `
+    <div class="confirm-sheet confirm-sheet--admin" data-confirm="admin-unlock">
+      <button class="confirm-sheet__backdrop" data-action="admin-unlock-close" type="button" aria-label="Anuluj"></button>
+      <div class="confirm-sheet__panel">
+        <h3 class="confirm-sheet__title">Panel admina</h3>
+        ${hasPin() ? `
+        <label class="confirm-sheet__field">
+          <span class="confirm-sheet__label">PIN</span>
+          <input class="profile-card__input pin-input" id="admin-unlock-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
+        </label>` : '<p class="confirm-sheet__warn">Najpierw ustaw PIN w karcie Bezpieczeństwo.</p>'}
+        ${adminUnlockError ? `<p class="auth-screen__error">${escAttr(adminUnlockError)}</p>` : ''}
+        <div class="confirm-sheet__actions">
+          ${hasPin() && bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="admin-unlock-biometric" type="button">${BIOMETRIC_ICON}<span>Odblokuj biometrią</span></button>` : ''}
+          <button class="btn btn--full btn--admin" data-action="admin-unlock-confirm" type="button"${hasPin() ? ' disabled' : ' hidden'}>Odblokuj</button>
+          <button class="btn btn--outline btn--full" data-action="admin-unlock-close" type="button">Anuluj</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function executeAdminUnlock(useBiometric) {
+  adminUnlockError = '';
+  try {
+    await verifySecurityAction({ pinInputId: 'admin-unlock-pin', useBiometric });
+    adminPanelUnlocked = true;
+    adminUnlockOpen = false;
+  } catch (err) {
+    adminUnlockError = err.message || 'Nieprawidłowy PIN';
+  }
+  render();
+  if (!adminPanelUnlocked) requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
+}
+
+function downloadLeagueBackup() {
+  const data = JSON.stringify(exportLeagueState(), null, 2);
+  const blob = new Blob([data], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const d = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  a.href = url;
+  a.download = `liga-kopia-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  showToast('Pobrano kopię ligi', 'success');
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action^="admin-"]');
+  if (!el || !isAppAdmin()) return;
+  const action = el.dataset.action;
+  if (action === 'admin-unlock-open') {
+    adminUnlockOpen = true;
+    adminUnlockError = '';
+    render();
+    requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
+  } else if (action === 'admin-unlock-close') {
+    adminUnlockOpen = false;
+    render();
+  } else if (action === 'admin-unlock-confirm') {
+    void executeAdminUnlock(false);
+  } else if (action === 'admin-unlock-biometric') {
+    void executeAdminUnlock(true);
+  } else if (action === 'admin-lock') {
+    adminPanelUnlocked = false;
+    render();
+  } else if (action === 'admin-backup') {
+    if (adminPanelUnlocked) downloadLeagueBackup();
+  } else if (action === 'admin-delete-player') {
+    if (!adminPanelUnlocked) return;
+    const id = parseInt(document.getElementById('admin-delete-player-select')?.value || '', 10);
+    const p = getPlayer(id);
+    if (!p) { showToast('Wybierz zawodnika', 'warn'); return; }
+    if (getPlayerLiveMatch(id)) { showToast('Zawodnik gra teraz mecz', 'warn'); return; }
+    deletePlayerId = id;
+    deletePlayerOpen = true;
+    deletePlayerError = '';
+    render();
+    requestAnimationFrame(() => focusSheetField(document.getElementById('delete-player-pin')));
+  }
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'admin-unlock-pin') return;
+  const btn = document.querySelector('[data-action="admin-unlock-confirm"]');
+  if (btn) btn.disabled = !/^\d{4}$/.test(e.target.value);
+  if (/^\d{4}$/.test(e.target.value)) void executeAdminUnlock(false);
+});
+
 function renderDeleteAccountModal() {
   if (!deleteAccountOpen) return '';
   const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
@@ -17964,24 +18259,13 @@ function renderProfile() {
         Wyloguj się
       </button>
 
-      <div class="profile-danger-zone">
-        ${isAppAdmin() ? `
-        <button class="profile-danger-action" data-action="open-reset-stats" type="button">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
-          Wyzeruj ligę (zawodnicy, mecze, drużyny)
-        </button>
-        ` : ''}
-        ${typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured() ? `
-          <button class="profile-danger-action profile-danger-action--account" data-action="open-delete-account" type="button">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            Usuń konto i wszystkie dane
-          </button>
-        ` : ''}
-      </div>
+      ${renderAdminPanel()}
       ${renderResetStatsModal()}
       ${renderDeleteAccountModal()}
       ${renderChangeGoogleModal()}
       ${renderPinChangeModal()}
+      ${renderAdminUnlockModal()}
+      ${isAppAdmin() && adminPanelUnlocked ? renderDeletePlayerModal() : ''}
     </div>
   `;
 }
@@ -18414,6 +18698,7 @@ function renderAuthGateChrome(appEl) {
 
 function render() {
   clearStuckOverlays();
+  if (!profileOpen) { adminPanelUnlocked = false; adminUnlockOpen = false; }
   if (planInAppInviteSessionId || planAssignPicker || leagueInAppInviteOpen) {
     const onPlanDetail = currentTab === 'matches' && matchesRosterTab === 'planning' && openPlannedSessionId;
     if (!onPlanDetail) closePlanOverlays();

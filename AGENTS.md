@@ -6,7 +6,7 @@
 PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 
 - **Live:** https://krzysi3kjurczak-beep.github.io/badminton-stats/
-- **Cache:** `badminton-stats-v358` (`sw.js` + `APP_CACHE_VER` w `index.html`)
+- **Cache:** `badminton-stats-v359` (`sw.js` + `APP_CACHE_VER` w `index.html`)
 - **Dane:** `STATE_VERSION = 27` w `js/app.js`
 
 ## Pliki kluczowe
@@ -34,6 +34,7 @@ PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 - Seria debla: `rotationSessionId`, `rotationFromMatchId`
 - Statystyki: `computePlayerStats()` → `{ singles, doubles, combined }`
 - Po zmianach: podbić cache (`sw.js`, `index.html` APP_CACHE_VER + `?v=` na JS/CSS)
+- **Admin (v359):** kolor `--admin` (fiolet `#a78bfa`); akcja dostępna tylko dzięki adminowi → klasa `admin-only` / `adminOnlyClass(ownRight)`; panel admina w profilu pod „Wyloguj się”, odblokowanie PIN-em (`adminPanelUnlocked`, blokuje się po wyjściu z profilu)
 - **Welcome (v153):** rola w `sessionStorage` (`badminton-app-role`: `spectator`|`player`); kibic = stats+mecze bez FAB/profili; logout → welcome
 
 ## Pułapki
