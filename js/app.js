@@ -18514,6 +18514,13 @@ content?.addEventListener('click', async e => {
     const section = btn.closest('.match-day');
     const wasOpen = section?.classList.contains('match-day--open');
     matchDayOpenOverrides.set(day, !wasOpen);
+    // v335: każde otwarcie dnia zaczyna od nowa — jedyna seria rozwinięta, kilka serii zwiniętych
+    matches.forEach(m => {
+      if (String(m.date || '').slice(0, 10) !== day || m.rotationSessionId == null) return;
+      const sid = Number(m.rotationSessionId);
+      matchSeriesExpanded.delete(sid);
+      matchSeriesCollapsed.delete(sid);
+    });
     softUpdateMatchList();
     return;
   }

@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v334';
+const CACHE = 'badminton-stats-v335';
 
 const ASSETS = [
   './',
