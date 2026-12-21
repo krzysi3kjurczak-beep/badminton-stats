@@ -1473,7 +1473,6 @@ function saveUiState() {
     sessionStorage.setItem(UI_STATE_KEY, JSON.stringify({
       currentTab,
       statsSubView,
-      statsSeason,
       openPlayerId: currentTab === 'players' ? openPlayerId : null,
       openTeamId: currentTab === 'players' ? openTeamId : null,
       playersRosterTab: currentTab === 'players' ? playersRosterTab : 'players',
@@ -1503,7 +1502,6 @@ function restoreUiState() {
     const data = JSON.parse(raw);
     if (data.currentTab) currentTab = data.currentTab;
     if (data.statsSubView) statsSubView = data.statsSubView;
-    if (data.statsSeason === 'all' || Number(data.statsSeason) > 0) statsSeason = data.statsSeason;
     if (data.openPlayerId && currentTab === 'players') openPlayerId = data.openPlayerId;
     else openPlayerId = null;
     if (data.openTeamId && currentTab === 'players') openTeamId = data.openTeamId;
@@ -8389,6 +8387,42 @@ function statsSeasonSuffix() {
   return season === 'all' ? '' : ` w sezonie ${season}`;
 }
 
+/** v327: każdy widok startuje od bieżącego sezonu — wybór sezonu kasowany przy zmianie ekranu. */
+let seasonViewKey = null;
+
+function syncSeasonToView() {
+  const key = [currentTab, matchesRosterTab, statsSubView, openPlayerId, openTeamId].join('|');
+  if (seasonViewKey !== null && key !== seasonViewKey) statsSeason = null;
+  seasonViewKey = key;
+}
+
+/** Przełączenie sezonu bez przebudowy całej strony — podmieniamy tylko dane zależne od sezonu. */
+function applyStatsSeasonChange() {
+  const active = String(getActiveStatsSeason());
+  document.querySelectorAll('.season-bar__chip').forEach(btn => {
+    const on = btn.dataset.season === active;
+    btn.classList.toggle('season-bar__chip--active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const scrollTop = content?.scrollTop ?? 0;
+  let done = false;
+  if (currentTab === 'matches' && document.querySelector('.matches-page .match-list')) {
+    softUpdateMatchList();
+    done = true;
+  } else if (openTeamId && document.getElementById('team-detail-stats')) {
+    document.getElementById('team-detail-stats').outerHTML = renderTeamDetailStatsCard(openTeamId);
+    done = true;
+  } else {
+    done = refreshStatsFormatUi();
+  }
+  if (!done) {
+    render();
+  } else {
+    document.querySelectorAll('[data-entity-history]').forEach(el => updateEntityHistoryDOM(el.dataset.entityHistory));
+  }
+  if (content) content.scrollTop = scrollTop;
+}
+
 function renderSeasonBar() {
   const active = getActiveStatsSeason();
   const opts = [...getSeasonYears().map(y => ({ id: String(y), label: String(y) })), { id: 'all', label: 'Wszystkie' }];
@@ -10475,17 +10509,19 @@ function renderMatchDayGroup({ day, matches: dayMatches }, defaultOpen) {
 
 function renderMatchListHtml(list) {
   if (!list.length) {
-    return `<p class="match-detail__empty">${hasActiveMatchFilters() ? 'Brak meczów spełniających filtry' : 'Brak meczów'}</p>`;
+    return `<p class="match-detail__empty">${hasActiveMatchFilters() ? 'Brak meczów spełniających filtry' : `Brak meczów${statsSeasonSuffix()}`}</p>`;
   }
   // Przy filtrach użytkownik czegoś szuka — pokazujemy wszystko rozwinięte, bez grup.
   if (hasActiveMatchFilters()) return renderMatchItemsFlat(list);
 
-  const thisYear = currentSeasonYear();
+  // Wybrany konkretny sezon → same dni tego sezonu; „Wszystkie” → bieżący rok po dniach + starsze sezony w blokach.
+  const season = getActiveStatsSeason();
+  const thisYear = season === 'all' ? currentSeasonYear() : season;
   const current = [];
   const older = new Map(); // rok → mecze
   list.forEach(m => {
     const y = matchSeasonYear(m);
-    if (y >= thisYear || isMatchPlayableLive(m)) current.push(m);
+    if (season !== 'all' || y >= thisYear || isMatchPlayableLive(m)) current.push(m);
     else {
       if (!older.has(y)) older.set(y, []);
       older.get(y).push(m);
@@ -11944,14 +11980,19 @@ function compareMatchesNewestFirst(a, b) {
 }
 
 function getMatchesListForDisplay() {
-  const list = hasActiveMatchFilters() ? matches.filter(matchPassesFilters) : [...matches];
+  // v327: lista meczów w wybranym sezonie (mecz grywalny na żywo widać zawsze)
+  const season = getActiveStatsSeason();
+  const inSeason = m => season === 'all' || matchSeasonYear(m) === season || isMatchPlayableLive(m);
+  const list = matches.filter(m => inSeason(m) && (!hasActiveMatchFilters() || matchPassesFilters(m)));
   return list.sort(compareMatchesNewestFirst);
 }
 
 function getMatchesListLabel(list) {
   const word = n => plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczów' });
   if (!hasActiveMatchFilters()) return `${list.length} ${word(list.length)}`;
-  return `${list.length} z ${matches.length} ${word(matches.length)}`;
+  const season = getActiveStatsSeason();
+  const total = season === 'all' ? matches.length : matches.filter(m => matchSeasonYear(m) === season).length;
+  return `${list.length} z ${total} ${word(total)}`;
 }
 
 function renderMatchFilterPlayerMenu(role, selectedIds) {
@@ -12247,7 +12288,8 @@ function updateEntityHistoryDOM(historyKey) {
   if (!el || !meta) return false;
   const state = getEntityHistoryState(historyKey);
   const pickerOpen = state.pickerOpen;
-  el.outerHTML = renderEntityMatchHistorySection({ historyKey, meta });
+  const title = el.querySelector('.entity-history__title')?.textContent || undefined;
+  el.outerHTML = renderEntityMatchHistorySection({ historyKey, meta, title });
   if (pickerOpen) ensureEntityHistoryPickerVisible(historyKey);
   return true;
 }
@@ -13737,7 +13779,6 @@ function renderRankingTrophyHead(suffix, title) {
 
 function renderStatsMenu() {
   return `
-    ${renderSeasonBar()}
     <div class="menu-list">
       <button class="menu-card" data-stats-view="global" type="button">
         <div class="menu-card__icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
@@ -14270,8 +14311,9 @@ function renderMatches() {
       ${tabs}
       <div class="matches-page__main">
         ${leagueHint}
+        ${renderSeasonBar()}
         ${renderMatchesToolbar(countLabel)}
-        <div class="match-list">${list.length ? renderMatchListHtml(list) : `<p class="match-detail__empty">${hasActiveMatchFilters() ? 'Brak meczów spełniających filtry' : 'Brak meczów'}</p>`}</div>
+        <div class="match-list">${renderMatchListHtml(list)}</div>
       </div>
       ${matchListSelectMode ? renderMatchListSelectBar() : ''}
       ${newMatchOpen ? renderNewMatchForm() : ''}
@@ -14390,12 +14432,21 @@ function renderTeamDetailAvatarEdit(team) {
   });
 }
 
+function renderTeamDetailStatsCard(teamId) {
+  const stats = computeTeamStats(teamId, getStatsSeasonMatches());
+  return `
+      <div class="profile-card player-detail__stats" id="team-detail-stats">
+        <h3 class="profile-card__title">Statystyki</h3>
+        <p class="profile-card__desc">${statsSeasonLabel()} · mecze deblowe z tą parą.</p>
+        ${renderParticipantStatsRows(stats)}
+      </div>`;
+}
+
 function renderTeamDetail(teamId) {
   const team = getTeam(teamId);
   if (!team) {
     return `<div class="sub-screen"><p class="match-detail__empty">Nie znaleziono drużyny.</p><button class="btn btn--outline" data-action="team-back" type="button">Wróć</button></div>`;
   }
-  const stats = computeTeamStats(teamId, getStatsSeasonMatches());
   const canEdit = canEditTeam(team);
   const liveMatch = getTeamLiveMatch(teamId);
   const renderMemberCard = id => {
@@ -14450,11 +14501,7 @@ function renderTeamDetail(teamId) {
       <div class="player-grid team-detail__roster">${team.playerIds.map(renderMemberCard).join('')}</div>
 
       ${renderSeasonBar()}
-      <div class="profile-card player-detail__stats">
-        <h3 class="profile-card__title">Statystyki</h3>
-        <p class="profile-card__desc">${statsSeasonLabel()} · mecze deblowe z tą parą.</p>
-        ${renderParticipantStatsRows(stats)}
-      </div>
+      ${renderTeamDetailStatsCard(teamId)}
 
       ${renderEntityMatchHistorySection({
         historyKey: `team:${teamId}`,
@@ -16608,6 +16655,7 @@ function render() {
   }
   healOrphanUiState();
   enforceSpectatorTabAccess();
+  syncSeasonToView();
   const appEl = document.getElementById('app');
 
   if (authBootstrapPending && !userSession.loggedIn) {
@@ -17898,10 +17946,7 @@ content?.addEventListener('click', async e => {
     const btn = e.target.closest('[data-action="set-stats-season"]');
     const val = btn.dataset.season;
     statsSeason = val === 'all' ? 'all' : (Number(val) === currentSeasonYear() ? null : Number(val));
-    const scrollTop = content?.scrollTop ?? 0;
-    render();
-    if (content) content.scrollTop = scrollTop;
-    saveUiState();
+    applyStatsSeasonChange();
     return;
   }
 
