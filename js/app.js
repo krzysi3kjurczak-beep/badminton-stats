@@ -14355,7 +14355,7 @@ function renderStatsPlayersContent() {
   );
   return `
     <p class="section-label">Ranking zawodników</p>
-    <p class="ranking-hint">Kto wygrywa największą część swoich setów.</p>
+    <p class="ranking-hint">Liczą się wygrane sety. Przy remisie decyduje skuteczność, potem wygrane mecze.</p>
     ${sorted.length ? `
     <div class="leaderboard leaderboard--stats">
       <div class="leaderboard__head" aria-hidden="true">
@@ -14370,8 +14370,8 @@ function renderStatsPlayersContent() {
         <button class="leaderboard__row leaderboard__row--btn" data-action="stats-open-player" data-player-id="${p.id}" type="button">
           <span class="leaderboard__rank ${i === 0 ? 'leaderboard__rank--1' : ''}">${i + 1}</span>
           <span class="leaderboard__name">${escAttr(p.displayName)}${p.isGuest ? '<span class="leaderboard__guest-tag">gość</span>' : ''}</span>
-          <span class="leaderboard__col leaderboard__col--sets">${stats.setsWon} z ${stats.setsPlayed}</span>
-          <strong class="leaderboard__col leaderboard__col--share">${stats.setWinRate != null ? `${stats.setWinRate}%` : '—'}</strong>
+          <span class="leaderboard__col leaderboard__col--sets"><strong>${stats.setsWon}</strong> z ${stats.setsPlayed}</span>
+          <span class="leaderboard__col leaderboard__col--share">${stats.setWinRate != null ? `${stats.setWinRate}%` : '—'}</span>
         </button>`;
       }).join('')}
     </div>` : `<p class="match-detail__empty">${statsFormatEmptyMessage(statsFormatView)}</p>`}
@@ -14882,12 +14882,12 @@ function renderH2HCard(idA, idB, winsA, winsB) {
 }
 
 function sortPlayersForRanking(list, formatView = 'combined') {
-  // v345: część wygranych setów (dokładna, bez zaokrągleń); przy równej — więcej wygranych setów, potem mniej rozegranych
+  // v346: wygrane sety (premiują granie) → skuteczność setów → wygrane mecze
   const share = x => (x.setsPlayed ? x.setsWon / x.setsPlayed : 0);
   return [...list].sort((a, b) => {
     const sa = pickParticipantStatsBucket(a.stats, formatView);
     const sb = pickParticipantStatsBucket(b.stats, formatView);
-    return (share(sb) - share(sa)) || (sb.setsWon - sa.setsWon) || (sa.setsPlayed - sb.setsPlayed);
+    return (sb.setsWon - sa.setsWon) || (share(sb) - share(sa)) || (sb.matchesWon - sa.matchesWon) || (sa.setsPlayed - sb.setsPlayed);
   });
 }
 
@@ -14901,7 +14901,7 @@ function renderStatsMenu() {
       </button>
       <button class="menu-card" data-stats-view="players" type="button">
         <div class="menu-card__icon">${RANKING_ICON}</div>
-        <div class="menu-card__text"><h2>Ranking zawodników</h2><p>Kto wygrywa największą część setów</p></div>
+        <div class="menu-card__text"><h2>Ranking zawodników</h2><p>Kto wygrał najwięcej setów</p></div>
         <svg class="menu-card__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
       </button>
       <button class="menu-card" data-stats-view="h2h" type="button">

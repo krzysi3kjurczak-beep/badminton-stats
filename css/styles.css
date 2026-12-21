@@ -10784,7 +10784,7 @@ body {
 .leaderboard--stats .leaderboard__col--sets,
 .leaderboard--stats .leaderboard__col--share { text-align: right; white-space: nowrap; }
 .leaderboard--stats .leaderboard__head .leaderboard__col { font-size: 0.66rem; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
-.leaderboard--stats .leaderboard__row .leaderboard__col--share { font-size: 1.05rem; color: var(--accent); }
+.leaderboard--stats .leaderboard__col--sets strong { font-size: 1.1rem; color: var(--accent); }
 
 .plan-date { margin-bottom: 12px; }
 .plan-date .date-picker-field { margin-bottom: 0; }
