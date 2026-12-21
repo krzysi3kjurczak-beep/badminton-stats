@@ -9845,3 +9845,9 @@ body {
 .match-actions .set-play__cancel {
   margin-top: 4px;
 }
+
+/* v330: sezon, rodzaj i wynik w panelach filtrów */
+.match-filters__chips {
+  flex-wrap: wrap;
+  overflow: visible;
+}

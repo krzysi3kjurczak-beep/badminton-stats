@@ -414,6 +414,11 @@ const DEFAULT_MATCH_FILTERS = {
   participantIds: [],
   winnerIds: [],
   drawsOnly: false,
+  // v330
+  format: 'all', // all | singles | doubles
+  result: 'all', // all | won | lost | draw (historia zawodnika)
+  partnerIds: [],
+  opponentIds: [],
 };
 let matchFilters = { ...DEFAULT_MATCH_FILTERS };
 
@@ -439,7 +444,52 @@ function normalizeMatchFilters(raw = {}) {
     participantIds: [...participantIds],
     winnerIds: [...winnerIds],
     drawsOnly: !!f.drawsOnly,
+    format: ['singles', 'doubles'].includes(f.format) ? f.format : 'all',
+    result: ['won', 'lost', 'draw'].includes(f.result) ? f.result : 'all',
+    partnerIds: normalizeFilterPlayerIds(f.partnerIds),
+    opponentIds: normalizeFilterPlayerIds(f.opponentIds),
   };
+}
+
+/** v330: wspólne warunki nowych pól filtra. */
+function matchPassesFormatFilter(m, format) {
+  if (format === 'singles') return !isDoublesMatch(m);
+  if (format === 'doubles') return isDoublesMatch(m);
+  return true;
+}
+
+function matchPassesPlayerFilters(m, playerId, f) {
+  const side = playerSideInMatch(playerId, m);
+  if (!side) return false;
+  const own = (side === 'A' ? m.teamA : m.teamB) || [];
+  const opp = (side === 'A' ? m.teamB : m.teamA) || [];
+  if (f.partnerIds.length && !filterPlayerIdsOverlap(f.partnerIds, own.filter(id => Number(id) !== Number(playerId)))) return false;
+  if (f.opponentIds.length && !filterPlayerIdsOverlap(f.opponentIds, opp)) return false;
+  if (f.result !== 'all') {
+    const em = ensureMatchResultFields(m);
+    if (em.status !== 'finished') return false;
+    if (f.result === 'draw') return em.result === 'draw';
+    if (em.result === 'draw') return false;
+    const won = !!getWinningTeamIds(em)?.some(id => Number(id) === Number(playerId));
+    return f.result === 'won' ? won : !won;
+  }
+  return true;
+}
+
+/** v330: daty filtra nie mogą wychodzić poza wybrany sezon. */
+function clampFiltersToSeason(f) {
+  const season = getActiveStatsSeason();
+  if (season === 'all' || !f) return;
+  const from = `${season}-01-01`;
+  const to = `${season}-12-31`;
+  if (f.dateFrom && (f.dateFrom < from || f.dateFrom > to)) f.dateFrom = '';
+  if (f.dateTo && (f.dateTo < from || f.dateTo > to)) f.dateTo = '';
+}
+
+function seasonDateBoundsAttrs() {
+  const season = getActiveStatsSeason();
+  if (season === 'all') return '';
+  return ` min="${season}-01-01" max="${season}-12-31"`;
 }
 
 function filterPlayerIdsOverlap(filterIds, matchIds) {
@@ -460,7 +510,8 @@ function toggleMatchFilterPlayer(role, playerId) {
 function toggleMatchFilterPlayerIn(filters, role, playerId) {
   const id = typeof playerId === 'number' ? playerId : parseInt(playerId, 10);
   if (Number.isNaN(id)) return;
-  const key = role === 'participant' ? 'participantIds' : 'winnerIds';
+  const key = { participant: 'participantIds', winner: 'winnerIds', partner: 'partnerIds', opponent: 'opponentIds' }[role];
+  if (!key) return;
   const ids = filters[key];
   const idx = ids.findIndex(x => Number(x) === id);
   if (idx >= 0) ids.splice(idx, 1);
@@ -8398,7 +8449,7 @@ function syncSeasonToView() {
 /** Przełączenie sezonu bez przebudowy całej strony — podmieniamy tylko dane zależne od sezonu. */
 function applyStatsSeasonChange() {
   const active = String(getActiveStatsSeason());
-  document.querySelectorAll('.season-bar__chip').forEach(btn => {
+  document.querySelectorAll('.season-bar__chip[data-season]').forEach(btn => {
     const on = btn.dataset.season === active;
     btn.classList.toggle('season-bar__chip--active', on);
     btn.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -8406,7 +8457,8 @@ function applyStatsSeasonChange() {
   const scrollTop = content?.scrollTop ?? 0;
   let done = false;
   if (currentTab === 'matches' && document.querySelector('.matches-page .match-list')) {
-    softUpdateMatchList();
+    if (matchFiltersOpen) updateMatchFiltersDOM({ refreshList: true });
+    else softUpdateMatchList();
     done = true;
   } else if (openTeamId && document.getElementById('team-detail-stats')) {
     document.getElementById('team-detail-stats').outerHTML = renderTeamDetailStatsCard(openTeamId);
@@ -11913,6 +11965,7 @@ function countActiveMatchFilters() {
   if (matchFilters.participantIds.length) n++;
   if (matchFilters.drawsOnly) n++;
   else if (matchFilters.winnerIds.length) n++;
+  if (matchFilters.format !== 'all') n++;
   return n;
 }
 
@@ -11930,6 +11983,7 @@ function matchPassesFilters(m) {
   if (f.dateFrom && m.date < f.dateFrom) return false;
   if (f.dateTo && m.date > f.dateTo) return false;
   if (f.participantIds.length && !filterPlayerIdsOverlap(f.participantIds, getMatchPlayerIds(m))) return false;
+  if (!matchPassesFormatFilter(m, f.format)) return false;
   if (f.drawsOnly) {
     const em = ensureMatchResultFields(m);
     return em.status === 'finished' && em.result === 'draw';
@@ -12037,22 +12091,67 @@ function renderMatchFilterPlayerPicker(role, label, selectedIds, disabled = fals
     </div>`;
 }
 
+/** v330: sezon w panelu filtrów — ten sam stan co pasek sezonu (te same przyciski set-stats-season). */
+function renderFilterSeasonField() {
+  const active = getActiveStatsSeason();
+  const opts = [...getSeasonYears().map(y => ({ id: String(y), label: String(y) })), { id: 'all', label: 'Wszystkie' }];
+  return `
+    <div class="match-filters__field">
+      <span class="match-filters__label">Sezon</span>
+      <div class="season-bar__chips match-filters__chips">
+        ${opts.map(o => {
+          const on = String(active) === o.id;
+          return `<button type="button" class="season-bar__chip${on ? ' season-bar__chip--active' : ''}" data-action="set-stats-season" data-season="${o.id}" aria-pressed="${on ? 'true' : 'false'}">${o.label}</button>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+/** v330: wybór jednej opcji (Rodzaj, Wynik). */
+function renderFilterSegment(label, options, activeValue, attrs) {
+  return `
+    <div class="match-filters__field">
+      <span class="match-filters__label">${label}</span>
+      <div class="season-bar__chips match-filters__chips">
+        ${options.map(o => {
+          const on = activeValue === o.id;
+          return `<button type="button" class="season-bar__chip${on ? ' season-bar__chip--active' : ''}" ${attrs} data-value="${o.id}" aria-pressed="${on ? 'true' : 'false'}">${o.label}</button>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+const FILTER_FORMAT_OPTIONS = [
+  { id: 'all', label: 'Wszystkie' },
+  { id: 'singles', label: 'Singiel' },
+  { id: 'doubles', label: 'Debel' },
+];
+
+const FILTER_RESULT_OPTIONS = [
+  { id: 'all', label: 'Wszystkie' },
+  { id: 'won', label: 'Wygrane' },
+  { id: 'lost', label: 'Przegrane' },
+  { id: 'draw', label: 'Remisy' },
+];
+
 function renderMatchFiltersPanel() {
   if (!matchFiltersOpen) return '';
   const active = countActiveMatchFilters();
   const winnerDisabled = matchFilters.drawsOnly;
   return `
     <div class="match-filters match-filters--open" id="match-filters-panel">
+      ${renderFilterSeasonField()}
       <div class="match-filters__dates">
         <div class="match-filters__field match-filters__field--date">
           <label class="match-filters__label" for="match-filter-date-from">Od</label>
-          <input type="date" class="match-filters__date-input" id="match-filter-date-from" data-match-filter-field="dateFrom" value="${matchFilters.dateFrom}">
+          <input type="date" class="match-filters__date-input" id="match-filter-date-from" data-match-filter-field="dateFrom" value="${matchFilters.dateFrom}"${seasonDateBoundsAttrs()}>
         </div>
         <div class="match-filters__field match-filters__field--date">
           <label class="match-filters__label" for="match-filter-date-to">Do</label>
-          <input type="date" class="match-filters__date-input" id="match-filter-date-to" data-match-filter-field="dateTo" value="${matchFilters.dateTo}">
+          <input type="date" class="match-filters__date-input" id="match-filter-date-to" data-match-filter-field="dateTo" value="${matchFilters.dateTo}"${seasonDateBoundsAttrs()}>
         </div>
       </div>
+      ${renderFilterSegment('Rodzaj', FILTER_FORMAT_OPTIONS, matchFilters.format, 'data-action="match-filter-format"')}
       ${renderMatchFilterPlayerPicker('participant', 'Uczestnik', matchFilters.participantIds)}
       ${renderMatchFilterPlayerPicker('winner', 'Zwycięzca', matchFilters.winnerIds, winnerDisabled)}
       <label class="match-filters__draws">
@@ -12087,15 +12186,21 @@ function countEntityHistoryActiveFilters(filters, lockedParticipantIds = []) {
   if (extraParticipants.length) n++;
   if (filters.drawsOnly) n++;
   else if (filters.winnerIds.length) n++;
+  if (filters.format !== 'all') n++;
+  if (filters.result !== 'all') n++;
+  if (filters.partnerIds.length) n++;
+  if (filters.opponentIds.length) n++;
   return n;
 }
 
-function filterEntityHistoryMatches(matchList, filters, lockedParticipantIds = []) {
+function filterEntityHistoryMatches(matchList, filters, lockedParticipantIds = [], meta = null) {
   const locked = normalizeFilterPlayerIds(lockedParticipantIds);
   return matchList.filter(m => {
     const f = filters;
     if (f.dateFrom && m.date < f.dateFrom) return false;
     if (f.dateTo && m.date > f.dateTo) return false;
+    if (!matchPassesFormatFilter(m, f.format)) return false;
+    if (meta?.type === 'player' && !matchPassesPlayerFilters(m, meta.playerId, f)) return false;
     const matchIds = getMatchPlayerIds(m);
     if (locked.length && !locked.every(id => matchIds.includes(Number(id)))) return false;
     const extra = normalizeFilterPlayerIds(f.participantIds).filter(id => !locked.includes(Number(id)));
@@ -12197,28 +12302,62 @@ function renderEntityHistoryParticipantPicker(historyKey, role, label, selectedI
     </div>`;
 }
 
+/** v330: Partner / Rywal w historii zawodnika — lista bez samego zawodnika. */
+function renderEntityHistoryRelationPicker(historyKey, role, label, selectedIds, selfId) {
+  const state = getEntityHistoryState(historyKey);
+  const open = state.pickerOpen === role;
+  const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'pl');
+  const others = [...players].filter(p => Number(p.id) !== Number(selfId)).sort(byName);
+  const menu = others.map(p => {
+    const active = filterPlayerIdSelected(selectedIds, p.id);
+    return `<button type="button" class="dropdown-picker__option dropdown-picker__option--multi${active ? ' dropdown-picker__option--active' : ''}" data-action="entity-history-filter-pick-player" data-filter-role="${role}" data-player-id="${p.id}" data-locked="0" role="option" aria-selected="${active ? 'true' : 'false'}">${renderMatchFilterCheck(active)}<span class="dropdown-picker__label">${escAttr(p.displayName)}</span>${p.isGuest ? '<span class="dropdown-picker__meta">gość</span>' : ''}</button>`;
+  }).join('');
+  return `
+    <div class="match-filters__field">
+      <span class="match-filters__label">${label}</span>
+      <div class="dropdown-picker match-filters__picker${open ? ' dropdown-picker--open' : ''}" data-entity-history-picker="${role}" data-history-key="${historyKey}">
+        <button type="button" class="dropdown-picker__trigger" data-action="toggle-entity-history-filter-picker" data-history-key="${historyKey}" data-filter-role="${role}" aria-expanded="${open ? 'true' : 'false'}" aria-haspopup="listbox">
+          <span class="dropdown-picker__value">${renderMatchFilterTriggerContent(normalizeFilterPlayerIds(selectedIds))}</span>
+          <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
+        </button>
+        ${open ? `<div class="dropdown-picker__menu" role="listbox" aria-label="${label}" aria-multiselectable="true">${menu}</div>` : ''}
+      </div>
+    </div>`;
+}
+
 function renderEntityHistoryFiltersPanel(historyKey, lockedParticipantIds) {
   const state = getEntityHistoryState(historyKey);
+  const meta = entityHistoryMeta[historyKey];
+  const isPlayer = meta?.type === 'player';
   const active = countEntityHistoryActiveFilters(state.filters, lockedParticipantIds);
   const winnerDisabled = state.filters.drawsOnly;
-  return `
-    <div class="match-filters match-filters--open entity-history__filters" id="entity-history-filters-${historyKey.replace(/[^a-z0-9-]/gi, '-')}">
-      <div class="match-filters__dates">
-        <div class="match-filters__field match-filters__field--date">
-          <label class="match-filters__label" for="entity-history-date-from-${historyKey.replace(/[^a-z0-9-]/gi, '-')}">Od</label>
-          <input type="date" class="match-filters__date-input" id="entity-history-date-from-${historyKey.replace(/[^a-z0-9-]/gi, '-')}" data-history-key="${historyKey}" data-entity-history-filter-field="dateFrom" value="${state.filters.dateFrom}">
-        </div>
-        <div class="match-filters__field match-filters__field--date">
-          <label class="match-filters__label" for="entity-history-date-to-${historyKey.replace(/[^a-z0-9-]/gi, '-')}">Do</label>
-          <input type="date" class="match-filters__date-input" id="entity-history-date-to-${historyKey.replace(/[^a-z0-9-]/gi, '-')}" data-history-key="${historyKey}" data-entity-history-filter-field="dateTo" value="${state.filters.dateTo}">
-        </div>
-      </div>
+  const segAttrs = field => `data-action="entity-history-filter-seg" data-history-key="${historyKey}" data-field="${field}"`;
+  // v330: zawodnik — Rodzaj, Wynik, Partner, Rywal; drużyna/konfrontacja — jak dawniej
+  const extra = isPlayer ? `
+      ${renderFilterSegment('Rodzaj', FILTER_FORMAT_OPTIONS, state.filters.format, segAttrs('format'))}
+      ${renderFilterSegment('Wynik', FILTER_RESULT_OPTIONS, state.filters.result, segAttrs('result'))}
+      ${renderEntityHistoryRelationPicker(historyKey, 'partner', 'Partner (w deblu)', state.filters.partnerIds, meta.playerId)}
+      ${renderEntityHistoryRelationPicker(historyKey, 'opponent', 'Rywal', state.filters.opponentIds, meta.playerId)}` : `
       ${renderEntityHistoryParticipantPicker(historyKey, 'participant', 'Uczestnik', state.filters.participantIds, lockedParticipantIds)}
       ${renderEntityHistoryParticipantPicker(historyKey, 'winner', 'Zwycięzca', state.filters.winnerIds, [], winnerDisabled)}
       <label class="match-filters__draws">
         <input type="checkbox" class="match-filters__draws-cb" data-action="entity-history-filter-draws" data-history-key="${historyKey}"${state.filters.drawsOnly ? ' checked' : ''}>
         <span>Tylko remisy</span>
-      </label>
+      </label>`;
+  return `
+    <div class="match-filters match-filters--open entity-history__filters" id="entity-history-filters-${historyKey.replace(/[^a-z0-9-]/gi, '-')}">
+      ${renderFilterSeasonField()}
+      <div class="match-filters__dates">
+        <div class="match-filters__field match-filters__field--date">
+          <label class="match-filters__label" for="entity-history-date-from-${historyKey.replace(/[^a-z0-9-]/gi, '-')}">Od</label>
+          <input type="date" class="match-filters__date-input" id="entity-history-date-from-${historyKey.replace(/[^a-z0-9-]/gi, '-')}" data-history-key="${historyKey}" data-entity-history-filter-field="dateFrom" value="${state.filters.dateFrom}"${seasonDateBoundsAttrs()}>
+        </div>
+        <div class="match-filters__field match-filters__field--date">
+          <label class="match-filters__label" for="entity-history-date-to-${historyKey.replace(/[^a-z0-9-]/gi, '-')}">Do</label>
+          <input type="date" class="match-filters__date-input" id="entity-history-date-to-${historyKey.replace(/[^a-z0-9-]/gi, '-')}" data-history-key="${historyKey}" data-entity-history-filter-field="dateTo" value="${state.filters.dateTo}"${seasonDateBoundsAttrs()}>
+        </div>
+      </div>
+      ${extra}
       <button type="button" class="btn btn--secondary btn--full match-filters__clear" data-action="clear-entity-history-filters" data-history-key="${historyKey}"${active ? '' : ' disabled'}>Wyczyść filtry</button>
     </div>`;
 }
@@ -12228,7 +12367,7 @@ function renderEntityMatchHistorySection({ historyKey, meta, title = 'Historia m
   const lockedParticipantIds = resolveEntityHistoryLockedIds(meta);
   const baseMatches = resolveEntityHistoryBaseMatches(meta);
   const state = getEntityHistoryState(historyKey);
-  const filtered = filterEntityHistoryMatches(baseMatches, state.filters, lockedParticipantIds);
+  const filtered = filterEntityHistoryMatches(baseMatches, state.filters, lockedParticipantIds, meta);
   const active = countEntityHistoryActiveFilters(state.filters, lockedParticipantIds);
   const countLabel = active
     ? `${filtered.length} z ${baseMatches.length} meczów`
@@ -18036,6 +18175,9 @@ content?.addEventListener('click', async e => {
     const btn = e.target.closest('[data-action="set-stats-season"]');
     const val = btn.dataset.season;
     statsSeason = val === 'all' ? 'all' : (Number(val) === currentSeasonYear() ? null : Number(val));
+    // v330: daty w filtrach nie mogą wyjść poza nowy sezon
+    clampFiltersToSeason(matchFilters);
+    Object.values(entityHistoryStore).forEach(st => clampFiltersToSeason(st.filters));
     applyStatsSeasonChange();
     return;
   }
@@ -18099,6 +18241,23 @@ content?.addEventListener('click', async e => {
     if (isNaN(id)) return;
     toggleMatchFilterPlayer(role, id);
     updateMatchFiltersDOM({ refreshList: true });
+    return;
+  }
+
+  if (e.target.closest('[data-action="match-filter-format"]')) {
+    const btn = e.target.closest('[data-action="match-filter-format"]');
+    matchFilters.format = btn.dataset.value || 'all';
+    updateMatchFiltersDOM({ refreshList: true });
+    return;
+  }
+
+  if (e.target.closest('[data-action="entity-history-filter-seg"]')) {
+    const btn = e.target.closest('[data-action="entity-history-filter-seg"]');
+    const historyKey = btn.dataset.historyKey;
+    const field = btn.dataset.field;
+    if (!historyKey || (field !== 'format' && field !== 'result')) return;
+    getEntityHistoryState(historyKey).filters[field] = btn.dataset.value || 'all';
+    updateEntityHistoryDOM(historyKey);
     return;
   }
 
