@@ -14363,15 +14363,17 @@ function renderStatsPlayersContent() {
         <span class="leaderboard__name">Zawodnik</span>
         <span class="leaderboard__col leaderboard__col--sets">Wygrane sety</span>
         <span class="leaderboard__col leaderboard__col--share">Skuteczność</span>
+        <span class="leaderboard__col leaderboard__col--matches">Wygrane mecze</span>
       </div>
-      ${sorted.map(({ p, stats: fullStats }, i) => {
+      ${sorted.map(({ p, stats: fullStats, rank }) => {
         const stats = pickParticipantStatsBucket(fullStats, statsFormatView);
         return `
         <button class="leaderboard__row leaderboard__row--btn" data-action="stats-open-player" data-player-id="${p.id}" type="button">
-          <span class="leaderboard__rank ${i === 0 ? 'leaderboard__rank--1' : ''}">${i + 1}</span>
+          <span class="leaderboard__rank ${rank === 1 ? 'leaderboard__rank--1' : ''}">${rank}</span>
           <span class="leaderboard__name">${escAttr(p.displayName)}${p.isGuest ? '<span class="leaderboard__guest-tag">gość</span>' : ''}</span>
           <span class="leaderboard__col leaderboard__col--sets"><strong>${stats.setsWon}</strong> z ${stats.setsPlayed}</span>
           <span class="leaderboard__col leaderboard__col--share">${stats.setWinRate != null ? `${stats.setWinRate}%` : '—'}</span>
+          <span class="leaderboard__col leaderboard__col--matches">${stats.matchesWon}</span>
         </button>`;
       }).join('')}
     </div>` : `<p class="match-detail__empty">${statsFormatEmptyMessage(statsFormatView)}</p>`}
@@ -14881,14 +14883,22 @@ function renderH2HCard(idA, idB, winsA, winsB) {
   return `<div class="match-card match-card--static">${renderMatchFace(fake)}</div>`;
 }
 
-function sortPlayersForRanking(list, formatView = 'combined') {
+/** v347: < 0 → a wyżej, 0 → to samo miejsce (ex aequo; także wszyscy bez wygranego seta). */
+function compareRankingStats(sa, sb) {
   // v346: wygrane sety (premiują granie) → skuteczność setów → wygrane mecze
   const share = x => (x.setsPlayed ? x.setsWon / x.setsPlayed : 0);
-  return [...list].sort((a, b) => {
-    const sa = pickParticipantStatsBucket(a.stats, formatView);
-    const sb = pickParticipantStatsBucket(b.stats, formatView);
-    return (sb.setsWon - sa.setsWon) || (share(sb) - share(sa)) || (sb.matchesWon - sa.matchesWon) || (sa.setsPlayed - sb.setsPlayed);
+  return (sb.setsWon - sa.setsWon) || (share(sb) - share(sa)) || (sb.matchesWon - sa.matchesWon);
+}
+
+function sortPlayersForRanking(list, formatView = 'combined') {
+  const stats = x => pickParticipantStatsBucket(x.stats, formatView);
+  const sorted = [...list].sort((a, b) => compareRankingStats(stats(a), stats(b))
+    || a.p.displayName.localeCompare(b.p.displayName, 'pl'));
+  sorted.forEach((x, i) => {
+    const prev = sorted[i - 1];
+    x.rank = prev && compareRankingStats(stats(prev), stats(x)) === 0 ? prev.rank : i + 1;
   });
+  return sorted;
 }
 
 function renderStatsMenu() {

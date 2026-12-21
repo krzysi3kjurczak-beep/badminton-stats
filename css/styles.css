@@ -10780,10 +10780,11 @@ body {
 
 /* 13 (v345): ranking — wygrane sety „38 z 50” i skuteczność */
 .leaderboard--stats .leaderboard__head,
-.leaderboard--stats .leaderboard__row { grid-template-columns: 22px minmax(0, 1fr) 84px 76px; gap: 6px; padding-left: 8px; padding-right: 12px; }
+.leaderboard--stats .leaderboard__row { grid-template-columns: 22px minmax(0, 1fr) 62px 62px 46px; gap: 6px; padding-left: 8px; padding-right: 12px; }
 .leaderboard--stats .leaderboard__col--sets,
-.leaderboard--stats .leaderboard__col--share { text-align: right; white-space: nowrap; }
-.leaderboard--stats .leaderboard__head .leaderboard__col { font-size: 0.66rem; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
+.leaderboard--stats .leaderboard__col--share,
+.leaderboard--stats .leaderboard__col--matches { text-align: right; white-space: nowrap; }
+.leaderboard--stats .leaderboard__head .leaderboard__col { font-size: 0.66rem; letter-spacing: 0; text-transform: none; color: var(--text-muted); white-space: normal; line-height: 1.2; }
 .leaderboard--stats .leaderboard__col--sets strong { font-size: 1.1rem; color: var(--accent); }
 
 .plan-date { margin-bottom: 12px; }
