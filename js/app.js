@@ -2452,7 +2452,7 @@ function parseClaimFromUrl() {
   const playerId = parseInt(params.get('claim') || '', 10);
   const token = params.get('t') || '';
   if (playerId && token) {
-    inviteStoreSet(PENDING_CLAIM_KEY, JSON.stringify({ playerId, token }));
+    inviteStoreSet(PENDING_CLAIM_KEY, JSON.stringify({ playerId, token, name: (params.get('n') || '').slice(0, 40) }));
     inviteAuthMode = 'guest';
     profileAuthMode = 'register';
     setSessionRole('player');
@@ -2489,7 +2489,7 @@ function parseJoinFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const token = params.get('join') || '';
   if (token) {
-    inviteStoreSet(PENDING_JOIN_KEY, JSON.stringify({ token }));
+    inviteStoreSet(PENDING_JOIN_KEY, JSON.stringify({ token, by: (params.get('od') || '').slice(0, 40) }));
     inviteAuthMode = 'signup';
     profileAuthMode = 'register';
     window.history.replaceState({}, document.title, window.location.pathname);
@@ -3222,7 +3222,7 @@ function findOpenNotifDup({ type, playerId, sessionId, matchId, dedupeKey }) {
 const NOTIFICATION_PREF_GROUPS = [
   { key: 'invites', label: 'Zaproszenia', desc: 'Do ligi, do gry i dołączenia do planowanego meczu' },
   { key: 'plans', label: 'Zaplanowane mecze', desc: 'Terminy, przypomnienia, zmiany i start zaplanowanego meczu' },
-  { key: 'matches', label: 'Mecze', desc: 'Wyniki meczów i serie zwycięstw' },
+  { key: 'matches', label: 'Mecze', desc: 'Wyniki meczów z Twoim udziałem i serie zwycięstw' },
 ];
 
 const NOTIFICATION_TYPE_CATEGORIES = {
@@ -3343,7 +3343,7 @@ function queueLeagueNotification({ playerIds, type, sessionId, matchId, token, j
       body: copy.body,
       data: buildNotifPushData(notif),
     });
-    if (planPlayerIdEq(notif.playerId, userSession.playerId) && userSession.notifications
+    if (planPlayerIdEq(notif.playerId, userSession.playerId)
       && shouldDeliverNotificationToPlayer(notif.type, notif.playerId)) {
       void showLocalPlanPush(notif);
       showNotifFloatingBanner(notif);
@@ -3740,7 +3740,7 @@ async function dispatchPlanPush(playerIds, payload) {
 }
 
 function isPushDeliveryOn() {
-  return normalizeNotificationPrefs(userSession.notificationPrefs).push !== false;
+  return !!userSession.notifications && normalizeNotificationPrefs(userSession.notificationPrefs).push !== false;
 }
 
 async function showLocalPlanPush(notif) {
@@ -3756,7 +3756,7 @@ async function showLocalPlanPush(notif) {
 
 function processIncomingPlanNotifications() {
   const pid = userSession.playerId;
-  if (pid == null || !userSession.notifications) return;
+  if (pid == null) return; // v357: w aplikacji zawsze — przełącznik dotyczy tylko telefonu
   const now = Date.now();
   planNotifications
     .filter(n => planPlayerIdEq(n.playerId, pid) && !n.readAt)
@@ -6931,23 +6931,24 @@ function formatGuestClaimShareHint(player) {
 function renderGuestClaimAdminCard(player) {
   if (!canShareGuestInvite(player)) return '';
   ensureGuestClaimToken(player);
-  const stats = pickParticipantStatsBucket(computePlayerStats(player.id), 'combined');
-  const statsLine = playerHasVisibleStats(stats)
-    ? `${stats.matchesPlayed} meczów, ${stats.matchesWon} wygranych`
-    : 'profil gotowy na start';
   const shareHint = formatGuestClaimShareHint(player);
-  const repairBlock = playerHasVisibleStats(stats) ? `
+  const accounts = players
+    .filter(p => p.authUserId && !p.isGuest && p.id !== player.id)
+    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  const repairBlock = accounts.length ? `
       <details class="player-detail__guest-repair">
-        <summary class="player-detail__guest-repair-summary">Naprawa ręczna (konto już założone)</summary>
-        <p class="profile-card__desc">Skopiuj UUID z Supabase → Authentication → Users i wklej poniżej, żeby podpiąć konto do tego profilu gościa.</p>
-        <input class="profile-card__input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="UUID konta Supabase" data-guest-auth-id-input data-player-id="${player.id}" aria-label="UUID konta Supabase">
-        <input class="profile-card__input" type="email" autocomplete="email" placeholder="E-mail konta (opcjonalnie)" data-guest-auth-email-input data-player-id="${player.id}" aria-label="E-mail konta">
-        <button class="btn btn--secondary btn--full" data-action="admin-link-guest-auth" data-player-id="${player.id}" type="button">Połącz z kontem Supabase</button>
+        <summary class="player-detail__guest-repair-summary">Ma już konto? Połącz</summary>
+        <p class="profile-card__desc">Gdy ${escAttr(player.displayName)} założył(a) konto bez linku: wybierz to konto, a mecze gościa przejdą na nie.</p>
+        <select class="profile-card__input" data-guest-merge-select data-player-id="${player.id}" aria-label="Konto zawodnika">
+          <option value="">Wybierz zawodnika…</option>
+          ${accounts.map(p => `<option value="${p.id}">${escAttr(p.displayName)}</option>`).join('')}
+        </select>
+        <button class="btn btn--secondary btn--full" data-action="admin-merge-guest" data-player-id="${player.id}" type="button">Połącz z tym kontem</button>
       </details>` : '';
   return `
     <div class="profile-card player-detail__guest-actions">
       <h3 class="profile-card__title">Gość → pełne konto</h3>
-      <p class="profile-card__desc">Wyślij link rejestracyjny. Po założeniu konta <strong>${escAttr(player.displayName)}</strong> przejmie ten profil gościa wraz ze statystykami (${escAttr(statsLine)}).</p>
+      <p class="profile-card__desc">Po założeniu konta <strong>${escAttr(player.displayName)}</strong> przejmie ten profil ze wszystkimi meczami.</p>
       ${shareHint ? `<p class="player-detail__claim-hint">${escAttr(shareHint)}</p>` : ''}
       <button class="btn btn--primary btn--full" data-action="share-guest-invite" data-player-id="${player.id}" type="button">Wyślij link do przejęcia konta</button>
       <button class="btn btn--secondary btn--full" data-action="copy-guest-claim-link" data-player-id="${player.id}" type="button">Kopiuj link</button>
@@ -9638,12 +9639,14 @@ function filterMatchesByStatsFormat(matchList, formatView = 'combined') {
 
 function getGuestClaimUrl(player) {
   if (!player?.pendingClaim?.token) return '';
-  return `${getAppShareUrl()}?claim=${player.id}&t=${encodeURIComponent(player.pendingClaim.token)}`;
+  return `${getAppShareUrl()}?claim=${player.id}&t=${encodeURIComponent(player.pendingClaim.token)}&n=${encodeURIComponent(player.displayName || '')}`;
 }
 
 function getSignupInviteUrl(token) {
   if (!token) return '';
-  return `${getAppShareUrl()}?join=${encodeURIComponent(token)}`;
+  const inv = resolveSignupInvite(token);
+  const by = (inv?.invitedByPlayerId ? getPlayer(inv.invitedByPlayerId) : getCurrentPlayer())?.displayName || '';
+  return `${getAppShareUrl()}?join=${encodeURIComponent(token)}${by ? `&od=${encodeURIComponent(by)}` : ''}`;
 }
 
 function resolveSignupInvite(token) {
@@ -9709,14 +9712,14 @@ function buildGuestInvitePayload(player) {
   const stats = computePlayerStats(player.id);
   const combined = stats.combined;
   const statsPart = playerHasVisibleStats(stats)
-    ? ` Profil gościa „${player.displayName}” ma już ${combined.matchesPlayed} meczów w lidze — po rejestracji przejmiesz go wraz ze statystykami.`
-    : ` Po rejestracji przejmiesz profil gościa „${player.displayName}” wraz ze statystykami.`;
+    ? ` Czeka tu Twój profil „${player.displayName}” — ${combined.matchesPlayed} ${combined.matchesPlayed === 1 ? 'mecz' : 'meczów'} ze statystykami.`
+    : ` Czeka tu Twój profil „${player.displayName}”.`;
   return {
     kind: 'guest',
     guestPlayerId: player.id,
     guestName: player.displayName,
     title: `${inviterName} zaprasza — ${APP_NAME}`,
-    text: `${inviterName} zaprasza Cię do przejęcia profilu gościa w ${APP_NAME}.${statsPart} Otwórz link i załóż konto.`,
+    text: `${inviterName} zaprasza Cię do ${APP_NAME} 🏸${statsPart} Przejmij go przez link:`,
     url: getGuestClaimUrl(player),
     bannerTag: 'Gość → pełne konto',
     bannerHeadline: player.displayName,
@@ -9733,7 +9736,7 @@ function buildSignupInvitePayload(token) {
     signupToken: token,
     inviterName,
     title: `${inviterName} zaprasza do ${APP_NAME}`,
-    text: `${inviterName} zaprasza Cię do wspólnej ligi badmintonowej w ${APP_NAME}. Otwórz link, wybierz „Graj jako zawodnik” i załóż konto.`,
+    text: `${inviterName} zaprasza Cię do wspólnej gry w badmintona 🏸 W ${APP_NAME} zapisujemy mecze i statystyki. Dołącz przez link:`,
     url: getSignupInviteUrl(token),
     bannerTag: 'Zaproszenie do ligi',
     bannerHeadline: `${inviterName} zaprasza!`,
@@ -9949,7 +9952,7 @@ function getInviteLandingContext() {
     if (!guest) {
       return {
         kind: 'guest',
-        name: 'Gość',
+        name: claim.name || 'Gość',
         statsLine: null,
         bannerTag: 'Gość → pełne konto',
         bannerHeadline: 'Profil gościa',
@@ -9975,12 +9978,12 @@ function getInviteLandingContext() {
   if (join?.token) {
     const inv = resolveSignupInvite(join.token);
     const inviter = inv?.invitedByPlayerId ? getPlayer(inv.invitedByPlayerId) : null;
-    const inviterName = inviter?.displayName || 'Ktoś z ligi';
+    const inviterName = inviter?.displayName || join.by || '';
     return {
       kind: 'signup',
       inviterName,
       bannerTag: 'Zaproszenie do ligi',
-      bannerHeadline: `${inviterName} zaprasza!`,
+      bannerHeadline: `${inviterName || 'Ktoś'} zaprasza!`,
       bannerSub: 'Dołącz do wspólnej ligi badmintonowej',
     };
   }
@@ -16116,7 +16119,7 @@ function renderInviteLandingCard() {
     <section class="invite-landing" aria-label="Zaproszenie do ligi">
       ${renderInviteBannerCard(ctx)}
       <div class="invite-landing__body">
-        <h2 class="invite-landing__title">${escAttr(ctx.inviterName)} zaprasza!</h2>
+        <h2 class="invite-landing__title">${escAttr(ctx.inviterName || 'Ktoś')} zaprasza!</h2>
         <p class="invite-landing__text">Załóż konto w ${APP_NAME} i dołącz do wspólnej ligi — mecze, sety i statystyki w jednym miejscu.</p>
       </div>
     </section>`;
@@ -17870,27 +17873,18 @@ function updateProfileNotificationsCardDOM() {
 }
 
 function renderProfileNotificationsCard() {
-  const on = !!userSession.notifications;
+  const push = isPushDeliveryOn();
   const prefs = normalizeNotificationPrefs(userSession.notificationPrefs);
-  const showPrefs = on && notifManageOpen;
+  const showPrefs = notifManageOpen;
   return `
       <div class="profile-card profile-card--notifications">
         <div class="security-row security-row--head">
-          <span class="security-row__icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${NOTIF_ICON_ON}</svg></span>
-          <span class="security-row__text">
-            <span class="security-row__title">Powiadomienia</span>
-            <span class="security-row__sub">${on ? 'Włączone' : 'Wyłączone'}</span>
-          </span>
-          ${renderUiSwitch({ on, action: 'toggle-notifications', label: 'Powiadomienia' })}
-        </div>
-        ${on ? `
-        <div class="security-row">
           <span class="security-row__icon">${NOTIF_ICON_PHONE}</span>
           <span class="security-row__text">
-            <span class="security-row__title">Na telefon</span>
-            <span class="security-row__sub">${prefs.push ? 'Także gdy aplikacja jest zamknięta' : 'Tylko w aplikacji'}</span>
+            <span class="security-row__title">Powiadomienia na telefon</span>
+            <span class="security-row__sub">${push ? 'Także gdy aplikacja jest zamknięta' : 'Tylko w aplikacji'}</span>
           </span>
-          ${renderUiSwitch({ on: prefs.push, action: 'toggle-notif-push', label: 'Powiadomienia na telefon' })}
+          ${renderUiSwitch({ on: push, action: 'toggle-notif-push', label: 'Powiadomienia na telefon' })}
         </div>
         <button class="profile-notif-kinds${showPrefs ? ' profile-notif-kinds--open' : ''}" data-action="open-notif-manage" type="button" aria-expanded="${showPrefs ? 'true' : 'false'}">
           <span>Rodzaje powiadomień</span>
@@ -17903,7 +17897,7 @@ function renderProfileNotificationsCard() {
             <span class="security-row__sub security-row__sub--wrap">${escAttr(g.desc)}</span>
           </span>
           ${renderUiSwitch({ on: !!prefs[g.key], action: 'toggle-notif-pref', label: g.label }).replace('data-action', `data-pref-key="${g.key}" data-action`)}
-        </div>`).join('') : ''}` : ''}
+        </div>`).join('') : ''}
       </div>`;
 }
 
@@ -18199,9 +18193,9 @@ function isInviteInstallSkipped() {
 function buildPendingInviteUrl() {
   const base = window.location.origin + window.location.pathname;
   const claim = getPendingGuestClaim();
-  if (claim?.playerId && claim?.token) return `${base}?claim=${claim.playerId}&t=${encodeURIComponent(claim.token)}`;
+  if (claim?.playerId && claim?.token) return `${base}?claim=${claim.playerId}&t=${encodeURIComponent(claim.token)}${claim.name ? `&n=${encodeURIComponent(claim.name)}` : ''}`;
   const join = getPendingJoinInvite();
-  if (join?.token) return `${base}?join=${encodeURIComponent(join.token)}`;
+  if (join?.token) return `${base}?join=${encodeURIComponent(join.token)}${join.by ? `&od=${encodeURIComponent(join.by)}` : ''}`;
   const plan = getPendingPlanInvite();
   if (plan?.token) return `${base}?plan=${encodeURIComponent(plan.token)}`;
   return base;
@@ -18224,7 +18218,7 @@ function getInviteOnboardingStep() {
 function inviteOnboardingHeadline(ctx) {
   if (ctx.kind === 'guest') return `Przejmij profil gościa „${escAttr(ctx.name)}”`;
   if (ctx.kind === 'plan') return `${escAttr(ctx.organizerName)} zaprasza Cię do gry`;
-  return `${escAttr(ctx.inviterName)} zaprasza Cię do ligi`;
+  return ctx.inviterName ? `${escAttr(ctx.inviterName)} zaprasza Cię do ligi` : 'Ktoś zaprasza Cię do gry';
 }
 
 function renderInviteSteps(step) {
@@ -18241,6 +18235,12 @@ function renderInviteSteps(step) {
 
 const ONBOARD_ICON_SHARE_IOS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>';
 
+/** Android: link, który system przekaże zainstalowanej aplikacji (WebAPK) zamiast zostać w Chrome. */
+function buildOpenInstalledAppIntent() {
+  const u = new URL(buildPendingInviteUrl());
+  return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
+}
+
 function renderInviteOpenStep() {
   const os = getMobileOs();
   const url = buildPendingInviteUrl();
@@ -18252,9 +18252,7 @@ function renderInviteOpenStep() {
   } else if (os === 'ios') {
     openBtn = `<a class="btn btn--primary btn--full onboard__cta" href="${escAttr(`x-safari-https://${u.host}${u.pathname}${u.search}`)}">Otwórz w Safari</a>`;
   }
-  const hint = os === 'ios'
-    ? 'Nie działa? Dotknij <b>⋯</b> u góry i wybierz otwieranie w przeglądarce.'
-    : 'Nie działa? Dotknij <b>⋮</b> u góry i wybierz otwieranie w przeglądarce.';
+  const hint = 'Nie działa? Dotknij <b class="onboard__dots">⋯</b> u góry i wybierz otwieranie w przeglądarce.';
   return `
     <h1 class="onboard__title">Otwórz w przeglądarce</h1>
     <p class="onboard__text">Tutaj nie da się zalogować ani zainstalować aplikacji.</p>
@@ -18269,21 +18267,25 @@ function renderInviteInstallStep() {
   if (inviteInstalledHere) {
     return `
       <h1 class="onboard__title">Zainstalowano!</h1>
-      <p class="onboard__text">Otwórz <b>${APP_NAME}</b> z ekranu głównego i tam się zaloguj.</p>
+      <p class="onboard__text">Teraz zaloguj się już w aplikacji.</p>
+      ${os === 'android' ? `<a class="btn btn--primary btn--full onboard__cta" href="${escAttr(buildOpenInstalledAppIntent())}">Otwórz aplikację</a>
+      <p class="onboard__hint">Nie otwiera się? Znajdziesz ją na ekranie głównym telefonu.</p>` : `<p class="onboard__hint">Znajdziesz ją na ekranie głównym telefonu.</p>`}
       ${skip}`;
   }
   if (os === 'android' && deferredInstallPrompt) {
     return `
       <h1 class="onboard__title">Zainstaluj aplikację</h1>
-      <p class="onboard__text">Ikona na ekranie, pełny ekran i powiadomienia.</p>
+      <p class="onboard__text">${APP_NAME} pojawi się na ekranie głównym telefonu jak zwykła aplikacja. Otworzysz ją jednym dotknięciem, bez przeglądarki, i dostaniesz powiadomienia o meczach.</p>
       <button class="btn btn--primary btn--full onboard__cta" data-action="onboard-install" type="button">Zainstaluj</button>
       ${skip}`;
   }
+  const lead = `<p class="onboard__text">${APP_NAME} pojawi się na ekranie głównym telefonu jak zwykła aplikacja — bez przeglądarki.</p>`;
   const steps = os === 'ios'
     ? [`Dotknij ${ONBOARD_ICON_SHARE_IOS} <b>Udostępnij</b>`, 'Wybierz <b>Do ekranu początkowego</b>', `Otwórz <b>${APP_NAME}</b> z ekranu`]
     : ['Dotknij <b>⋮</b> u góry', 'Wybierz <b>Zainstaluj aplikację</b> lub <b>Dodaj do ekranu głównego</b>', `Otwórz <b>${APP_NAME}</b> z ekranu`];
   return `
     <h1 class="onboard__title">Zainstaluj aplikację</h1>
+    ${lead}
     <ol class="onboard__howto">${steps.map(t => `<li><span>${t}</span></li>`).join('')}</ol>
     ${skip}`;
 }
@@ -20198,24 +20200,30 @@ content?.addEventListener('click', async e => {
     return;
   }
 
-  if (e.target.closest('[data-action="admin-link-guest-auth"]')) {
-    const btn = e.target.closest('[data-action="admin-link-guest-auth"]');
-    const id = parseInt(btn.dataset.playerId, 10);
-    const card = btn.closest('.player-detail__guest-actions');
-    const authUserId = card?.querySelector('[data-guest-auth-id-input]')?.value?.trim() || '';
-    const authEmail = card?.querySelector('[data-guest-auth-email-input]')?.value?.trim() || '';
-    const result = adminForceLinkGuestPlayer(id, authUserId, authEmail || null);
-    if (!result.ok) {
-      showToast(result.error || 'Nie udało się połączyć konta', 'warn');
+  if (e.target.closest('[data-action="admin-merge-guest"]')) {
+    const btn = e.target.closest('[data-action="admin-merge-guest"]');
+    const guestId = parseInt(btn.dataset.playerId, 10);
+    const sel = btn.closest('.player-detail__guest-actions')?.querySelector('[data-guest-merge-select]');
+    const account = getPlayer(parseInt(sel?.value || '', 10));
+    const guest = getPlayer(guestId);
+    if (!account?.authUserId || !guest) {
+      showToast('Wybierz zawodnika z kontem', 'warn');
       return;
     }
-    showToast(
-      result.merged
-        ? `Scalono konto z profilem gościa „${result.player.displayName}”`
-        : `Podpięto konto do profilu „${result.player.displayName}”`,
-      'success',
-    );
-    render();
+    void showAppConfirm({
+      title: `Połączyć z „${account.displayName}”?`,
+      message: `Konto „${account.displayName}” i gość „${guest.displayName}” staną się jednym zawodnikiem „${guest.displayName}” ze wszystkimi meczami obu. Tego nie da się cofnąć.`,
+      confirmLabel: 'Połącz',
+    }).then(ok => {
+      if (!ok) return;
+      const result = adminForceLinkGuestPlayer(guestId, account.authUserId, account.authEmail || null);
+      if (!result.ok) {
+        showToast(result.error || 'Nie udało się połączyć konta', 'warn');
+        return;
+      }
+      showToast(`Połączono w jednego zawodnika „${result.player.displayName}”`, 'success');
+      render();
+    });
     return;
   }
 
@@ -20266,7 +20274,6 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="open-notif-manage"]')) {
-    if (!userSession.notifications) return;
     notifManageOpen = !notifManageOpen;
     updateProfileNotificationsCardDOM();
     return;

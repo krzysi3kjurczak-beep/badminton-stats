@@ -11054,3 +11054,6 @@ body {
 .crop-sheet__zoom { width: min(100%, 340px); margin: 0 auto; accent-color: var(--accent); }
 .crop-sheet__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .crop-sheet__actions .btn { margin: 0; }
+
+/* v357 */
+.onboard__dots { letter-spacing: 1px; font-size: 1.1em; }
