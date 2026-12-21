@@ -5485,21 +5485,89 @@ function renderPlayerPickerMenu(draft, slot) {
   return html;
 }
 
+/* ---------- v336: wybór z kafelków (zdjęcia) zamiast listy rozwijanej ---------- */
+
+function renderPickerTilePlayer(p, { action, slot, busy = false, active = false }) {
+  return `<button type="button" class="pick-tile${active ? ' pick-tile--active' : ''}${busy ? ' pick-tile--busy' : ''}" ${busy ? 'disabled' : `data-action="${action}" data-slot="${slot}" data-player-id="${p.id}"`}>
+      ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}
+      <span class="pick-tile__name">${escAttr(p.displayName)}</span>
+      ${busy ? '<span class="pick-tile__meta"><span class="pick-tile__dot"></span>w grze</span>' : (p.isGuest ? '<span class="pick-tile__meta">gość</span>' : '')}
+    </button>`;
+}
+
+/** Drużyna = zaokrąglony kwadrat (zawodnik = kółko): zdjęcie drużyny albo dwa mini-zdjęcia graczy w kwadracie. */
+function renderTeamTileAvatar(t) {
+  if (t.avatarUrl) return renderAvatarHtml(t.name || 'Drużyna', t.avatarUrl, 'avatar-sm', { shape: AVATAR_SHAPE_TEAM, border: 'accent' });
+  const faces = (t.playerIds || []).slice(0, 2).map(id => {
+    const p = getPlayer(id);
+    return renderAvatarHtml(p?.displayName || '?', getPlayerAvatarUrl(id), 'avatar-xs', { border: 'none' });
+  }).join('');
+  return `<span class="team-tile-avatar">${faces}</span>`;
+}
+
+function renderPickerTileTeam(t, draft, side, { busy = false, active = false }) {
+  const title = getTeamDisplayLines(t, draft).title;
+  return `<button type="button" class="pick-tile pick-tile--team${active ? ' pick-tile--active' : ''}${busy ? ' pick-tile--busy' : ''}" ${busy ? 'disabled' : `data-action="pick-existing-team" data-side="${side}" data-team-id="${t.id}"`}>
+      ${renderTeamTileAvatar(t)}
+      <span class="pick-tile__name">${escAttr(title)}</span>
+      ${busy ? '<span class="pick-tile__meta"><span class="pick-tile__dot"></span>w grze</span>' : '<span class="pick-tile__meta">drużyna</span>'}
+    </button>`;
+}
+
+function renderTilePickerGrid(draft, slot) {
+  const selected = draft.slots[slot];
+  const excluded = getExcludedPlayerIds(draft, slot);
+  const busyIds = getDraftBusyPlayerIds(draft);
+  const present = new Set(normalizePresentIds(draft.presentIds));
+  const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'pl');
+  const visible = players.filter(p => !excluded.includes(p.id) || p.id === selected);
+  const isBusy = p => busyIds.has(p.id) && p.id !== selected;
+  const busyLast = list => [...list.filter(p => !isBusy(p)), ...list.filter(isBusy)];
+  const presentList = busyLast(visible.filter(p => present.has(p.id)).sort(byName));
+  const regs = busyLast(visible.filter(p => !present.has(p.id) && !p.isGuest).sort(byName));
+  const guests = busyLast(visible.filter(p => !present.has(p.id) && p.isGuest).sort(byName));
+  const tile = p => renderPickerTilePlayer(p, { action: 'pick-player', slot, busy: isBusy(p), active: p.id === selected });
+  let html = '';
+  const side = draftSlotSide(slot);
+  const isDoublesSlot = draft.type === 'doubles' && (side === 'A' || side === 'B') && !newTeamOpen;
+  if (isDoublesSlot && teams.length) {
+    const teamId = side === 'A' ? draft.teamIdA : draft.teamIdB;
+    const list = sortTeamsForPicker(teams, draft, side)
+      .filter(t => getTeamUnavailableReason(draft, t, side) !== 'conflict');
+    const free = list.filter(t => getTeamUnavailableReason(draft, t, side) !== 'busy');
+    const busyTeams = list.filter(t => getTeamUnavailableReason(draft, t, side) === 'busy');
+    if (list.length) {
+      html += `<div class="pick-grid__section">Drużyny</div><div class="pick-grid">${[...free, ...busyTeams].map(t => renderPickerTileTeam(t, draft, side, {
+        busy: getTeamUnavailableReason(draft, t, side) === 'busy',
+        active: t.id === teamId,
+      })).join('')}</div>`;
+    }
+  }
+  if (presentList.length) html += `<div class="pick-grid__section">Na hali</div><div class="pick-grid">${presentList.map(tile).join('')}</div>`;
+  if (regs.length) html += `<div class="pick-grid__section">${presentList.length ? 'Pozostali zawodnicy' : 'Zawodnicy'}</div><div class="pick-grid">${regs.map(tile).join('')}</div>`;
+  if (guests.length) html += `<div class="pick-grid__section">Goście</div><div class="pick-grid">${guests.map(tile).join('')}</div>`;
+  html += `<div class="pick-grid pick-grid--add"><button type="button" class="pick-tile pick-tile--add" data-action="pick-new-guest" data-slot="${slot}"><span class="pick-tile__plus">+</span><span class="pick-tile__name">Nowy gość</span></button></div>`;
+  return html;
+}
+
+function renderSlotTileButton(draft, slot, extraCls = '') {
+  const pid = draft.slots[slot];
+  const p = pid ? getPlayer(pid) : null;
+  const display = getPlayerSlotDisplay(draft, slot);
+  const open = draft.openPlayerPickerSlot === slot;
+  return `<button type="button" class="slot-tile${display ? ' slot-tile--filled' : ''}${open ? ' slot-tile--open' : ''}${extraCls}" data-action="toggle-player-picker" data-slot="${slot}" aria-expanded="${open ? 'true' : 'false'}">
+      ${p ? renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm') : '<span class="slot-tile__empty-avatar">+</span>'}
+      <span class="slot-tile__name">${display ? escAttr(display.name) : 'Wybierz'}</span>
+      ${display?.meta ? `<span class="slot-tile__meta">${display.meta}</span>` : ''}
+    </button>`;
+}
+
 function renderPlayerPickerDropdown(draft, slot) {
   const open = draft.openPlayerPickerSlot === slot;
-  const display = getPlayerSlotDisplay(draft, slot);
-  const flipUp = playerPickerOpensUpward(slot, draft);
-  const triggerContent = display
-    ? `<span class="dropdown-picker__label">${display.name}</span>${display.meta ? `<span class="dropdown-picker__meta">${display.meta}</span>` : ''}`
-    : '<span class="dropdown-picker__placeholder">— wybierz zawodnika —</span>';
-
   return `
-    <div class="dropdown-picker${open ? ' dropdown-picker--open' : ''}${flipUp ? ' dropdown-picker--flip' : ''}" data-player-picker="${slot}">
-      <button type="button" class="dropdown-picker__trigger" data-action="toggle-player-picker" data-slot="${slot}" aria-expanded="${open ? 'true' : 'false'}" aria-haspopup="listbox">
-        <span class="dropdown-picker__value">${triggerContent}</span>
-        <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
-      </button>
-      ${open ? `<div class="dropdown-picker__menu" role="listbox" aria-label="Zawodnicy">${renderPlayerPickerMenu(draft, slot)}</div>` : ''}
+    <div class="dropdown-picker tile-picker${open ? ' tile-picker--open' : ''}" data-player-picker="${slot}">
+      ${renderSlotTileButton(draft, slot)}
+      ${open ? `<div class="tile-picker__panel">${renderTilePickerGrid(draft, slot)}</div>` : ''}
     </div>`;
 }
 
@@ -7591,6 +7659,7 @@ function getPresentPickerCandidates(draft) {
   return [...regs, ...guests];
 }
 
+/** v336: najpierw „Kto jest na hali?” (kafelki, min. 4 osoby, nowy gość), dopiero potem „Losuj składy”. */
 function renderPresentPicker(draft) {
   if (draft.type !== 'doubles') return '';
   const isRotation = draft.rotationSourceId != null;
@@ -7600,27 +7669,64 @@ function renderPresentPicker(draft) {
   const pool = getDrawPool(draft);
   if (!open) {
     return `
-    <button class="present-picker__open btn btn--rotation btn--full" data-action="toggle-present-picker" type="button">${DICE_ICON} Losuj składy z osób na hali</button>`;
+    <button class="present-picker__open btn btn--rotation btn--full" data-action="toggle-present-picker" type="button">Kto jest na hali?</button>`;
   }
-  const chips = getPresentPickerCandidates(draft).map(p => {
+  const cands = getPresentPickerCandidates(draft);
+  const free = cands.filter(p => !busy.has(p.id));
+  const busyList = cands.filter(p => busy.has(p.id));
+  const tiles = [...free, ...busyList].map(p => {
     const isBusy = busy.has(p.id);
     const on = present.has(p.id) && !isBusy;
-    return `<button type="button" class="present-chip${on ? ' present-chip--on' : ''}${isBusy ? ' present-chip--busy' : ''}" data-action="toggle-present-player" data-player-id="${p.id}"${isBusy ? ' disabled' : ''} aria-pressed="${on ? 'true' : 'false'}">
-        ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-xs')}
-        <span class="present-chip__name">${escAttr(p.displayName)}</span>${isBusy ? '<span class="present-chip__meta">w grze</span>' : ''}
+    return `<button type="button" class="pick-tile pick-tile--check${on ? ' pick-tile--active' : ''}${isBusy ? ' pick-tile--busy' : ''}" data-action="toggle-present-player" data-player-id="${p.id}"${isBusy ? ' disabled' : ''} aria-pressed="${on ? 'true' : 'false'}">
+        ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}
+        ${on ? '<span class="pick-tile__check" aria-hidden="true">✓</span>' : ''}
+        <span class="pick-tile__name">${escAttr(p.displayName)}</span>
+        ${isBusy ? '<span class="pick-tile__meta"><span class="pick-tile__dot"></span>w grze</span>' : (p.isGuest ? '<span class="pick-tile__meta">gość</span>' : '')}
       </button>`;
   }).join('');
-  const canDraw = pool.length >= 4 && !draft.lineupDrawing;
+  const addTile = draft.presentGuestOpen
+    ? `<div class="pick-tile pick-tile--add pick-tile--input">
+        <input class="profile-card__input" type="text" data-present-guest-input placeholder="Imię gościa" value="${escAttr(draft.presentGuestName || '')}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off">
+      </div>`
+    : `<button type="button" class="pick-tile pick-tile--add" data-action="present-add-guest"><span class="pick-tile__plus">+</span><span class="pick-tile__name">Nowy gość</span></button>`;
+  const enough = pool.length >= 4;
   return `
     <div class="present-picker">
       <div class="present-picker__head">
-        <span class="profile-card__label">Kto jest na hali</span>
-        <span class="present-picker__count">${pool.length} ${plCountLabel(pool.length, { one: 'osoba', few: 'osoby', many: 'osób' })}</span>
+        <span class="present-picker__title">Kto jest na hali?</span>
+        <span class="present-picker__count${enough ? ' present-picker__count--ok' : ''}">${pool.length} ${plCountLabel(pool.length, { one: 'osoba', few: 'osoby', many: 'osób' })}</span>
       </div>
-      <div class="present-picker__chips">${chips}</div>
-      <button class="btn btn--rotation btn--full present-picker__draw" data-action="draw-doubles-lineup" type="button"${canDraw ? '' : ' disabled'}>${DICE_ICON} Losuj składy</button>
-      <p class="present-picker__hint">${pool.length < 4 ? 'Zaznacz co najmniej 4 osoby.' : 'Grają ci, którzy grali najmniej; pary łączone tak, by nie powtarzać ostatnich. Możesz losować ponownie albo zmienić ręcznie niżej.'}</p>
+      <div class="pick-grid">${tiles}${addTile}</div>
+      ${draft.presentGuestError ? `<p class="new-match__error">${escAttr(draft.presentGuestError)}</p>` : ''}
+      ${enough
+        ? `<button class="btn btn--primary btn--full present-picker__draw" data-action="draw-doubles-lineup" type="button"${draft.lineupDrawing ? ' disabled' : ''}>${DICE_ICON} Losuj składy</button>
+           <p class="present-picker__hint">Grają ci, którzy grali najmniej; pary łączone tak, by nie powtarzać ostatnich. Możesz losować ponownie albo zmienić ręcznie niżej.</p>`
+        : `<p class="present-picker__hint">Zaznacz co najmniej 4 osoby — wtedy pojawi się „Losuj składy”.</p>`}
     </div>`;
+}
+
+function confirmPresentGuest() {
+  const draft = getDoublesMatchDraft();
+  if (!draft || !draft.presentGuestOpen) return;
+  const name = (draft.presentGuestName || '').trim();
+  if (!name) {
+    draft.presentGuestOpen = false;
+    draft.presentGuestError = '';
+    refreshMatchFormPlayersDOM();
+    return;
+  }
+  const res = findOrCreateGuestPlayer(name);
+  if (!res.ok) {
+    draft.presentGuestError = res.error || 'Nie udało się dodać gościa';
+    refreshMatchFormPlayersDOM();
+    return;
+  }
+  if (res.created) trackProvisionalDraftGuest(draft, res.player.id);
+  draft.presentIds = normalizePresentIds([...(draft.presentIds || []), res.player.id]);
+  draft.presentGuestOpen = false;
+  draft.presentGuestName = '';
+  draft.presentGuestError = '';
+  refreshMatchFormPlayersDOM();
 }
 
 function renderNewMatchPlayersSection(draft) {
@@ -7628,7 +7734,16 @@ function renderNewMatchPlayersSection(draft) {
   if (isDoubles) {
     return `${renderPresentPicker(draft)}${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}`;
   }
-  return `${renderPlayerSlot(draft, 'a1', 'Zawodnik A')}${renderPlayerSlot(draft, 'b1', 'Zawodnik B')}`;
+  const openSlot = ['a1', 'b1'].includes(draft.openPlayerPickerSlot) ? draft.openPlayerPickerSlot : null;
+  const guestSlot = ['a1', 'b1'].includes(draft.guestSlot) ? draft.guestSlot : null;
+  const tile = (slot, label) => `<div class="singles-slot"><span class="profile-card__label">${label}</span>${guestSlot === slot
+    ? `<div class="slot-tile slot-tile--guest"><input class="profile-card__input dropdown-picker__guest-input" type="text" data-new-match-guest-slot="${slot}" placeholder="Imię gościa" value="${escAttr(draft.guestName || '')}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off">${draft.guestError ? `<p class="new-match__error">${escAttr(draft.guestError)}</p>` : ''}</div>`
+    : renderSlotTileButton(draft, slot)}</div>`;
+  return `
+    <div class="dropdown-picker tile-picker singles-picker" data-player-picker="singles">
+      <div class="team-card__slot-row">${tile('a1', 'Zawodnik A')}<span class="singles-picker__vs">vs</span>${tile('b1', 'Zawodnik B')}</div>
+      ${openSlot ? `<div class="tile-picker__panel">${renderTilePickerGrid(draft, openSlot)}</div>` : ''}
+    </div>`;
 }
 
 function updateNewMatchTypeUI() {
@@ -14633,7 +14748,99 @@ function confirmGuestFromSlot(draft, slot) {
   return true;
 }
 
+/** v336: rodzaj drużyny wynika ze składu — para zapisana jako drużyna → jej nazwa; nowa para → pole na nazwę. */
+function syncDraftSideTeam(draft, side) {
+  if (!draft || draft.type !== 'doubles') return;
+  const k = side === 'A' ? 'A' : 'B';
+  const slots = k === 'A' ? ['a1', 'a2'] : ['b1', 'b2'];
+  const ids = [draft.slots[slots[0]], draft.slots[slots[1]]];
+  const team = ids[0] && ids[1] ? findTeamByPlayerIds(ids) : null;
+  if (team) {
+    if (draft[`teamId${k}`] !== team.id) {
+      draft[`teamId${k}`] = team.id;
+      draft[`teamMeta${k}`] = { name: team.name, avatarUrl: team.avatarUrl || null };
+    }
+    draft[`teamMode${k}`] = 'existing';
+    return;
+  }
+  if (draft[`teamId${k}`]) draft[`teamMeta${k}`] = { name: '', avatarUrl: null };
+  draft[`teamId${k}`] = null;
+  draft[`teamMode${k}`] = 'create';
+  if (!draft[`saveTeamTouched${k}`]) draft[`saveTeam${k}`] = true;
+}
+
 function renderDoublesTeamBlock(draft, side, label) {
+  syncDraftSideTeam(draft, side);
+  const slots = side === 'A' ? ['a1', 'a2'] : ['b1', 'b2'];
+  const teamId = side === 'A' ? draft.teamIdA : draft.teamIdB;
+  const meta = side === 'A' ? draft.teamMetaA : draft.teamMetaB;
+  const ids = [draft.slots[slots[0]], draft.slots[slots[1]]];
+  const both = !!(ids[0] && ids[1]);
+  const team = teamId ? getTeam(teamId) : null;
+  const avatarAction = side === 'A' ? 'team-avatar-a' : 'team-avatar-b';
+  const nameField = side === 'A' ? 'team-a-name' : 'team-b-name';
+  let info = '';
+  if (draft.lineupDrawing) {
+    info = '<p class="team-card__drawing">Losowanie…</p>';
+  } else if (team) {
+    info = `
+      <div class="team-card__existing">
+        ${renderTeamTileAvatar(team)}
+        <div class="team-card__existing-text">
+          <strong>${escAttr(getTeamDisplayLines(team, draft).title)}</strong>
+          <span>zapisana drużyna</span>
+        </div>
+      </div>`;
+  } else if (both) {
+    info = `
+      <div class="team-card__new">
+        <p class="team-card__new-label">Nowa para — nadaj nazwę i zdjęcie</p>
+        <div class="new-match__team-meta">
+          ${renderTeamNameField({
+            inputAttrs: `data-new-match-field="${nameField}"`,
+            placeholder: 'Nazwa drużyny (opcjonalnie)',
+            value: meta.name,
+            autoLabel: formatTeamLabel(ids, draft),
+            diceAction: 'random-team-name',
+            diceAttrs: `data-side="${side}"`,
+            clearAction: 'clear-new-match-team-name',
+            clearAttrs: `data-side="${side}"`,
+          })}
+          <button class="new-match__team-avatar-btn" data-action="${avatarAction}" type="button" aria-label="Zdjęcie drużyny">
+            ${meta.avatarUrl
+              ? renderAvatarHtml(meta.name || 'Drużyna', meta.avatarUrl, 'avatar-xs', { shape: AVATAR_SHAPE_TEAM, border: 'accent' })
+              : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>'}
+          </button>
+        </div>
+        <label class="new-match__save-team">
+          <input type="checkbox" data-action="toggle-save-team" data-side="${side}"${(side === 'A' ? draft.saveTeamA : draft.saveTeamB) ? ' checked' : ''}>
+          <span>Zapisz drużynę na przyszłość</span>
+        </label>
+      </div>`;
+  }
+  const openSlot = slots.includes(draft.openPlayerPickerSlot) ? draft.openPlayerPickerSlot : null;
+  const guestSlot = slots.includes(draft.guestSlot) ? draft.guestSlot : null;
+  const slotTile = slot => {
+    if (guestSlot === slot) {
+      return `<div class="slot-tile slot-tile--guest">
+        <input class="profile-card__input dropdown-picker__guest-input" type="text" data-new-match-guest-slot="${slot}" placeholder="Imię gościa" value="${escAttr(draft.guestName || '')}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off">
+        ${draft.guestError ? `<p class="new-match__error">${escAttr(draft.guestError)}</p>` : ''}
+      </div>`;
+    }
+    return renderSlotTileButton(draft, slot, draft.lineupDrawing ? ' slot-tile--drawing' : '');
+  };
+  return `
+    <div class="new-match__team team-card">
+      <h3 class="new-match__team-title">${label}</h3>
+      <div class="dropdown-picker tile-picker team-card__slots" data-player-picker="${side}">
+        <div class="team-card__slot-row">${slotTile(slots[0])}${slotTile(slots[1])}</div>
+        ${openSlot ? `<div class="tile-picker__panel">${renderTilePickerGrid(draft, openSlot)}</div>` : ''}
+      </div>
+      ${info}
+    </div>`;
+}
+
+function renderDoublesTeamBlockLegacy(draft, side, label) {
   const mode = side === 'A' ? draft.teamModeA : draft.teamModeB;
   const teamId = side === 'A' ? draft.teamIdA : draft.teamIdB;
   const meta = side === 'A' ? draft.teamMetaA : draft.teamMetaB;
@@ -19658,9 +19865,9 @@ content?.addEventListener('click', async e => {
     const slot = e.target.closest('[data-action="confirm-guest"]').dataset.guestSlot;
     confirmGuestFromSlot(draft, slot);
     const doublesDraft = getDoublesMatchDraft();
-    if (doublesDraft) {
+    if (doublesDraft && !newTeamOpen) {
       const side = draftSlotSide(slot);
-      if (side) maybeApplyExistingTeamFromSlots(doublesDraft, side);
+      if (side) syncDraftSideTeam(doublesDraft, side);
     }
     if (newTeamOpen) updateNewTeamFormDOM();
     else refreshMatchFormPlayersDOM();
@@ -19699,8 +19906,8 @@ content?.addEventListener('click', async e => {
     }
     applyExistingTeamToDraft(draft, side, val);
     clearConflictingOtherTeam(draft, side);
-    enforceOtherSideAfterTeamPick(draft, side);
     draft.openTeamPickerSide = null;
+    draft.openPlayerPickerSlot = null;
     refreshMatchFormPlayersDOM();
     return;
   }
@@ -19729,9 +19936,9 @@ content?.addEventListener('click', async e => {
     draft.guestError = '';
     draft.openPlayerPickerSlot = null;
     const doublesDraft = getDoublesMatchDraft();
-    if (doublesDraft) {
+    if (doublesDraft && !newTeamOpen) {
       const side = draftSlotSide(slot);
-      if (side) maybeApplyExistingTeamFromSlots(doublesDraft, side);
+      if (side) syncDraftSideTeam(doublesDraft, side);
     }
     if (newTeamOpen) updateNewTeamFormDOM();
     else refreshMatchFormPlayersDOM();
@@ -19748,6 +19955,7 @@ content?.addEventListener('click', async e => {
     draft.openPlayerPickerSlot = null;
     if (newTeamOpen) updateNewTeamFormDOM();
     else refreshMatchFormPlayersDOM();
+    setTimeout(() => document.querySelector(`[data-new-match-guest-slot="${slot}"], [data-team-guest-slot="${slot}"]`)?.focus(), 0);
     return;
   }
 
@@ -19766,8 +19974,20 @@ content?.addEventListener('click', async e => {
     if (!draft) return;
     const side = e.target.closest('[data-action="toggle-save-team"]').dataset.side;
     const checked = e.target.checked;
-    if (side === 'A') draft.saveTeamA = checked;
-    else draft.saveTeamB = checked;
+    if (side === 'A') { draft.saveTeamA = checked; draft.saveTeamTouchedA = true; }
+    else { draft.saveTeamB = checked; draft.saveTeamTouchedB = true; }
+    return;
+  }
+
+  if (e.target.closest('[data-action="present-add-guest"]')) {
+    const draft = getDoublesMatchDraft();
+    if (!draft) return;
+    syncActiveMatchDraftFromDom();
+    draft.presentGuestOpen = true;
+    draft.presentGuestName = '';
+    draft.presentGuestError = '';
+    refreshMatchFormPlayersDOM();
+    setTimeout(() => document.querySelector('[data-present-guest-input]')?.focus(), 0);
     return;
   }
 
@@ -19963,9 +20183,15 @@ content?.addEventListener('change', e => {
 });
 
 content?.addEventListener('input', e => {
-  if (e.target.matches('[data-new-match-guest-slot]') && newMatchDraft) {
-    newMatchDraft.guestName = sanitizePlayerOrTeamNameInput(e.target.value);
-    newMatchDraft.guestError = '';
+  if (e.target.matches('[data-new-match-guest-slot]') && getDoublesMatchDraft()) {
+    const d = getDoublesMatchDraft();
+    d.guestName = sanitizePlayerOrTeamNameInput(e.target.value);
+    d.guestError = '';
+    return;
+  }
+  if (e.target.matches('[data-present-guest-input]')) {
+    const d = getDoublesMatchDraft();
+    if (d) { d.presentGuestName = sanitizePlayerOrTeamNameInput(e.target.value); d.presentGuestError = ''; }
     return;
   }
   if (e.target.matches('[data-team-guest-slot]') && newTeamDraft) {
@@ -20054,11 +20280,19 @@ content?.addEventListener('input', e => {
 });
 
 content?.addEventListener('blur', e => {
-  if (e.target.matches('[data-new-match-guest-slot]') && newMatchDraft) {
-    syncNewMatchDraftFromDom();
+  if (e.target.matches('[data-new-match-guest-slot]') && getDoublesMatchDraft()) {
+    const d = getDoublesMatchDraft();
+    if (d.guestSlot !== e.target.dataset.newMatchGuestSlot) return;
+    syncActiveMatchDraftFromDom();
     const slot = e.target.dataset.newMatchGuestSlot;
-    confirmGuestFromSlot(newMatchDraft, slot);
-    updateNewMatchPlayersDOM();
+    confirmGuestFromSlot(d, slot);
+    const side = draftSlotSide(slot);
+    if (side && d.type === 'doubles') syncDraftSideTeam(d, side);
+    refreshMatchFormPlayersDOM();
+    return;
+  }
+  if (e.target.matches('[data-present-guest-input]')) {
+    confirmPresentGuest();
     return;
   }
   if (e.target.matches('[data-team-guest-slot]') && newTeamDraft) {
@@ -20070,19 +20304,29 @@ content?.addEventListener('blur', e => {
 }, true);
 
 content?.addEventListener('keydown', e => {
-  if (e.target.matches('[data-new-match-guest-slot]') && newMatchDraft) {
+  if (e.target.matches('[data-present-guest-input]')) {
     if (e.key === 'Enter') {
       e.preventDefault();
-      syncNewMatchDraftFromDom();
-      const slot = e.target.dataset.newMatchGuestSlot;
-      confirmGuestFromSlot(newMatchDraft, slot);
-      updateNewMatchPlayersDOM();
+      e.target.blur();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      newMatchDraft.guestSlot = null;
-      newMatchDraft.guestName = '';
-      newMatchDraft.guestError = '';
-      updateNewMatchPlayersDOM();
+      const d = getDoublesMatchDraft();
+      if (d) { d.presentGuestOpen = false; d.presentGuestName = ''; d.presentGuestError = ''; }
+      refreshMatchFormPlayersDOM();
+    }
+    return;
+  }
+  if (e.target.matches('[data-new-match-guest-slot]') && getDoublesMatchDraft()) {
+    const d = getDoublesMatchDraft();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.target.blur();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      d.guestSlot = null;
+      d.guestName = '';
+      d.guestError = '';
+      refreshMatchFormPlayersDOM();
     }
     return;
   }
