@@ -7623,7 +7623,7 @@ function runDoublesLineupDraw() {
   draft.lineupDrawing = true;
   refreshMatchFormPlayersDOM();
   scrollFormToEl('.team-card');
-  const frames = 10 + Math.floor(Math.random() * 5);
+  const frames = 9 + Math.floor(Math.random() * 3);
   let i = 0;
   const step = () => {
     if (getDoublesMatchDraft() !== draft) {
@@ -7640,7 +7640,7 @@ function runDoublesLineupDraw() {
     }
     applyLineupToDraft(draft, randomDoublesLineup(draft));
     refreshMatchFormPlayersDOM();
-    lineupDrawTimer = setTimeout(step, 60 + i * 12);
+    lineupDrawTimer = setTimeout(step, 55 + i * 11);
   };
   clearTimeout(lineupDrawTimer);
   step();

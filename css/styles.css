@@ -10405,3 +10405,5 @@ body {
 .present-picker__actions .btn { white-space: nowrap; }
 .present-picker__open-row { margin-bottom: 14px; }
 .present-picker__open-row .present-picker__open { margin-bottom: 0; }
+.present-picker__actions .btn { padding-left: 10px; padding-right: 10px; gap: 6px; }
+.present-picker__actions .btn svg { flex-shrink: 0; }

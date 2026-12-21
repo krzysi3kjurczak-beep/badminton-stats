@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v337 — zielony „Kto jest na hali?” + pomoc „?”, „Ułóż ręcznie”, automatyczne przewijanie formularza |
-| **Cache PWA** | `sw.js` → `badminton-stats-v337`; `index.html` → `APP_CACHE_VER = '337'` |
-| **Skrypty** | `js/app.js?v=337`, `js/cloud.js?v=337`, `js/push.js?v=337`, `css/styles.css?v=337` |
+| **Ostatni push** | v338 — krótsze losowanie, kostka z powrotem na przycisku |
+| **Cache PWA** | `sw.js` → `badminton-stats-v338`; `index.html` → `APP_CACHE_VER = '338'` |
+| **Skrypty** | `js/app.js?v=338`, `js/cloud.js?v=338`, `js/push.js?v=338`, `css/styles.css?v=338` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -687,6 +687,7 @@ matchSeriesExpanded: Set<seriesId>
 | v335 | Przełączenie dnia na liście (`toggle-match-day`) czyści `matchSeriesExpanded`/`matchSeriesCollapsed` dla serii z tego dnia — każde otwarcie dnia: jedyna seria rozwinięta, kilka serii zwiniętych |
 | v336 | **Kafelki zamiast list rozwijanych** (nowy mecz singiel/debel, zmiana składów, nowa drużyna): `renderSlotTileButton` (miejsce na zawodnika), `renderTilePickerGrid` (sekcje Drużyny — kwadratowe zdjęcia, Na hali, Zawodnicy, Goście, „+ Nowy gość”; „w grze” wyszarzone z zieloną kropką, drużyny w konflikcie z drugą stroną ukryte). Debel bez przełącznika Istniejąca/Nowa: `syncDraftSideTeam` — para zapisana jako drużyna → karta z nazwą; nowa para → nazwa (kostka), zdjęcie, „Zapisz drużynę” domyślnie zaznaczone (`saveTeamTouchedA/B`). Stary blok jako `renderDoublesTeamBlockLegacy` (nieużywany). „Kto jest na hali?” jako pierwszy przycisk; kafelki z ✓, „+ Nowy gość” (`present-add-guest`, `confirmPresentGuest`); „Losuj składy” dopiero od 4 osób; podczas losowania karta pokazuje „Losowanie…” zamiast skakać nazwą |
 | v337 | „Kto jest na hali?” zielony (`btn--primary`) + przycisk „?” (`present-help` → `appAlert` info: po co lista obecnych i jak działa losowanie). Od 4 osób: „Losuj składy” + „Ułóż ręcznie” (`present-manual` — otwiera pierwsze puste miejsce i przewija do drużyn). `scrollFormToEl` / `scrollFormToSlot`: przewijanie `.new-match-layer__scroll` po otwarciu wyboru zawodnika, po wyborze, po otwarciu listy obecnych i na starcie losowania (do kart drużyn). Panel kafelków bez własnego przewijania. Placeholder „Nazwa drużyny”, etykieta „nazwa i zdjęcie są opcjonalne” |
+| v338 | Losowanie składów ~0,5 s krócej (9–11 klatek, 55+11·i ms). Kostka na „Losuj składy” nie znika (`flex-shrink:0` na svg, mniejszy padding w `.present-picker__actions`) |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
