@@ -14355,7 +14355,7 @@ function renderStatsPlayersContent() {
   );
   return `
     <p class="section-label">Ranking zawodników</p>
-    <p class="ranking-hint">Liczą się wygrane sety. Przy remisie decyduje skuteczność, potem wygrane mecze.</p>
+    <p class="ranking-hint">Liczą się wygrane sety. Przy remisie decydują kolejno: skuteczność, wygrane mecze i zdobyte punkty.</p>
     ${sorted.length ? `
     <div class="leaderboard leaderboard--stats">
       <div class="leaderboard__head" aria-hidden="true">
@@ -14885,9 +14885,14 @@ function renderH2HCard(idA, idB, winsA, winsB) {
 
 /** v347: < 0 → a wyżej, 0 → to samo miejsce (ex aequo; także wszyscy bez wygranego seta). */
 function compareRankingStats(sa, sb) {
-  // v346: wygrane sety (premiują granie) → skuteczność setów → wygrane mecze
+  // v348: wygrane sety (premiują granie) → skuteczność setów → wygrane mecze → część zdobytych punktów
+  if (!sa.setsWon && !sb.setsWon) return 0;
+  const points = x => {
+    const all = x.totalPoints + (x.pointsAgainst || 0);
+    return all ? x.totalPoints / all : 0;
+  };
   const share = x => (x.setsPlayed ? x.setsWon / x.setsPlayed : 0);
-  return (sb.setsWon - sa.setsWon) || (share(sb) - share(sa)) || (sb.matchesWon - sa.matchesWon);
+  return (sb.setsWon - sa.setsWon) || (share(sb) - share(sa)) || (sb.matchesWon - sa.matchesWon) || (points(sb) - points(sa));
 }
 
 function sortPlayersForRanking(list, formatView = 'combined') {
