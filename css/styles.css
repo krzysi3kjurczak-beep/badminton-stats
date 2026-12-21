@@ -2389,44 +2389,6 @@ body {
   font-weight: 500;
 }
 
-@media (orientation: landscape) and (max-width: 1024px) and (hover: none) and (pointer: coarse) {
-  .leaderboard--stats .leaderboard__head,
-  .leaderboard--stats .leaderboard__row {
-    grid-template-columns: 18px minmax(0, max-content) 1fr 22px 22px 28px 28px 1fr minmax(54px, auto);
-    gap: 4px 8px;
-    padding: 8px 10px;
-  }
-
-  .leaderboard--stats .leaderboard__head > :nth-child(1),
-  .leaderboard--stats .leaderboard__row > :nth-child(1) { grid-column: 1; }
-
-  .leaderboard--stats .leaderboard__head > :nth-child(2),
-  .leaderboard--stats .leaderboard__row > :nth-child(2) { grid-column: 2; }
-
-  .leaderboard--stats .leaderboard__head > :nth-child(3),
-  .leaderboard--stats .leaderboard__row > :nth-child(3) { grid-column: 4; }
-
-  .leaderboard--stats .leaderboard__head > :nth-child(4),
-  .leaderboard--stats .leaderboard__row > :nth-child(4) { grid-column: 5; }
-
-  .leaderboard--stats .leaderboard__head > :nth-child(5),
-  .leaderboard--stats .leaderboard__row > :nth-child(5) { grid-column: 6; }
-
-  .leaderboard--stats .leaderboard__head > :nth-child(6),
-  .leaderboard--stats .leaderboard__row > :nth-child(6) { grid-column: 7; }
-
-  .leaderboard--stats .leaderboard__head > :nth-child(7),
-  .leaderboard--stats .leaderboard__row > :nth-child(7) { grid-column: 9; }
-
-  .leaderboard--stats .leaderboard__name {
-    max-width: 38vw;
-  }
-
-  .leaderboard__col--time {
-    font-size: 0.62rem;
-  }
-}
-
 .stats-format-toggle--duo {
   grid-template-columns: repeat(2, 1fr);
 }
@@ -10626,3 +10588,210 @@ body {
   0%, 100% { box-shadow: 0 0 0 0 rgba(230, 200, 74, 0); }
   50% { box-shadow: 0 0 0 4px rgba(230, 200, 74, 0.35); }
 }
+
+/* ================= v344 ================= */
+/* 1: karta meczu */
+.match-hero__name { font-weight: 400; font-size: 0.95rem; }
+.match-hero__edit { margin: -6px 0 -6px 2px; padding: 6px; opacity: 0.45; }
+.match-hero__edit svg { width: 10px; height: 10px; }
+.match-page .set-row__n { position: relative; }
+.match-page .set-row__serve { position: absolute; top: 50%; transform: translateY(-50%); margin: 0; }
+.match-page .set-row__serve--a { right: calc(100% + 4px); }
+.match-page .set-row__serve--b { left: calc(100% + 4px); }
+.match-page .set-row__serve .shuttle-icon { width: 17px; height: 17px; }
+
+/* 2: lotka zachodzi na zdjęcie, nie na ramkę */
+.set-play__serve-mark {
+  left: auto;
+  right: -9px;
+  top: auto;
+  bottom: -7px;
+  transform: none;
+  padding: 3px;
+  border-radius: 50%;
+  background: #101820;
+  box-shadow: 0 0 0 1.5px rgba(61, 214, 140, 0.7);
+  z-index: 2;
+}
+.set-play__shuttle { width: 18px; height: 18px; }
+.set-play__save--tie { opacity: 0.45; filter: grayscale(0.35); }
+
+/* 5: kalendarz */
+.date-calendar__nav--off { visibility: hidden; pointer-events: none; }
+.date-calendar__title { text-transform: none; }
+.date-calendar__day--today { border: 1.5px solid var(--accent); color: var(--accent); font-weight: 700; }
+.date-calendar__day--today.date-calendar__day--selected { color: #0a1218; box-shadow: inset 0 0 0 2px #0f1419; }
+.date-calendar__day--future { opacity: 0.28; }
+.date-calendar__note { margin: 10px 0 0; text-align: center; font-size: 0.76rem; color: var(--text-muted); }
+.date-calendar__clear {
+  display: block;
+  margin: 8px auto 0;
+  padding: 6px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.date-calendar--filter { margin-top: 0; box-shadow: none; }
+.date-calendar--filter .date-calendar__day { aspect-ratio: auto; min-height: 36px; }
+.match-filters__date-btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: left;
+  cursor: pointer;
+}
+.match-filters__date-btn--empty { color: var(--text-muted); }
+.match-filters__date-btn--open { border-color: var(--accent); }
+
+/* 6: filtry jako dymek wychodzący z ikony */
+.matches-page__toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.matches-page__toolbar-row .season-bar { margin-bottom: 0; min-width: 0; }
+.match-filters.match-filters--open {
+  position: relative;
+  margin-top: 12px;
+  border-color: rgba(61, 214, 140, 0.45);
+  background: #17212b;
+  transform-origin: calc(100% - 18px) -12px;
+  animation: filterBubbleIn 0.18s ease-out;
+}
+.match-filters.match-filters--open::before,
+.match-filters.match-filters--open::after {
+  content: '';
+  position: absolute;
+  top: -12px;
+  right: 6px;
+  width: 22px;
+  height: 12px;
+  max-width: none;
+  background: rgba(61, 214, 140, 0.6);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.match-filters.match-filters--open::after { top: -10px; background: #17212b; }
+@keyframes filterBubbleIn { from { opacity: 0; } }
+.match-filters-toggle--active { background: #17212b; border-color: rgba(61, 214, 140, 0.6); }
+.match-filters__check { border-color: rgba(160, 172, 186, 0.55); background: rgba(255, 255, 255, 0.04); }
+.match-filters__check--on { background: var(--accent); border-color: var(--accent); }
+.match-filters__draws { min-height: 32px; cursor: pointer; }
+.match-filters__draws-cb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid rgba(160, 172, 186, 0.55);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+}
+.match-filters__draws-cb:checked {
+  border-color: var(--accent);
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f1419' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l4 4L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
+
+/* 7, 10, 11: wybór osób */
+.present-picker { gap: 7px; }
+.present-picker .pick-grid__section { margin: 0 2px; }
+.present-picker .pick-grid { margin: 0; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); }
+.present-picker__open-row { align-items: center; }
+.present-picker__title { display: inline-flex; align-items: center; gap: 8px; }
+.present-picker__help {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.pick-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.pick-tabs__btn {
+  flex: 1 1 auto;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pick-tabs__btn--active { border-color: rgba(61, 214, 140, 0.5); background: rgba(61, 214, 140, 0.12); color: var(--accent); }
+.pick-tabs__body { max-height: 250px; overflow-y: auto; overscroll-behavior: contain; }
+.pick-tabs__body .pick-grid { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); }
+.pick-tabs__body .pick-grid--teams { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+.pick-tabs__more {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.78rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 9: okno „Zmiana składów” zawsze pełnej szerokości */
+.roster-rotation-layer .new-match-layer__scroll { flex: 1 1 100%; width: 100%; min-width: 0; }
+.new-match__submit[hidden] { display: none; }
+
+/* 12: rekordy */
+.season-record { width: 100%; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.season-record-wrap--open { border: 1px solid rgba(61, 214, 140, 0.4); border-radius: var(--radius-md); background: var(--bg-surface); }
+.season-record-wrap--open .season-record { border-color: transparent; }
+.season-record-wrap--open .season-record__sub { white-space: normal; }
+.season-record__detail { padding: 0 10px 12px; }
+.season-record__sets { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+.season-record__set {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 58px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.season-record__set small { font-size: 0.62rem; color: var(--text-muted); }
+.season-record__set--on { border-color: var(--accent); background: rgba(61, 214, 140, 0.12); color: var(--accent); font-weight: 700; }
+.season-record__run { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 4px; border-top: 1px solid var(--border); font-size: 0.82rem; }
+.season-record__run-who { display: flex; flex-direction: column; min-width: 0; }
+.season-record__run-who small { color: var(--text-muted); font-size: 0.7rem; }
+.season-record__run strong { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+/* 13: ranking — mecze, sety, wygrane mecze, wygrane sety */
+.leaderboard--stats .leaderboard__head,
+.leaderboard--stats .leaderboard__row { grid-template-columns: 22px minmax(0, 1fr) 34px 34px 38px 38px; gap: 4px; padding-left: 8px; padding-right: 8px; }
+
+/* 15: filtry konfrontacji */
+.h2h-filterbar { margin: 14px 0 12px; }
+.h2h-filterbar__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.h2h-filterbar__label { font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); }
+
+/* 16: lista meczów — daty małą literą */
+.match-day__date { text-transform: none; letter-spacing: 0; font-size: 0.88rem; }
+
+.h2h-filterbar .entity-history__filters { margin: 12px 0 0; }
+.match-page .set-row .set-row__score-side { justify-content: center; }
+.match-page .set-row .set-row__pts { min-width: 0; }
+.match-page .set-row .set-row__center { min-width: 66px; }
+.entity-history__head + .entity-history__filters.match-filters--open { margin-top: 3px; }
