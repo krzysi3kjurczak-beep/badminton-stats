@@ -10914,3 +10914,8 @@ body {
 
 /* v351: data nad paskiem serii */
 .match-page__series-top { text-align: center; }
+
+/* v352: dziubek filtra na prostym odcinku krawędzi, pod środkiem ikony */
+.match-filters.match-filters--open { border-top-right-radius: 4px; }
+.match-filters.match-filters--open::before,
+.match-filters.match-filters--open::after { right: 7px; }

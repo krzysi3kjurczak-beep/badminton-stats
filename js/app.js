@@ -14419,7 +14419,7 @@ function renderStatsPlayersContent() {
   );
   return `
     <p class="section-label">Ranking zawodników</p>
-    <p class="ranking-hint">Liczą się wygrane sety. Przy remisie decydują kolejno: skuteczność, wygrane mecze i zdobyte punkty.</p>
+    <p class="ranking-hint">Liczy się liczba wygranych setów, a następnie skuteczność, wygrane mecze i zdobyte punkty.</p>
     ${sorted.length ? `
     <div class="leaderboard leaderboard--stats">
       <div class="leaderboard__head" aria-hidden="true">
