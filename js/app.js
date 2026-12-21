@@ -20,6 +20,37 @@ const REFEREE_SESSION_KEY = 'badminton-referee-session';
 const PENDING_REFEREE_KEY = 'badminton-pending-referee';
 const REFEREE_NAME_PENDING_KEY = 'badminton-referee-name-pending';
 const PENDING_PLAN_KEY = 'badminton-pending-plan';
+
+// v354: zaproszenie zapisane też w localStorage (14 dni) — zainstalowana aplikacja na Androidzie
+// dzieli pamięć z Chrome, więc po instalacji nadal wie, kto i do czego zaprosił.
+const INVITE_STORE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+function inviteStoreSet(key, value) {
+  try { sessionStorage.setItem(key, value); } catch (_) {}
+  try { localStorage.setItem(key, JSON.stringify({ v: value, at: Date.now() })); } catch (_) {}
+}
+function inviteStoreGet(key) {
+  try {
+    const s = sessionStorage.getItem(key);
+    if (s) return s;
+  } catch (_) {}
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const box = JSON.parse(raw);
+    if (!box?.v || !box.at || Date.now() - box.at > INVITE_STORE_TTL_MS) {
+      localStorage.removeItem(key);
+      return null;
+    }
+    try { sessionStorage.setItem(key, box.v); } catch (_) {}
+    return box.v;
+  } catch (_) {
+    return null;
+  }
+}
+function inviteStoreRemove(key) {
+  try { sessionStorage.removeItem(key); } catch (_) {}
+  try { localStorage.removeItem(key); } catch (_) {}
+}
 const PENDING_MATCH_KEY = 'badminton-pending-match';
 const GOOGLE_RELINK_KEY = 'badminton-pending-google-relink';
 const STATE_VERSION = 27;
@@ -2413,7 +2444,7 @@ function parseClaimFromUrl() {
   const playerId = parseInt(params.get('claim') || '', 10);
   const token = params.get('t') || '';
   if (playerId && token) {
-    sessionStorage.setItem(PENDING_CLAIM_KEY, JSON.stringify({ playerId, token }));
+    inviteStoreSet(PENDING_CLAIM_KEY, JSON.stringify({ playerId, token }));
     inviteAuthMode = 'guest';
     profileAuthMode = 'register';
     setSessionRole('player');
@@ -2431,7 +2462,7 @@ function ensureGuestClaimAuthRoute() {
   if (userSession.loggedIn && userSession.playerId) {
     const guest = getPlayer(claim.playerId);
     if (guest && !guest.isGuest && userSession.playerId === claim.playerId) {
-      sessionStorage.removeItem(PENDING_CLAIM_KEY);
+      inviteStoreRemove(PENDING_CLAIM_KEY);
       if (inviteAuthMode === 'guest') inviteAuthMode = null;
       return;
     }
@@ -2450,7 +2481,7 @@ function parseJoinFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const token = params.get('join') || '';
   if (token) {
-    sessionStorage.setItem(PENDING_JOIN_KEY, JSON.stringify({ token }));
+    inviteStoreSet(PENDING_JOIN_KEY, JSON.stringify({ token }));
     inviteAuthMode = 'signup';
     profileAuthMode = 'register';
     window.history.replaceState({}, document.title, window.location.pathname);
@@ -2481,7 +2512,7 @@ function parsePlanFromUrl() {
     window.history.replaceState({}, document.title, window.location.pathname);
     return;
   }
-  sessionStorage.setItem(PENDING_PLAN_KEY, JSON.stringify({ token }));
+  inviteStoreSet(PENDING_PLAN_KEY, JSON.stringify({ token }));
   inviteAuthMode = 'plan';
   profileAuthMode = 'register';
   window.history.replaceState({}, document.title, window.location.pathname);
@@ -2520,7 +2551,7 @@ function resolvePendingMatchOnBoot() {
 
 function getPendingPlanInvite() {
   try {
-    const raw = sessionStorage.getItem(PENDING_PLAN_KEY);
+    const raw = inviteStoreGet(PENDING_PLAN_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch (_) {
     return null;
@@ -4208,7 +4239,7 @@ function openPlanNotification(notifId) {
   leagueInAppInviteSelected = [];
 
   if (n.type === 'league_invite' && n.joinToken) {
-    sessionStorage.setItem(PENDING_JOIN_KEY, JSON.stringify({ token: n.joinToken }));
+    inviteStoreSet(PENDING_JOIN_KEY, JSON.stringify({ token: n.joinToken }));
     inviteAuthMode = 'signup';
     profileAuthMode = 'register';
     currentTab = hasAuthAccount() ? 'profile' : 'welcome';
@@ -4252,7 +4283,7 @@ function resolvePendingPlanAfterAuth() {
   const pending = getPendingPlanInvite();
   if (!pending?.token || !hasAuthAccount()) return false;
   const session = findPlannedSessionByToken(pending.token);
-  sessionStorage.removeItem(PENDING_PLAN_KEY);
+  inviteStoreRemove(PENDING_PLAN_KEY);
   if (inviteAuthMode === 'plan') inviteAuthMode = null;
   if (!session || session.status === 'cancelled') {
     showToast('Nie znaleziono planowanego spotkania', 'warn');
@@ -4995,7 +5026,7 @@ function renderPlanningPage(tabs) {
 
 function getPendingJoinInvite() {
   try {
-    const raw = sessionStorage.getItem(PENDING_JOIN_KEY);
+    const raw = inviteStoreGet(PENDING_JOIN_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch (_) {
     return null;
@@ -5004,7 +5035,7 @@ function getPendingJoinInvite() {
 
 function getPendingGuestClaim() {
   try {
-    const raw = sessionStorage.getItem(PENDING_CLAIM_KEY);
+    const raw = inviteStoreGet(PENDING_CLAIM_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch (_) {
     return null;
@@ -5076,7 +5107,7 @@ function claimGuestForAuthUser(user, guest) {
   if (user.email) syncPlayerAuthEmail(guest, user.email);
   syncUserSessionAvatarFromPlayer();
   inviteAuthMode = null;
-  sessionStorage.removeItem(PENDING_CLAIM_KEY);
+  inviteStoreRemove(PENDING_CLAIM_KEY);
   return true;
 }
 
@@ -8463,7 +8494,7 @@ function ensurePlayerForAuthUser(user, { allowGuestClaim = false } = {}) {
         syncUserSessionAvatarFromPlayer();
         return { player: null, isNew: false, claimApplied: false, claimPending: true };
       }
-      sessionStorage.removeItem(PENDING_CLAIM_KEY);
+      inviteStoreRemove(PENDING_CLAIM_KEY);
       if (inviteAuthMode === 'guest') inviteAuthMode = null;
       pendingClaim = null;
     }
@@ -8516,7 +8547,7 @@ function tryRetryGuestClaimAfterLeagueSync() {
     userSession.playerId = claimGuest.id;
     userSession.loggedIn = true;
     inviteAuthMode = null;
-    sessionStorage.removeItem(PENDING_CLAIM_KEY);
+    inviteStoreRemove(PENDING_CLAIM_KEY);
     reconcilePinKey(user.id);
     syncUserSessionAvatarFromPlayer();
     saveState({ immediatePush: true, forceLeaguePush: true });
@@ -8666,7 +8697,7 @@ async function finishAuthSession(user, { openProfile = false, initialPin = null 
     render();
     return;
   }
-  if (getPendingJoinInvite()) sessionStorage.removeItem(PENDING_JOIN_KEY);
+  if (getPendingJoinInvite()) inviteStoreRemove(PENDING_JOIN_KEY);
   if (resolvePendingPlanAfterAuth()) {
     saveState();
     render();
@@ -16106,7 +16137,7 @@ function needsInviteAuthScreen() {
     const guest = getPlayer(claim.playerId);
     if (!guest) return true;
     if (guest.isGuest && isGuestClaimTokenValid(guest, claim.token)) return true;
-    sessionStorage.removeItem(PENDING_CLAIM_KEY);
+    inviteStoreRemove(PENDING_CLAIM_KEY);
     if (inviteAuthMode === 'guest') inviteAuthMode = null;
   }
   if (getPendingJoinInvite()?.token) return true;
@@ -16200,52 +16231,14 @@ function renderAuthBackLink() {
   return `<button class="welcome-back-link" data-action="back-to-welcome" type="button">← Wróć do wyboru roli</button>`;
 }
 
-function renderAuthScreen({ showBrand = true } = {}) {
+function renderAuthEmailBlock() {
   const guestClaimFlow = isGuestClaimFlowActive();
   const isRegister = profileAuthMode === 'register';
-  const inApp = isInAppBrowser();
   const pwType = profileAuthShowPassword ? 'text' : 'password';
-  const inviteLanding = renderInviteLandingCard();
   const submitLabel = guestClaimFlow
-    ? (isRegister ? 'Rejestracja' : 'Zaloguj się i przejmij profil')
+    ? (isRegister ? 'Załóż konto i przejmij profil' : 'Zaloguj się i przejmij profil')
     : (isRegister ? 'Zarejestruj się' : 'Zaloguj się');
-
   return `
-    <div class="auth-screen${guestClaimFlow ? ' auth-screen--guest-claim' : ''}">
-      <div class="auth-screen__inner">
-        ${renderAuthBackLink()}
-        ${inviteLanding || (showBrand ? `
-        <header class="auth-screen__brand">
-          <div class="auth-screen__hero-wrap">
-            <img class="auth-screen__hero-art" src="${LOGO_HERO}" width="168" height="168" alt="" decoding="async">
-          </div>
-          <h1 class="auth-screen__title">${APP_NAME}</h1>
-          <p class="auth-screen__tagline">Twój podręczny trener, sędzia, menedżer…</p>
-        </header>
-        ` : '')}
-
-        ${inApp ? `
-          <div class="auth-screen__webview-warn">
-            <div class="auth-screen__webview-icon">${AUTH_ICON_EXTERNAL}</div>
-            <div class="auth-screen__webview-body">
-              <p class="auth-screen__webview-title">Otwórz w przeglądarce</p>
-              <p class="auth-screen__webview-lead">Logowanie przez Google nie działa w przeglądarce wbudowanej w aplikacje (np. Messenger, Facebook, Instagram).</p>
-              <p class="auth-screen__webview-steps">Otwórz tę stronę w Safari lub Chrome: dotknij menu ⋯ (lub ⋮) u góry i wybierz „Otwórz w przeglądarce”.</p>
-              <button class="auth-screen__copy-link" data-action="copy-app-link" type="button">
-                ${AUTH_ICON_COPY}
-                Skopiuj link do strony
-              </button>
-            </div>
-          </div>
-        ` : ''}
-
-        <button class="auth-screen__google btn btn--primary btn--full" data-action="auth-google" type="button">
-          <span class="auth-screen__google-icon">${AUTH_ICON_GOOGLE}</span>
-          Zaloguj się z Google
-        </button>
-
-        <p class="auth-screen__divider"><span>lub przez e-mail</span></p>
-
         ${guestClaimFlow ? `
           <p class="auth-screen__claim-note">Załóż konto lub zaloguj się, aby przejąć profil gościa z meczami i statystykami.</p>
         ` : ''}
@@ -16283,6 +16276,52 @@ function renderAuthScreen({ showBrand = true } = {}) {
 
           <button class="btn btn--primary btn--full auth-screen__submit" type="submit">${submitLabel}</button>
         </form>
+`;
+}
+
+function renderAuthScreen({ showBrand = true } = {}) {
+  const guestClaimFlow = isGuestClaimFlowActive();
+  const inApp = isInAppBrowser();
+  const inviteLanding = renderInviteLandingCard();
+
+  return `
+    <div class="auth-screen${guestClaimFlow ? ' auth-screen--guest-claim' : ''}">
+      <div class="auth-screen__inner">
+        ${renderAuthBackLink()}
+        ${inviteLanding || (showBrand ? `
+        <header class="auth-screen__brand">
+          <div class="auth-screen__hero-wrap">
+            <img class="auth-screen__hero-art" src="${LOGO_HERO}" width="168" height="168" alt="" decoding="async">
+          </div>
+          <h1 class="auth-screen__title">${APP_NAME}</h1>
+          <p class="auth-screen__tagline">Twój podręczny trener, sędzia, menedżer…</p>
+        </header>
+        ` : '')}
+
+        ${inApp ? `
+          <div class="auth-screen__webview-warn">
+            <div class="auth-screen__webview-icon">${AUTH_ICON_EXTERNAL}</div>
+            <div class="auth-screen__webview-body">
+              <p class="auth-screen__webview-title">Otwórz w przeglądarce</p>
+              <p class="auth-screen__webview-lead">Logowanie przez Google nie działa w przeglądarce wbudowanej w aplikacje (np. Messenger, Facebook, Instagram).</p>
+              <p class="auth-screen__webview-steps">Otwórz tę stronę w Safari lub Chrome: dotknij menu ⋯ (lub ⋮) u góry i wybierz „Otwórz w przeglądarce”.</p>
+              <button class="auth-screen__copy-link" data-action="copy-app-link" type="button">
+                ${AUTH_ICON_COPY}
+                Skopiuj link do strony
+              </button>
+            </div>
+          </div>
+        ` : ''}
+
+        <button class="auth-screen__google btn btn--primary btn--full" data-action="auth-google" type="button">
+          <span class="auth-screen__google-icon">${AUTH_ICON_GOOGLE}</span>
+          Zaloguj się z Google
+        </button>
+
+        <p class="auth-screen__divider"><span>lub przez e-mail</span></p>
+        ${renderInvitePasteBlock()}
+
+        ${renderAuthEmailBlock()}
       </div>
     </div>`;
 }
@@ -17900,6 +17939,209 @@ function renderAuthGateContent() {
   return renderAuthScreen();
 }
 
+// ===== v354: zaproszenie krok po kroku (przeglądarka → instalacja → logowanie) =====
+const INVITE_SKIP_INSTALL_KEY = 'badminton-invite-skip-install';
+let inviteEmailOpen = false;
+let inviteInstalledHere = false;
+let invitePasteOpen = false;
+let invitePasteError = '';
+let inviteManifestPatched = false;
+
+function getMobileOs() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
+  if (/Android/i.test(ua)) return 'android';
+  return 'other';
+}
+
+function isInviteInstallSkipped() {
+  try { return sessionStorage.getItem(INVITE_SKIP_INSTALL_KEY) === '1'; } catch (_) { return false; }
+}
+
+function buildPendingInviteUrl() {
+  const base = window.location.origin + window.location.pathname;
+  const claim = getPendingGuestClaim();
+  if (claim?.playerId && claim?.token) return `${base}?claim=${claim.playerId}&t=${encodeURIComponent(claim.token)}`;
+  const join = getPendingJoinInvite();
+  if (join?.token) return `${base}?join=${encodeURIComponent(join.token)}`;
+  const plan = getPendingPlanInvite();
+  if (plan?.token) return `${base}?plan=${encodeURIComponent(plan.token)}`;
+  return base;
+}
+
+function shouldShowInviteOnboarding() {
+  if (userSession.loggedIn || passwordRecoveryOpen) return false;
+  if (hasRefereeNamePending() || isWatchFlowActive() || isRefereeFlowActive()) return false;
+  if (getSessionRole() === 'spectator') return false;
+  if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.isConfigured()) return false;
+  return !!getInviteLandingContext();
+}
+
+function getInviteOnboardingStep() {
+  if (isInAppBrowser()) return 1;
+  if (!isStandaloneApp() && !isInviteInstallSkipped() && getMobileOs() !== 'other') return 2;
+  return 3;
+}
+
+function inviteOnboardingHeadline(ctx) {
+  if (ctx.kind === 'guest') return `Przejmij profil gościa „${escAttr(ctx.name)}”`;
+  if (ctx.kind === 'plan') return `${escAttr(ctx.organizerName)} zaprasza Cię do gry`;
+  return `${escAttr(ctx.inviterName)} zaprasza Cię do ligi`;
+}
+
+function renderInviteSteps(step) {
+  const labels = ['Przeglądarka', 'Instalacja', 'Logowanie'];
+  return `
+    <ol class="onboard-steps" aria-label="Krok ${step} z 3">
+      ${labels.map((l, i) => {
+        const n = i + 1;
+        const cls = n < step ? ' onboard-steps__item--done' : n === step ? ' onboard-steps__item--now' : '';
+        return `<li class="onboard-steps__item${cls}"><span class="onboard-steps__dot">${n < step ? '✓' : n}</span><span class="onboard-steps__label">${l}</span></li>`;
+      }).join('')}
+    </ol>`;
+}
+
+const ONBOARD_ICON_SHARE_IOS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>';
+
+function renderInviteOpenStep() {
+  const os = getMobileOs();
+  const url = buildPendingInviteUrl();
+  const u = new URL(url);
+  let openBtn = '';
+  if (os === 'android') {
+    const intent = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url)};end`;
+    openBtn = `<a class="btn btn--primary btn--full onboard__cta" href="${escAttr(intent)}">Otwórz w Chrome</a>`;
+  } else if (os === 'ios') {
+    openBtn = `<a class="btn btn--primary btn--full onboard__cta" href="${escAttr(`x-safari-https://${u.host}${u.pathname}${u.search}`)}">Otwórz w Safari</a>`;
+  }
+  const hint = os === 'ios'
+    ? 'Nie działa? Dotknij <b>⋯</b> u góry i wybierz otwieranie w przeglądarce.'
+    : 'Nie działa? Dotknij <b>⋮</b> u góry i wybierz otwieranie w przeglądarce.';
+  return `
+    <h1 class="onboard__title">Otwórz w przeglądarce</h1>
+    <p class="onboard__text">Tutaj nie da się zalogować ani zainstalować aplikacji.</p>
+    ${openBtn}
+    <p class="onboard__hint">${hint}</p>
+    <button class="onboard__link" data-action="copy-invite-link" type="button">${AUTH_ICON_COPY}<span>Skopiuj link</span></button>`;
+}
+
+function renderInviteInstallStep() {
+  const os = getMobileOs();
+  const skip = '<button class="onboard__link" data-action="onboard-skip-install" type="button">Pomiń — zaloguj się w przeglądarce</button>';
+  if (inviteInstalledHere) {
+    return `
+      <h1 class="onboard__title">Zainstalowano!</h1>
+      <p class="onboard__text">Otwórz <b>${APP_NAME}</b> z ekranu głównego i tam się zaloguj.</p>
+      ${skip}`;
+  }
+  if (os === 'android' && deferredInstallPrompt) {
+    return `
+      <h1 class="onboard__title">Zainstaluj aplikację</h1>
+      <p class="onboard__text">Ikona na ekranie, pełny ekran i powiadomienia.</p>
+      <button class="btn btn--primary btn--full onboard__cta" data-action="onboard-install" type="button">Zainstaluj</button>
+      ${skip}`;
+  }
+  const steps = os === 'ios'
+    ? [`Dotknij ${ONBOARD_ICON_SHARE_IOS} <b>Udostępnij</b>`, 'Wybierz <b>Do ekranu początkowego</b>', `Otwórz <b>${APP_NAME}</b> z ekranu`]
+    : ['Dotknij <b>⋮</b> u góry', 'Wybierz <b>Zainstaluj aplikację</b> lub <b>Dodaj do ekranu głównego</b>', `Otwórz <b>${APP_NAME}</b> z ekranu`];
+  return `
+    <h1 class="onboard__title">Zainstaluj aplikację</h1>
+    <ol class="onboard__howto">${steps.map(t => `<li><span>${t}</span></li>`).join('')}</ol>
+    ${skip}`;
+}
+
+function renderInviteLoginStep(ctx) {
+  const sub = ctx.kind === 'guest'
+    ? `Mecze i statystyki gościa „${escAttr(ctx.name)}” staną się Twoje.`
+    : ctx.kind === 'plan' ? `${escAttr(ctx.bannerHeadline)} — po zalogowaniu dołączysz.` : 'Jednym dotknięciem, kontem Google.';
+  return `
+    <h1 class="onboard__title">Zaloguj się</h1>
+    <p class="onboard__text">${sub}</p>
+    <button class="auth-screen__google btn btn--primary btn--full onboard__cta" data-action="auth-google" type="button">
+      <span class="auth-screen__google-icon">${AUTH_ICON_GOOGLE}</span>
+      Zaloguj się z Google
+    </button>
+    ${profileAuthError && !inviteEmailOpen ? `<p class="auth-screen__error">${escAttr(profileAuthError)}</p>` : ''}
+    ${inviteEmailOpen
+      ? `<div class="onboard__email">${renderAuthEmailBlock()}</div>`
+      : '<button class="onboard__link" data-action="onboard-email" type="button">Inny sposób — e-mail</button>'}`;
+}
+
+function renderInviteOnboarding() {
+  const ctx = getInviteLandingContext();
+  const step = getInviteOnboardingStep();
+  const body = step === 1 ? renderInviteOpenStep() : step === 2 ? renderInviteInstallStep() : renderInviteLoginStep(ctx);
+  return `
+    <div class="onboard">
+      <header class="onboard__head">
+        <img class="onboard__logo" src="${LOGO_HERO}" width="52" height="52" alt="" decoding="async">
+        <p class="onboard__invite">${inviteOnboardingHeadline(ctx)}</p>
+      </header>
+      ${renderInviteSteps(step)}
+      <section class="onboard__card">${body}</section>
+      <button class="onboard__spectator" data-action="choose-role-spectator" type="button">Tylko popatrz jako kibic</button>
+    </div>`;
+}
+
+/** iPhone: aplikacja z ekranu startowego ma osobną pamięć — dajemy jej link zaproszenia w adresie startowym. */
+function patchManifestForInviteInstall() {
+  if (inviteManifestPatched || getMobileOs() !== 'ios') return;
+  const url = buildPendingInviteUrl();
+  if (!url.includes('?')) return;
+  inviteManifestPatched = true;
+  try {
+    window.history.replaceState({}, document.title, url.replace(window.location.origin, ''));
+    const link = document.querySelector('link[rel="manifest"]');
+    if (!link) return;
+    fetch(link.href).then(r => r.json()).then(man => {
+      man.start_url = url;
+      man.scope = window.location.origin + window.location.pathname;
+      (man.icons || []).forEach(ic => { ic.src = new URL(ic.src, link.href).href; });
+      link.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(man));
+    }).catch(() => {});
+  } catch (_) {}
+}
+
+function renderInviteOnboardingChrome(appEl) {
+  content.innerHTML = renderInviteOnboarding();
+  mountForgotPasswordOverlay();
+  setSubtitle('welcome');
+  appEl?.classList.add('app--welcome');
+  appEl?.classList.remove('app--auth-gate', 'app--auth-gate-profile', 'app--booting');
+  playersFabMenuOpen = false;
+  if (getInviteOnboardingStep() === 2) patchManifestForInviteInstall();
+  updateHeaderAvatar();
+  updateAppChrome();
+  syncBottomNav();
+  saveUiState();
+}
+
+function renderInvitePasteBlock() {
+  if (!(isStandaloneApp() && getMobileOs() === 'ios') || getInviteLandingContext()) return '';
+  if (!invitePasteOpen) {
+    return '<button class="onboard__link" data-action="invite-paste-open" type="button">Masz link z zaproszeniem? Wklej go</button>';
+  }
+  return `
+    <div class="onboard__paste">
+      <input class="profile-card__input" id="invite-paste-input" type="url" inputmode="url" autocapitalize="none" placeholder="Wklej link zaproszenia">
+      ${invitePasteError ? `<p class="auth-screen__error">${escAttr(invitePasteError)}</p>` : ''}
+      <button class="btn btn--primary btn--full" data-action="invite-paste-apply" type="button">Dalej</button>
+    </div>`;
+}
+
+function applyPastedInviteLink(raw) {
+  let u;
+  try { u = new URL(String(raw || '').trim()); } catch (_) { return false; }
+  const p = u.searchParams;
+  if (!(p.get('claim') && p.get('t')) && !p.get('join') && !p.get('plan')) return false;
+  window.history.replaceState({}, document.title, window.location.pathname + u.search);
+  parseClaimFromUrl();
+  parseJoinFromUrl();
+  parsePlanFromUrl();
+  ensureGuestClaimAuthRoute();
+  return true;
+}
+
 function renderWelcomeChrome(appEl, { fromSpectator = false } = {}) {
   content.innerHTML = renderWelcomeScreen({ fromSpectator });
   setSubtitle('welcome');
@@ -17968,6 +18210,11 @@ function render() {
     saveUiState();
     mountInviteShareSheet();
     mountRefereeNamePrompt();
+    return;
+  }
+
+  if (!rolePickerOpen && shouldShowInviteOnboarding()) {
+    renderInviteOnboardingChrome(appEl);
     return;
   }
 
@@ -19875,6 +20122,61 @@ content?.addEventListener('click', async e => {
     return;
   }
 
+  if (e.target.closest('[data-action="copy-invite-link"]')) {
+    const url = buildPendingInviteUrl();
+    const btn = e.target.closest('[data-action="copy-invite-link"]');
+    navigator.clipboard.writeText(url).then(() => {
+      const label = btn.querySelector('span');
+      if (label) { label.textContent = 'Skopiowano!'; setTimeout(() => { label.textContent = 'Skopiuj link'; }, 2000); }
+    }).catch(() => appAlert(url, 'info', 'Skopiuj link'));
+    return;
+  }
+
+  if (e.target.closest('[data-action="onboard-install"]')) {
+    if (!deferredInstallPrompt) { render(); return; }
+    deferredInstallPrompt.prompt();
+    deferredInstallPrompt.userChoice.then(({ outcome }) => {
+      deferredInstallPrompt = null;
+      if (outcome === 'accepted') inviteInstalledHere = true;
+      render();
+    }).catch(() => render());
+    return;
+  }
+
+  if (e.target.closest('[data-action="onboard-skip-install"]')) {
+    try { sessionStorage.setItem(INVITE_SKIP_INSTALL_KEY, '1'); } catch (_) {}
+    render();
+    return;
+  }
+
+  if (e.target.closest('[data-action="onboard-email"]')) {
+    inviteEmailOpen = true;
+    profileAuthError = '';
+    if (!getPendingGuestClaim()) profileAuthMode = 'login';
+    render();
+    return;
+  }
+
+  if (e.target.closest('[data-action="invite-paste-open"]')) {
+    invitePasteOpen = true;
+    invitePasteError = '';
+    render();
+    requestAnimationFrame(() => document.getElementById('invite-paste-input')?.focus());
+    return;
+  }
+
+  if (e.target.closest('[data-action="invite-paste-apply"]')) {
+    const raw = document.getElementById('invite-paste-input')?.value || '';
+    if (applyPastedInviteLink(raw)) {
+      invitePasteOpen = false;
+      invitePasteError = '';
+    } else {
+      invitePasteError = 'To nie wygląda na link zaproszenia.';
+    }
+    render();
+    return;
+  }
+
   if (e.target.closest('[data-action="auth-google"]')) {
     profileAuthError = '';
     BadmintonCloud.signInWithGoogle().catch(err => {
@@ -21444,10 +21746,13 @@ window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
   deferredInstallPrompt = e;
   updateInstallBanner();
+  if (shouldShowInviteOnboarding() && getInviteOnboardingStep() === 2) render();
 });
 
 window.addEventListener('appinstalled', () => {
   deferredInstallPrompt = null;
+  inviteInstalledHere = true;
+  if (shouldShowInviteOnboarding()) render();
   localStorage.setItem(INSTALL_DISMISS_KEY, '1');
   updateInstallBanner();
 });

@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v353 — karta Bezpieczeństwo w profilu, rejestracja bez PIN-u |
-| **Cache PWA** | `sw.js` → `badminton-stats-v353`; `index.html` → `APP_CACHE_VER = '353'` |
-| **Skrypty** | `js/app.js?v=353`, `js/cloud.js?v=353`, `js/push.js?v=353`, `css/styles.css?v=353` |
+| **Ostatni push** | v354 — zaproszenie krok po kroku (przeglądarka → instalacja → logowanie) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v354`; `index.html` → `APP_CACHE_VER = '354'` |
+| **Skrypty** | `js/app.js?v=354`, `js/cloud.js?v=354`, `js/push.js?v=354`, `css/styles.css?v=354` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -703,6 +703,7 @@ matchSeriesExpanded: Set<seriesId>
 | v351 | Mecz w serii: data na samej górze, nad paskiem gier; kafelek bieżącej gry tylko z numerem. |
 | v352 | Dziubek filtra pod środkiem ikony (prosty róg dymka); opis rankingu: „Liczy się liczba wygranych setów, a następnie…”. |
 | v353 | Profil: karta „Bezpieczeństwo” (PIN: ustaw / zmień / nie pamiętam; biometria i powiadomienia jako przełączniki `.ui-switch`; zmiana konta Google przyciskiem) zamiast okna „Ustawienia logowania”. Rejestracja e-mailem bez PIN-u. Reset hasła bez sprawdzania listy zawodników. Komunikaty bez odniesień do Supabase. |
+| v354 | Zaproszenie (`?join` / `?claim` / `?plan`) bez logowania: `renderInviteOnboarding()` — 3 kroki: 1) otwórz w przeglądarce (Android `intent://` do Chrome, iPhone `x-safari-https://`, plus instrukcja i „Skopiuj link”), 2) instalacja (Android `beforeinstallprompt`, iPhone 3 kroki; „Pomiń”), 3) logowanie Google (e-mail pod „Inny sposób”). Zaproszenia trzymane też w localStorage 14 dni (`inviteStoreSet/Get/Remove`) — zainstalowana apka na Androidzie je widzi. iPhone: na kroku 2 adres z tokenem + manifest `data:` ze `start_url` zaproszenia; awaryjnie w zainstalowanej apce „Wklej link zaproszenia”. Formularz e-mail wydzielony do `renderAuthEmailBlock()`. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
