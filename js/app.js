@@ -2850,10 +2850,10 @@ function removePlayerFromPlannedSession(session, playerId, { returnToPool = fals
 }
 
 function newPlannedSessionDefault() {
-  const tomorrow = new Date();
+  const tomorrow = new Date(`${todayIso()}T12:00:00`);
   tomorrow.setDate(tomorrow.getDate() + 1);
   return {
-    date: tomorrow.toISOString().slice(0, 10),
+    date: dateToLocalIso(tomorrow),
     time: '18:00',
     placeId: PLAN_VENUES[0].id,
     courtCount: 1,
@@ -3051,7 +3051,7 @@ function plannedSessionEditDefault(session) {
   const d = new Date(session.scheduledAt);
   const pad = n => String(n).padStart(2, '0');
   return {
-    date: Number.isNaN(d.getTime()) ? todayIso() : d.toISOString().slice(0, 10),
+    date: Number.isNaN(d.getTime()) ? todayIso() : dateToLocalIso(d),
     time: Number.isNaN(d.getTime()) ? '18:00' : `${pad(d.getHours())}:${pad(d.getMinutes())}`,
     placeId: session.placeId || PLAN_VENUES[0].id,
     courtCount: session.courtCount || 1,
@@ -4354,6 +4354,55 @@ function renderPlanField({ id, label, type, value, icon, error = '' }) {
     ${error ? `<p class="new-match__error">${escAttr(error)}</p>` : ''}`;
 }
 
+/** v345: data w planowaniu — nasz kalendarz; przeszłość wyszarzona, bez cofania przed bieżący miesiąc. */
+function renderPlanDateField({ id, label, value, error = '', openMonth = '' }) {
+  const today = todayIso();
+  const minMonth = today.slice(0, 7);
+  return `
+    <div class="plan-date" data-plan-date="${id}" data-label="${escAttr(label)}">
+      <p class="profile-card__label">${label}</p>
+      <div class="date-picker-field">
+        <button class="date-picker-field__combo" type="button" data-plan-cal="toggle" aria-label="Wybierz datę" aria-expanded="${openMonth ? 'true' : 'false'}">
+          <span class="date-picker-field__combo-icon">${CALENDAR_ICON}</span>
+          <span class="date-picker-field__combo-text">${value ? formatDate(value) : 'Wybierz datę'}</span>
+        </button>
+        <input type="hidden" id="${id}" value="${escAttr(value)}">
+        ${openMonth ? `
+        <div class="date-calendar" data-month="${openMonth}">
+          <div class="date-calendar__head">
+            <button type="button" class="date-calendar__nav${openMonth > minMonth ? '' : ' date-calendar__nav--off'}" data-plan-cal="-1" aria-label="Poprzedni miesiąc">‹</button>
+            <span class="date-calendar__title">${calendarMonthLabel(openMonth)}</span>
+            <button type="button" class="date-calendar__nav" data-plan-cal="1" aria-label="Następny miesiąc">›</button>
+          </div>
+          <div class="date-calendar__grid">${renderCalendarDays(openMonth, value, { action: 'pick-plan-day', minIso: today, allowFuture: true })}</div>
+        </div>` : ''}
+      </div>
+      ${error ? `<p class="new-match__error">${escAttr(error)}</p>` : ''}
+    </div>`;
+}
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-plan-date] [data-plan-cal], [data-plan-date] [data-action="pick-plan-day"]');
+  if (!btn || btn.disabled) return;
+  const root = btn.closest('[data-plan-date]');
+  const minMonth = todayIso().slice(0, 7);
+  const month = root.querySelector('.date-calendar')?.dataset.month || '';
+  let value = root.querySelector('input').value;
+  let openMonth = '';
+  if (btn.dataset.date) {
+    if (btn.dataset.date < todayIso()) return;
+    value = btn.dataset.date;
+  } else if (btn.dataset.planCal === 'toggle') {
+    if (!month) openMonth = value.slice(0, 7) > minMonth ? value.slice(0, 7) : minMonth;
+  } else {
+    const next = shiftCalendarMonth(month, Number(btn.dataset.planCal));
+    openMonth = next < minMonth ? minMonth : next;
+  }
+  root.outerHTML = renderPlanDateField({ id: root.dataset.planDate, label: root.dataset.label, value, openMonth });
+  syncNewPlannedDraftFromDom();
+  syncPlanEditDraftFromDom();
+});
+
 function renderPlanSelectField({ id, label, value, optionsHtml, icon = null }) {
   const iconHtml = icon ? `<span class="plan-field__icon" aria-hidden="true">${icon}</span>` : '';
   return `
@@ -4903,7 +4952,7 @@ function renderNewPlannedForm() {
           <button class="match-info-glass__close" data-action="close-new-planned" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <h2 class="new-match__title">Zaplanuj grę</h2>
 
-          ${renderPlanField({ id: 'new-plan-date', label: 'Data', type: 'date', value: draft.date, icon: CALENDAR_ICON, error: draft.dateError })}
+          ${renderPlanDateField({ id: 'new-plan-date', label: 'Data', value: draft.date, error: draft.dateError })}
           ${renderPlanField({ id: 'new-plan-time', label: 'Godzina', type: 'time', value: draft.time, icon: CLOCK_ICON, error: draft.timeError })}
           ${renderPlanSelectField({ id: 'new-plan-place', label: 'Miejsce', value: draft.placeId, optionsHtml: renderPlanVenueOptions(draft.placeId), icon: PIN_ICON })}
           ${renderPlanSelectField({ id: 'new-plan-courts', label: 'Liczba kortów', value: draft.courtCount, optionsHtml: renderPlanCourtOptions(draft.courtCount) })}
@@ -4926,7 +4975,7 @@ function renderPlanEditForm(session) {
           <button class="match-info-glass__close" data-action="close-plan-edit" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <h2 class="new-match__title">Edytuj planowanie</h2>
 
-          ${renderPlanField({ id: 'plan-edit-date', label: 'Data', type: 'date', value: draft.date, icon: CALENDAR_ICON, error: draft.dateError })}
+          ${renderPlanDateField({ id: 'plan-edit-date', label: 'Data', value: draft.date, error: draft.dateError })}
           ${renderPlanField({ id: 'plan-edit-time', label: 'Godzina', type: 'time', value: draft.time, icon: CLOCK_ICON, error: draft.timeError })}
           ${renderPlanSelectField({ id: 'plan-edit-place', label: 'Miejsce', value: draft.placeId, optionsHtml: renderPlanVenueOptions(draft.placeId), icon: PIN_ICON })}
           ${renderPlanSelectField({ id: 'plan-edit-courts', label: 'Liczba kortów', value: draft.courtCount, optionsHtml: renderPlanCourtOptions(draft.courtCount) })}
@@ -7630,7 +7679,7 @@ function setMatchDraftDate(draft, iso) {
   }
 }
 
-function renderCalendarDays(monthKey, selectedIso, { action = 'pick-calendar-day', minIso = '' } = {}) {
+function renderCalendarDays(monthKey, selectedIso, { action = 'pick-calendar-day', minIso = '', allowFuture = false } = {}) {
   const [year, month] = monthKey.split('-').map(Number);
   const today = todayIso();
   const startPad = (new Date(year, month - 1, 1).getDay() + 6) % 7;
@@ -7642,7 +7691,7 @@ function renderCalendarDays(monthKey, selectedIso, { action = 'pick-calendar-day
   for (let i = 0; i < startPad; i++) html += '<span class="date-calendar__pad"></span>';
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    const future = iso > today;
+    const future = !allowFuture && iso > today;
     const disabled = !!minIso && iso < minIso;
     const selected = iso === selectedIso;
     const isToday = iso === today;
@@ -10548,7 +10597,6 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
 
 // v344: złoty medal zamiast pucharu (puchar sugerował wygranie całej ligi)
 const MEDAL_ICON = `<svg class="winner-trophy" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1.5h4.8l3.4 6.6-3.9 2z" fill="#4a90e2"/><path d="M19 1.5h-4.8l-3.4 6.6 3.9 2z" fill="#e2574c"/><circle cx="12" cy="15.5" r="7" fill="#f5c842"/><circle cx="12" cy="15.5" r="5.1" fill="none" stroke="#b8860b" stroke-width="1"/><path d="M12.9 18.6h-1.6v-4.5l-1.3.5v-1.3l2.6-1h.3z" fill="#7a5600"/></svg>`;
-const MEDAL_ICON_SM = `<svg class="leaderboard__trophy-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1.5h4.8l3.4 6.6-3.9 2z" fill="#4a90e2"/><path d="M19 1.5h-4.8l-3.4 6.6 3.9 2z" fill="#e2574c"/><circle cx="12" cy="15.5" r="7" fill="#f5c842"/><circle cx="12" cy="15.5" r="3.6" fill="#d9a520"/></svg>`;
 const RANKING_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6v12M12 10v8M16 4v14"/><path d="M4 20h16"/></svg>`;
 
 const WHISTLE_ICON = '<span class="whistle-icon" aria-hidden="true"></span>';
@@ -14307,16 +14355,14 @@ function renderStatsPlayersContent() {
   );
   return `
     <p class="section-label">Ranking zawodników</p>
-    <p class="ranking-hint">${statsFormatRankingHint(statsFormatView)}</p>
+    <p class="ranking-hint">Kto wygrywa największą część swoich setów.</p>
     ${sorted.length ? `
     <div class="leaderboard leaderboard--stats">
       <div class="leaderboard__head" aria-hidden="true">
         <span class="leaderboard__rank">#</span>
         <span class="leaderboard__name">Zawodnik</span>
-        <span class="leaderboard__col leaderboard__col--played" title="Rozegrane mecze">M</span>
-        <span class="leaderboard__col leaderboard__col--played" title="Rozegrane sety">S</span>
-        ${renderRankingTrophyHead('M', 'Wygrane mecze')}
-        ${renderRankingTrophyHead('S', 'Wygrane sety')}
+        <span class="leaderboard__col leaderboard__col--sets">Wygrane sety</span>
+        <span class="leaderboard__col leaderboard__col--share">Skuteczność</span>
       </div>
       ${sorted.map(({ p, stats: fullStats }, i) => {
         const stats = pickParticipantStatsBucket(fullStats, statsFormatView);
@@ -14324,10 +14370,8 @@ function renderStatsPlayersContent() {
         <button class="leaderboard__row leaderboard__row--btn" data-action="stats-open-player" data-player-id="${p.id}" type="button">
           <span class="leaderboard__rank ${i === 0 ? 'leaderboard__rank--1' : ''}">${i + 1}</span>
           <span class="leaderboard__name">${escAttr(p.displayName)}${p.isGuest ? '<span class="leaderboard__guest-tag">gość</span>' : ''}</span>
-          <span class="leaderboard__col leaderboard__col--played">${stats.matchesPlayed}</span>
-          <span class="leaderboard__col leaderboard__col--played">${stats.setsPlayed}</span>
-          <span class="leaderboard__col leaderboard__col--trophy"><strong>${stats.matchesWon}</strong></span>
-          <span class="leaderboard__col leaderboard__col--trophy"><strong>${stats.setsWon}</strong></span>
+          <span class="leaderboard__col leaderboard__col--sets">${stats.setsWon} z ${stats.setsPlayed}</span>
+          <strong class="leaderboard__col leaderboard__col--share">${stats.setWinRate != null ? `${stats.setWinRate}%` : '—'}</strong>
         </button>`;
       }).join('')}
     </div>` : `<p class="match-detail__empty">${statsFormatEmptyMessage(statsFormatView)}</p>`}
@@ -14383,14 +14427,6 @@ function statsFormatEmptyMessage(formatView) {
   if (formatView === 'singles') return `Brak meczów w singlu${suffix}.`;
   if (formatView === 'doubles') return `Brak meczów w deblu${suffix}.`;
   return `Brak rozegranych meczów${suffix}.`;
-}
-
-function statsFormatRankingHint(formatView) {
-  const season = statsSeasonLabel();
-  const rule = 'liczą się wygrane sety, a przy remisie wygrane mecze.';
-  if (formatView === 'singles') return `${season} · ranking singlowy — ${rule}`;
-  if (formatView === 'doubles') return `${season} · ranking deblowy — ${rule}`;
-  return `${season} · ranking łączny — ${rule}`;
 }
 
 function renderParticipantStatsRows(stats, { extended = true, formatView = 'combined' } = {}) {
@@ -14846,27 +14882,13 @@ function renderH2HCard(idA, idB, winsA, winsB) {
 }
 
 function sortPlayersForRanking(list, formatView = 'combined') {
-  // v344: wygrane sety → wygrane mecze poza seriami → wygrane mecze w seriach → mniej rozegranych setów
-  const outside = new Map();
-  const inSeries = new Map();
-  filterMatchesByStatsFormat(getStatsSeasonMatches(), formatView).forEach(m => {
-    if (m.status !== 'finished') return;
-    const target = resolveMatchSeriesId(m) != null ? inSeries : outside;
-    (getWinningTeamIds(m) || []).forEach(id => target.set(Number(id), (target.get(Number(id)) || 0) + 1));
-  });
-  const won = (map, x) => map.get(Number(x.p.id)) || 0;
+  // v345: część wygranych setów (dokładna, bez zaokrągleń); przy równej — więcej wygranych setów, potem mniej rozegranych
+  const share = x => (x.setsPlayed ? x.setsWon / x.setsPlayed : 0);
   return [...list].sort((a, b) => {
     const sa = pickParticipantStatsBucket(a.stats, formatView);
     const sb = pickParticipantStatsBucket(b.stats, formatView);
-    return (sb.setsWon - sa.setsWon)
-      || (won(outside, b) - won(outside, a))
-      || (won(inSeries, b) - won(inSeries, a))
-      || (sa.setsPlayed - sb.setsPlayed);
+    return (share(sb) - share(sa)) || (sb.setsWon - sa.setsWon) || (sa.setsPlayed - sb.setsPlayed);
   });
-}
-
-function renderRankingTrophyHead(suffix, title) {
-  return `<span class="leaderboard__col leaderboard__col--trophy" title="${title}">${MEDAL_ICON_SM}<span class="leaderboard__trophy-suffix">${suffix}</span></span>`;
 }
 
 function renderStatsMenu() {
@@ -14879,7 +14901,7 @@ function renderStatsMenu() {
       </button>
       <button class="menu-card" data-stats-view="players" type="button">
         <div class="menu-card__icon">${RANKING_ICON}</div>
-        <div class="menu-card__text"><h2>Ranking zawodników</h2><p>Wygrane mecze i sety — pełna tabela ligi</p></div>
+        <div class="menu-card__text"><h2>Ranking zawodników</h2><p>Kto wygrywa największą część setów</p></div>
         <svg class="menu-card__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
       </button>
       <button class="menu-card" data-stats-view="h2h" type="button">
