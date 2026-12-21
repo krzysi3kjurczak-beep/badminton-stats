@@ -1043,6 +1043,108 @@ body {
   gap: 10px;
 }
 
+/* v326: lista meczów pogrupowana po dniach gry; starsze dni i poprzednie sezony zwinięte */
+.match-day,
+.match-season {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.match-day__head,
+.match-season__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.match-day__head:active,
+.match-season__head:active {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+/* rozwinięty dzień: nagłówek jak etykieta sekcji, bez ramki — karty meczów niżej */
+.match-day--open > .match-day__head {
+  min-height: 0;
+  padding: 6px 2px 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.match-day__date,
+.match-season__title {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.match-day--open .match-day__date {
+  color: var(--accent);
+}
+
+.match-day__live {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(61, 214, 140, 0.14);
+  color: var(--accent);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.match-day__meta,
+.match-season__meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.match-day__chevron {
+  flex-shrink: 0;
+  display: flex;
+  color: var(--text-muted);
+  transform: rotate(180deg);
+  transition: transform 0.15s ease;
+}
+
+.match-day--open > .match-day__head .match-day__chevron,
+.match-season--open > .match-season__head .match-day__chevron {
+  transform: rotate(0deg);
+}
+
+.match-day__body,
+.match-season__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.match-season__body {
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+
+.match-season {
+  margin-top: 8px;
+}
+
 .match-series {
   position: relative;
   border: 1px solid var(--border);

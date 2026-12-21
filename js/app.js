@@ -507,6 +507,9 @@ let rosterRotationOpen = false;
 let rosterRotationDraft = null;
 let rosterRotationSourceMatchId = null;
 let matchSeriesExpanded = new Set();
+/** v326: ręczne rozwinięcia/zwinięcia dni na liście meczów (data ISO → true/false) i rozwinięte stare sezony. */
+let matchDayOpenOverrides = new Map();
+let matchSeasonExpanded = new Set();
 let matchListSelectMode = false;
 let matchListSelectedIds = new Set();
 let planListSelectMode = false;
@@ -10415,15 +10418,99 @@ function renderMatchSeriesGroup({ seriesId, matches: members }) {
     </div>`;
 }
 
-function renderMatchListHtml(list) {
-  const items = partitionMatchesForList(list);
-  if (!items.length) {
-    return `<p class="match-detail__empty">${hasActiveMatchFilters() ? 'Brak meczów spełniających filtry' : 'Brak meczów'}</p>`;
-  }
-  return items.map(item => {
+function renderMatchItemsFlat(list) {
+  return partitionMatchesForList(list).map(item => {
     if (item.type === 'series') return renderMatchSeriesGroup(item);
     return renderMatchCard(item.match);
   }).join('');
+}
+
+/** v326: grupy kolejnych dni (lista jest posortowana od najnowszych). */
+function groupMatchesByDay(list) {
+  const days = [];
+  let cur = null;
+  for (const m of list) {
+    const day = String(m.date || '').slice(0, 10) || 'brak';
+    if (!cur || cur.day !== day) {
+      cur = { day, matches: [] };
+      days.push(cur);
+    }
+    cur.matches.push(m);
+  }
+  return days;
+}
+
+function formatMatchDayLabel(iso) {
+  const d = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return 'Bez daty';
+  if (iso === todayIso()) return 'Dzisiaj';
+  if (iso === yesterdayIso()) return 'Wczoraj';
+  const wd = d.toLocaleDateString('pl-PL', { weekday: 'short' }).replace('.', '');
+  return `${wd}, ${formatDate(iso)}`;
+}
+
+function isMatchDayOpen(day, defaultOpen) {
+  return matchDayOpenOverrides.has(day) ? matchDayOpenOverrides.get(day) : defaultOpen;
+}
+
+function renderMatchDayGroup({ day, matches: dayMatches }, defaultOpen) {
+  const open = isMatchDayOpen(day, defaultOpen);
+  const n = dayMatches.length;
+  const live = dayMatches.some(isMatchPlayableLive);
+  const names = [...new Set(dayMatches.flatMap(m => getMatchPlayerIds(m)))]
+    .map(id => getPlayer(id)?.displayName)
+    .filter(Boolean);
+  const namesLabel = names.length > 4 ? `${names.slice(0, 4).join(', ')} +${names.length - 4}` : names.join(', ');
+  return `
+    <section class="match-day${open ? ' match-day--open' : ''}" data-match-day="${escAttr(day)}">
+      <button class="match-day__head" data-action="toggle-match-day" data-day="${escAttr(day)}" type="button" aria-expanded="${open ? 'true' : 'false'}">
+        <span class="match-day__date">${formatMatchDayLabel(day)}</span>
+        ${live ? '<span class="match-day__live">na żywo</span>' : ''}
+        <span class="match-day__meta">${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczów' })}${!open && namesLabel ? ` · ${escAttr(namesLabel)}` : ''}</span>
+        <span class="match-day__chevron" aria-hidden="true">${PICKER_CHEVRON}</span>
+      </button>
+      ${open ? `<div class="match-day__body">${renderMatchItemsFlat(dayMatches)}</div>` : ''}
+    </section>`;
+}
+
+function renderMatchListHtml(list) {
+  if (!list.length) {
+    return `<p class="match-detail__empty">${hasActiveMatchFilters() ? 'Brak meczów spełniających filtry' : 'Brak meczów'}</p>`;
+  }
+  // Przy filtrach użytkownik czegoś szuka — pokazujemy wszystko rozwinięte, bez grup.
+  if (hasActiveMatchFilters()) return renderMatchItemsFlat(list);
+
+  const thisYear = currentSeasonYear();
+  const current = [];
+  const older = new Map(); // rok → mecze
+  list.forEach(m => {
+    const y = matchSeasonYear(m);
+    if (y >= thisYear || isMatchPlayableLive(m)) current.push(m);
+    else {
+      if (!older.has(y)) older.set(y, []);
+      older.get(y).push(m);
+    }
+  });
+
+  // Bieżący sezon: najnowszy dzień (i każdy dzień z meczem na żywo) rozwinięty, starsze dni jedną linijką.
+  const currentHtml = groupMatchesByDay(current).map((g, i) =>
+    renderMatchDayGroup(g, i === 0 || g.matches.some(isMatchPlayableLive))).join('');
+
+  // Poprzednie sezony: jeden zwinięty blok na rok.
+  const olderHtml = [...older.entries()].sort((a, b) => b[0] - a[0]).map(([year, ms]) => {
+    const open = matchSeasonExpanded.has(year);
+    return `
+      <section class="match-season${open ? ' match-season--open' : ''}">
+        <button class="match-season__head" data-action="toggle-match-season" data-season="${year}" type="button" aria-expanded="${open ? 'true' : 'false'}">
+          <span class="match-season__title">Sezon ${year}</span>
+          <span class="match-season__meta">${ms.length} ${plCountLabel(ms.length, { one: 'mecz', few: 'mecze', many: 'meczów' })}</span>
+          <span class="match-day__chevron" aria-hidden="true">${PICKER_CHEVRON}</span>
+        </button>
+        ${open ? `<div class="match-season__body">${groupMatchesByDay(ms).map(g => renderMatchDayGroup(g, false)).join('')}</div>` : ''}
+      </section>`;
+  }).join('');
+
+  return currentHtml + olderHtml;
 }
 
 function renderMatchCard(m, { compact = false } = {}) {
@@ -11862,8 +11949,9 @@ function getMatchesListForDisplay() {
 }
 
 function getMatchesListLabel(list) {
-  if (!hasActiveMatchFilters()) return `${list.length} meczów`;
-  return `${list.length} z ${matches.length} meczów`;
+  const word = n => plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczów' });
+  if (!hasActiveMatchFilters()) return `${list.length} ${word(list.length)}`;
+  return `${list.length} z ${matches.length} ${word(matches.length)}`;
 }
 
 function renderMatchFilterPlayerMenu(role, selectedIds) {
@@ -17744,6 +17832,25 @@ content?.addEventListener('click', async e => {
   if (ctxTarget && !e.target.closest('.ctx-actions')) {
     ctxTarget = null;
     render();
+    return;
+  }
+
+  if (e.target.closest('[data-action="toggle-match-day"]')) {
+    const btn = e.target.closest('[data-action="toggle-match-day"]');
+    const day = btn.dataset.day;
+    const section = btn.closest('.match-day');
+    const wasOpen = section?.classList.contains('match-day--open');
+    matchDayOpenOverrides.set(day, !wasOpen);
+    softUpdateMatchList();
+    return;
+  }
+
+  if (e.target.closest('[data-action="toggle-match-season"]')) {
+    const btn = e.target.closest('[data-action="toggle-match-season"]');
+    const year = Number(btn.dataset.season);
+    if (matchSeasonExpanded.has(year)) matchSeasonExpanded.delete(year);
+    else matchSeasonExpanded.add(year);
+    softUpdateMatchList();
     return;
   }
 
