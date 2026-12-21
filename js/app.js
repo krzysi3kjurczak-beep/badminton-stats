@@ -382,7 +382,7 @@ let resetStatsError = '';
 let suppressAutoPlayerBootstrap = false;
 let changeGoogleOpen = false;
 let changeGoogleError = '';
-let loginSettingsOpen = false;
+let securityPinFlow = null; // v353: null | 'change' | 'forgot'
 let notifManageOpen = false;
 let loginSettingsError = '';
 let pinSetupOpen = false;
@@ -8726,7 +8726,7 @@ async function completeEmailRegistration(email, password, pin) {
   } catch (signInErr) {
     profileAuthError = formatAuthError(signInErr);
     if (String(signInErr?.message || '').toLowerCase().includes('confirm')) {
-      profileAuthNotice = 'Jeśli link z maila nie przychodzi: w Supabase wyłącz „Confirm email” (Authentication → Providers → Email), usuń testowe konto w Users i zarejestruj się ponownie.';
+      profileAuthNotice = 'Sprawdź skrzynkę (także spam) i kliknij link potwierdzający. Potem zaloguj się tutaj.';
     }
     render();
   }
@@ -8788,14 +8788,10 @@ async function submitForgotPasswordForm() {
     mountForgotPasswordOverlay();
     return;
   }
-  if (!isRegisteredPlayerEmail(email)) {
-    forgotPasswordError = 'Ten e-mail nie jest przypisany do żadnego zawodnika w lidze.';
-    mountForgotPasswordOverlay();
-    return;
-  }
+  // v353: bez sprawdzania listy zawodników na telefonie — mogła być pusta i odmawiać bez powodu
   try {
     await BadmintonCloud.requestPasswordReset(email);
-    forgotPasswordNotice = 'Wysłaliśmy link do resetu hasła — sprawdź skrzynkę (także folder spam).';
+    forgotPasswordNotice = 'Jeśli to konto istnieje, link jest już w skrzynce (sprawdź też spam).';
   } catch (err) {
     forgotPasswordError = formatAuthError(err);
   }
@@ -8839,7 +8835,7 @@ function formatAuthError(err) {
     return 'Ten e-mail jest już zarejestrowany — przełącz się na „Zaloguj się”.';
   }
   if (msg.includes('email not confirmed') || msg.includes('not confirmed')) {
-    return 'Konto wymaga potwierdzenia e-mail. W Supabase wyłącz „Confirm email” (Authentication → Providers → Email) albo kliknij link z maila.';
+    return 'Konto czeka na potwierdzenie — kliknij link w mailu od nas (sprawdź też spam).';
   }
   if (msg.includes('password') && (msg.includes('least') || msg.includes('short') || msg.includes('6'))) {
     return 'Hasło musi mieć co najmniej 6 znaków.';
@@ -8851,7 +8847,7 @@ function formatAuthError(err) {
     return 'Za dużo prób — odczekaj chwilę i spróbuj ponownie.';
   }
   if (msg.includes('signup is disabled')) {
-    return 'Rejestracja e-mailem jest wyłączona w panelu Supabase.';
+    return 'Rejestracja e-mailem jest chwilowo wyłączona. Zaloguj się przez Google.';
   }
   return err?.message || 'Błąd logowania';
 }
@@ -16224,7 +16220,7 @@ function renderAuthScreen({ showBrand = true } = {}) {
             <img class="auth-screen__hero-art" src="${LOGO_HERO}" width="168" height="168" alt="" decoding="async">
           </div>
           <h1 class="auth-screen__title">${APP_NAME}</h1>
-          <p class="auth-screen__tagline">Twój podręczny trener, sędzia, menager…</p>
+          <p class="auth-screen__tagline">Twój podręczny trener, sędzia, menedżer…</p>
         </header>
         ` : '')}
 
@@ -16280,17 +16276,6 @@ function renderAuthScreen({ showBrand = true } = {}) {
           <p class="auth-screen__forgot">
             <button class="auth-screen__forgot-link" data-action="open-forgot-password" type="button">Nie pamiętam hasła</button>
           </p>
-          ` : ''}
-
-          ${isRegister ? `
-          <label class="auth-screen__field auth-screen__field--pin">
-            <span class="auth-screen__field-icon">${AUTH_ICON_LOCK}</span>
-            <input class="auth-screen__input pin-input" id="auth-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="PIN (4 cyfry)">
-          </label>
-          <label class="auth-screen__field auth-screen__field--pin">
-            <span class="auth-screen__field-icon">${AUTH_ICON_LOCK}</span>
-            <input class="auth-screen__input pin-input" id="auth-pin-confirm" name="pin-confirm" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="Powtórz PIN">
-          </label>
           ` : ''}
 
           ${profileAuthNotice ? `<p class="auth-screen__notice auth-screen__notice--success">${escAttr(profileAuthNotice)}</p>` : ''}
@@ -17044,7 +17029,6 @@ function renderProfileSyncBadge() {
           <span class="profile-sync-badge__status">${statusLabel}</span>
         </span>
       </button>
-      ${isGoogle ? '<p class="profile-sync-hint" aria-hidden="true">Przytrzymaj panel, aby zmienić konto Google</p>' : ''}
     </div>`;
 }
 
@@ -17159,54 +17143,90 @@ function renderChangeGoogleModal() {
     </div>`;
 }
 
-function renderBiometricCard(cloudUser) {
-  if (!canUseBiometric() || !cloudUser) return '';
-  const enrolled = hasBiometricEnrolled(cloudUser.id);
-  return `
-    <div class="profile-card">
-      <div class="profile-card__biometric-head">
-        ${BIOMETRIC_ICON}
-        <div>
-          <h3 class="profile-card__title">Biometria</h3>
-          <p class="profile-card__desc profile-card__desc--tight">${enrolled
-    ? 'Odcisk palca lub Face ID do potwierdzania ważnych operacji.'
-    : 'Włącz odcisk palca lub Face ID do potwierdzania ważnych operacji.'}</p>
-        </div>
-      </div>
-      <button class="btn ${enrolled ? 'btn--secondary' : 'btn--primary'} btn--full" data-action="${enrolled ? 'remove-biometric' : 'register-biometric'}" type="button">
-        ${enrolled ? 'Wyłącz biometrię' : 'Włącz biometrię'}
-      </button>
-    </div>`;
+function renderUiSwitch({ on, action, label }) {
+  return `<button class="ui-switch${on ? ' ui-switch--on' : ''}" data-action="${action}" type="button" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="${escAttr(label)}"><span class="ui-switch__knob"></span></button>`;
 }
 
-function renderPinSetupBanner() {
-  if (!needsPinSetup()) return '';
+function renderPinInput(id, label, autocomplete = 'new-password') {
   return `
-    <div class="pin-setup-banner profile-card" id="pin-setup-banner">
-      <div class="pin-setup-banner__head">
-        <span class="pin-setup-banner__icon" aria-hidden="true">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-        </span>
-        <div class="pin-setup-banner__copy">
-          <h3 class="pin-setup-banner__title">Ustaw PIN zabezpieczający</h3>
-          <p class="pin-setup-banner__desc">4-cyfrowy PIN potwierdza ważne operacje w aplikacji: usuwanie drużyn i zawodników, wyzerowanie statystyk oraz usunięcie konta. Bez PIN-u nie wykonasz tych akcji — to dodatkowa ochrona przed przypadkowym lub nieautoryzowanym użyciem.</p>
-        </div>
+      <label class="confirm-sheet__field">
+        <span class="confirm-sheet__label">${label}</span>
+        <input class="profile-card__input pin-input" id="${id}" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="${autocomplete}" placeholder="••••">
+      </label>`;
+}
+
+const SECURITY_ICON_GOOGLE = AUTH_ICON_GOOGLE;
+
+/** v353: jedna karta zamiast okna „Ustawienia logowania” — PIN, biometria, konto Google. */
+function renderSecurityCard(cloudUser) {
+  const pinOn = hasPin();
+  const provider = cloudUser && typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getAuthProvider?.() : null;
+  const bioAvailable = canUseBiometric() && !!cloudUser;
+  const bioOn = bioAvailable && hasBiometricEnrolled(cloudUser.id);
+  const email = userSession.authEmail || cloudUser?.email || '';
+  let pinBody = '';
+  if (!pinOn) {
+    pinBody = `
+      <div class="security-form__pair">
+        ${renderPinInput('pin-setup-new', 'Nowy PIN')}
+        ${renderPinInput('pin-setup-confirm', 'Powtórz')}
       </div>
-      <label class="confirm-sheet__field">
-        <span class="confirm-sheet__label">Nowy PIN</span>
-        <input class="profile-card__input pin-input" id="pin-setup-new" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="••••">
-      </label>
-      <label class="confirm-sheet__field">
-        <span class="confirm-sheet__label">Powtórz PIN</span>
-        <input class="profile-card__input pin-input" id="pin-setup-confirm" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="••••">
-      </label>
       ${pinSetupError ? `<p class="auth-screen__error">${escAttr(pinSetupError)}</p>` : ''}
-      <button class="btn btn--primary btn--full" data-action="confirm-pin-setup" type="button" disabled id="pin-setup-submit">Zapisz PIN</button>
+      <button class="btn btn--secondary btn--full" data-action="confirm-pin-setup" type="button" disabled id="pin-setup-submit">Zapisz PIN</button>`;
+  } else if (securityPinFlow === 'change') {
+    pinBody = `
+      ${renderPinInput('pin-change-current', 'Obecny PIN', 'current-password')}
+      <div class="security-form__pair">
+        ${renderPinInput('pin-change-new', 'Nowy PIN')}
+        ${renderPinInput('pin-change-confirm', 'Powtórz')}
+      </div>
+      ${loginSettingsError ? `<p class="auth-screen__error">${escAttr(loginSettingsError)}</p>` : ''}
+      <div class="security-form__actions">
+        <button class="btn btn--outline" data-action="security-pin-cancel" type="button">Anuluj</button>
+        <button class="btn btn--secondary" data-action="confirm-change-pin" type="button" disabled id="pin-change-submit">Zapisz</button>
+      </div>
+      <button class="security-form__link" data-action="security-pin-forgot" type="button">Nie pamiętam PIN-u</button>`;
+  } else if (securityPinFlow === 'forgot') {
+    pinBody = `
+      <p class="security-form__hint">Potwierdź, że to Ty. Potem ustawisz nowy PIN.</p>
+      ${renderPinRemoveFields()}
+      ${loginSettingsError ? `<p class="auth-screen__error">${escAttr(loginSettingsError)}</p>` : ''}
+      <div class="security-form__actions">
+        <button class="btn btn--outline" data-action="security-pin-cancel" type="button">Anuluj</button>
+        <button class="btn btn--primary" data-action="confirm-remove-pin" type="button">Usuń PIN</button>
+      </div>`;
+  }
+  return `
+    <div class="profile-card security-card${pinOn ? '' : ' security-card--attention'}" id="pin-setup-banner">
+      <h3 class="profile-card__title">Bezpieczeństwo</h3>
+      <div class="security-row">
+        <span class="security-row__icon">${AUTH_ICON_LOCK}</span>
+        <span class="security-row__text">
+          <span class="security-row__title">PIN</span>
+          <span class="security-row__sub">${pinOn ? 'Ustawiony' : 'Ustaw — potrzebny do usuwania drużyn i zawodników'}</span>
+        </span>
+        ${pinOn && !securityPinFlow ? '<button class="security-row__btn" data-action="security-pin-change" type="button">Zmień</button>' : ''}
+      </div>
+      ${pinBody ? `<div class="security-form">${pinBody}</div>` : ''}
+      ${bioAvailable ? `
+      <div class="security-row">
+        <span class="security-row__icon security-row__icon--bio">${BIOMETRIC_ICON}</span>
+        <span class="security-row__text">
+          <span class="security-row__title">Biometria</span>
+          <span class="security-row__sub">Odcisk palca lub twarz zamiast PIN-u</span>
+        </span>
+        ${renderUiSwitch({ on: bioOn, action: bioOn ? 'remove-biometric' : 'register-biometric', label: 'Biometria' })}
+      </div>` : ''}
+      ${provider === 'google' ? `
+      <div class="security-row">
+        <span class="security-row__icon">${SECURITY_ICON_GOOGLE}</span>
+        <span class="security-row__text">
+          <span class="security-row__title">Konto Google</span>
+          <span class="security-row__sub">${escAttr(email)}</span>
+        </span>
+        <button class="security-row__btn" data-action="open-change-google" type="button">Zmień</button>
+      </div>` : ''}
     </div>`;
-}
-
-function renderPinSetupModal() {
-  return '';
 }
 
 function renderPinRemoveFields() {
@@ -17215,20 +17235,20 @@ function renderPinRemoveFields() {
   if (cloudUser && provider === 'email') {
     return `
       <label class="confirm-sheet__field">
-        <span class="confirm-sheet__label">Hasło do konta (potwierdzenie)</span>
+        <span class="confirm-sheet__label">Hasło do konta</span>
         <input class="profile-card__input" id="pin-remove-password" type="password" autocomplete="current-password" placeholder="Hasło">
       </label>`;
   }
   if (cloudUser?.email) {
     return `
       <label class="confirm-sheet__field">
-        <span class="confirm-sheet__label">Twój adres e-mail (potwierdzenie)</span>
+        <span class="confirm-sheet__label">Twój e-mail</span>
         <input class="profile-card__input" id="pin-remove-email" type="email" autocomplete="email" placeholder="adres@email.com">
       </label>`;
   }
   return `
     <label class="confirm-sheet__field">
-      <span class="confirm-sheet__label">Twoje imię wyświetlane (potwierdzenie)</span>
+      <span class="confirm-sheet__label">Twoje imię w aplikacji</span>
       <input class="profile-card__input" id="pin-remove-name" type="text" autocomplete="off" placeholder="Dokładnie jak w profilu">
     </label>`;
 }
@@ -17252,50 +17272,6 @@ async function verifyPinRemovalIdentity() {
   if (!player?.displayName || name.toLowerCase() !== player.displayName.toLowerCase()) {
     throw new Error('Wpisz swoje imię wyświetlane, aby potwierdzić');
   }
-}
-
-function renderLoginSettingsModal() {
-  if (!loginSettingsOpen) return '';
-  const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
-  const bioBlock = renderBiometricCard(cloudUser);
-  const pinRemoveBlock = hasPin() ? `
-        <div class="login-settings__remove-pin">
-          <p class="confirm-sheet__hint">Nie pamiętasz PIN lub chcesz go wyłączyć? Usuń go i ustaw nowy poniżej.</p>
-          ${renderPinRemoveFields()}
-          <button class="btn btn--outline btn--full" data-action="confirm-remove-pin" type="button">Usuń PIN</button>
-        </div>
-  ` : '';
-  return `
-    <div class="confirm-sheet" data-confirm="login-settings">
-      <button class="confirm-sheet__backdrop" data-action="close-login-settings" type="button" aria-label="Zamknij"></button>
-      <div class="confirm-sheet__panel">
-        <h3 class="confirm-sheet__title">Ustawienia logowania</h3>
-        <p class="confirm-sheet__hint">PIN i biometria służą do potwierdzania ważnych operacji w aplikacji.</p>
-        ${hasPin() ? `
-        <label class="confirm-sheet__field">
-          <span class="confirm-sheet__label">Obecny PIN</span>
-          <input class="profile-card__input pin-input" id="pin-change-current" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="current-password" placeholder="••••">
-        </label>
-        <label class="confirm-sheet__field">
-          <span class="confirm-sheet__label">Nowy PIN</span>
-          <input class="profile-card__input pin-input" id="pin-change-new" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="••••">
-        </label>
-        <label class="confirm-sheet__field">
-          <span class="confirm-sheet__label">Powtórz nowy PIN</span>
-          <input class="profile-card__input pin-input" id="pin-change-confirm" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="••••">
-        </label>
-        ${loginSettingsError ? `<p class="auth-screen__error">${escAttr(loginSettingsError)}</p>` : ''}
-        <button class="btn btn--primary btn--full" data-action="confirm-change-pin" type="button" disabled id="pin-change-submit">Zmień PIN</button>
-        ${pinRemoveBlock}
-        ` : `
-        <p class="confirm-sheet__hint">Nie masz ustawionego PIN. Baner w profilu pozwala go dodać.</p>
-        `}
-        ${bioBlock ? `<div class="login-settings__bio">${bioBlock}</div>` : ''}
-        <div class="login-settings__footer">
-          <button class="btn btn--outline btn--full" data-action="close-login-settings" type="button">Zamknij</button>
-        </div>
-      </div>
-    </div>`;
 }
 
 function renderDeleteTeamModal() {
@@ -17358,7 +17334,13 @@ function updatePinSetupButton() {
   if (!btn) return;
   const pin = document.getElementById('pin-setup-new')?.value || '';
   const confirm = document.getElementById('pin-setup-confirm')?.value || '';
-  btn.disabled = !/^\d{4}$/.test(pin) || pin !== confirm;
+  setPrimaryWhenEnabled(btn, /^\d{4}$/.test(pin) && pin === confirm);
+}
+
+function setPrimaryWhenEnabled(btn, enabled) {
+  btn.disabled = !enabled;
+  btn.classList.toggle('btn--primary', enabled);
+  btn.classList.toggle('btn--secondary', !enabled);
 }
 
 function updatePinChangeButton() {
@@ -17367,7 +17349,7 @@ function updatePinChangeButton() {
   const current = document.getElementById('pin-change-current')?.value || '';
   const pin = document.getElementById('pin-change-new')?.value || '';
   const confirm = document.getElementById('pin-change-confirm')?.value || '';
-  btn.disabled = !/^\d{4}$/.test(current) || !/^\d{4}$/.test(pin) || pin !== confirm;
+  setPrimaryWhenEnabled(btn, /^\d{4}$/.test(current) && /^\d{4}$/.test(pin) && pin === confirm);
 }
 
 function updateDeleteTeamConfirmButton() {
@@ -17416,10 +17398,11 @@ async function confirmRemovePin() {
     await verifyPinRemovalIdentity();
     await clearUserPin();
     pinSetupOpen = true;
+    securityPinFlow = null;
     saveState({ immediatePush: true });
-    showToast('PIN usunięty — ustaw nowy w profilu', 'success');
-    loginSettingsOpen = false;
+    showToast('PIN usunięty — ustaw nowy', 'success');
     render();
+    requestAnimationFrame(() => document.getElementById('pin-setup-new')?.focus({ preventScroll: true }));
   } catch (err) {
     loginSettingsError = err.message || 'Nie udało się usunąć PIN';
     render();
@@ -17446,7 +17429,7 @@ async function confirmChangePin() {
     await setUserPin(pin);
     saveState();
     showToast('PIN zmieniony', 'success');
-    loginSettingsOpen = false;
+    securityPinFlow = null;
     render();
   } catch (err) {
     loginSettingsError = err.message || 'Nie udało się zmienić PIN';
@@ -17589,13 +17572,11 @@ function updateProfileNotificationsCardDOM() {
   const on = userSession.notifications;
   const btn = document.querySelector('[data-action="toggle-notifications"]');
   if (btn) {
-    btn.classList.remove('btn--primary', 'btn--secondary');
-    btn.classList.add(on ? 'btn--secondary' : 'btn--primary');
-    const svg = btn.querySelector('svg');
-    if (svg) svg.innerHTML = on ? NOTIF_ICON_OFF : NOTIF_ICON_ON;
-    const label = btn.querySelector('.notif-btn__label');
-    if (label) label.textContent = on ? 'Wyłącz powiadomienia' : 'Włącz powiadomienia';
+    btn.classList.toggle('ui-switch--on', !!on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
   }
+  const sub = document.getElementById('notif-state-sub');
+  if (sub) sub.textContent = on ? 'Włączone' : 'Wyłączone';
   const manageBtn = document.querySelector('[data-action="open-notif-manage"]');
   if (manageBtn) {
     manageBtn.hidden = !on;
@@ -17618,24 +17599,22 @@ function renderProfileNotificationsCard() {
   const on = userSession.notifications;
   const prefs = normalizeNotificationPrefs(userSession.notificationPrefs);
   const showPrefs = on && notifManageOpen;
-  const notifLabel = on ? 'Wyłącz powiadomienia' : 'Włącz powiadomienia';
-  const notifBtnClass = on ? 'btn--secondary' : 'btn--primary';
-  const notifIcon = on ? NOTIF_ICON_OFF : NOTIF_ICON_ON;
   return `
       <div class="profile-card profile-card--notifications">
-        <h3 class="profile-card__title">Powiadomienia</h3>
-        <p class="profile-card__desc">Powiadomienia push (także gdy aplikacja jest otwarta) oraz lista w centrum powiadomień obok avatara.</p>
-        <button class="btn ${notifBtnClass} btn--full" data-action="toggle-notifications" type="button">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${notifIcon}</svg>
-          <span class="notif-btn__label">${notifLabel}</span>
-        </button>
+        <div class="security-row security-row--head">
+          <span class="security-row__icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${NOTIF_ICON_ON}</svg></span>
+          <span class="security-row__text">
+            <span class="security-row__title">Powiadomienia</span>
+            <span class="security-row__sub" id="notif-state-sub">${on ? 'Włączone' : 'Wyłączone'}</span>
+          </span>
+          ${renderUiSwitch({ on, action: 'toggle-notifications', label: 'Powiadomienia' })}
+        </div>
         <button class="btn btn--full profile-notif-manage${showPrefs ? ' profile-notif-manage--open' : ''}" data-action="open-notif-manage" type="button" aria-expanded="${showPrefs ? 'true' : 'false'}"${on ? '' : ' hidden disabled'}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-          <span class="profile-notif-manage__label">Zarządzaj powiadomieniami</span>
+          <span class="profile-notif-manage__label">Rodzaje powiadomień</span>
           <svg class="profile-notif-manage__chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="notif-prefs" id="notif-prefs-panel"${showPrefs ? '' : ' hidden'}>
-          <p class="notif-prefs__lead">Wybierz, o czym chcesz dostawać powiadomienia push i wpisy w centrum powiadomień.</p>
           ${NOTIFICATION_PREF_GROUPS.map(g => `
             <label class="notif-prefs__row">
               <input class="notif-prefs__checkbox" type="checkbox" data-action="toggle-notif-pref" data-pref-key="${g.key}"${prefs[g.key] ? ' checked' : ''}>
@@ -17678,7 +17657,7 @@ function renderProfile() {
   return `
     <div class="profile-panel sub-screen">
       ${renderProfileSyncBadge()}
-      ${renderPinSetupBanner()}
+      ${hasPin() ? '' : renderSecurityCard(cloudUser)}
       <div class="profile-card">
         <div class="profile-card__avatar-row">
           <div class="profile-avatar-stack">
@@ -17692,7 +17671,6 @@ function renderProfile() {
               </button>
             ` : ''}
           </div>
-          <p class="profile-card__desc profile-card__desc--center">Kliknij ikonę aparatu, aby zmienić avatar.</p>
         </div>
       </div>
 
@@ -17708,12 +17686,7 @@ function renderProfile() {
 
       ${renderProfileNotificationsCard()}
 
-      ${userSession.loggedIn ? `
-        <button class="btn btn--outline btn--full" data-action="open-login-settings" type="button">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-          Ustawienia logowania
-        </button>
-      ` : ''}
+      ${hasPin() ? renderSecurityCard(cloudUser) : ''}
 
       <button class="btn btn--outline btn--full" data-action="logout" type="button">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
@@ -17737,8 +17710,6 @@ function renderProfile() {
       ${renderResetStatsModal()}
       ${renderDeleteAccountModal()}
       ${renderChangeGoogleModal()}
-      ${renderLoginSettingsModal()}
-      ${renderPinSetupModal()}
     </div>
   `;
 }
@@ -17901,7 +17872,7 @@ function mountForgotPasswordOverlay() {
     <button class="confirm-sheet__backdrop" data-action="close-forgot-password" type="button" aria-label="Zamknij"></button>
     <div class="confirm-sheet__panel">
       <h3 class="confirm-sheet__title">Reset hasła</h3>
-      <p class="confirm-sheet__lead">Podaj e-mail przypisany do zawodnika w lidze. Wyślemy link do ustawienia nowego hasła.</p>
+      <p class="confirm-sheet__lead">Wyślemy link do ustawienia nowego hasła.</p>
       <label class="confirm-sheet__field">
         <span class="confirm-sheet__label">E-mail</span>
         <input class="profile-card__input" id="forgot-password-email" type="email" inputmode="email" autocapitalize="none" autocomplete="email" placeholder="np. jan@example.com" value="${escAttr(document.getElementById('auth-email')?.value || '')}">
@@ -19035,16 +19006,25 @@ content?.addEventListener('click', async e => {
     return;
   }
 
-  if (e.target.closest('[data-action="open-login-settings"]')) {
-    loginSettingsOpen = true;
+  const pinFlowBtn = e.target.closest('[data-action="security-pin-change"], [data-action="security-pin-forgot"], [data-action="security-pin-cancel"]');
+  if (pinFlowBtn) {
+    const a = pinFlowBtn.dataset.action;
+    securityPinFlow = a === 'security-pin-change' ? 'change' : a === 'security-pin-forgot' ? 'forgot' : null;
     loginSettingsError = '';
     render();
+    if (securityPinFlow) {
+      requestAnimationFrame(() => {
+        const first = document.querySelector('.security-form input');
+        first?.focus({ preventScroll: true });
+        document.getElementById('pin-setup-banner')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
     return;
   }
 
-  if (e.target.closest('[data-action="close-login-settings"]')) {
-    loginSettingsOpen = false;
-    loginSettingsError = '';
+  if (e.target.closest('[data-action="open-change-google"]')) {
+    changeGoogleOpen = true;
+    changeGoogleError = '';
     render();
     return;
   }
@@ -21391,19 +21371,8 @@ content?.addEventListener('submit', async e => {
   authFormHandling = true;
   try {
     if (profileAuthMode === 'register') {
-      const pin = form.querySelector('#auth-pin')?.value || '';
-      const pinConfirm = form.querySelector('#auth-pin-confirm')?.value || '';
-      if (!/^\d{4}$/.test(pin)) {
-        profileAuthError = 'PIN musi mieć dokładnie 4 cyfry';
-        render();
-        return;
-      }
-      if (pin !== pinConfirm) {
-        profileAuthError = 'PIN-y nie są identyczne';
-        render();
-        return;
-      }
-      await completeEmailRegistration(email, password, pin);
+      // v353: PIN ustawia się potem w profilu — tak samo jak przy Google
+      await completeEmailRegistration(email, password, null);
     } else {
       const data = await BadmintonCloud.signInWithEmail(email, password);
       await finishAuthSession(data.user);

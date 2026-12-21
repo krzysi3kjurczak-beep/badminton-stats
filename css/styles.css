@@ -10919,3 +10919,46 @@ body {
 .match-filters.match-filters--open { border-top-right-radius: 4px; }
 .match-filters.match-filters--open::before,
 .match-filters.match-filters--open::after { right: 7px; }
+
+/* v353: przełącznik i karta Bezpieczeństwo */
+.ui-switch {
+  position: relative; flex-shrink: 0; width: 46px; height: 28px; padding: 0;
+  border: 1px solid var(--border-strong); border-radius: 999px;
+  background: var(--bg); cursor: pointer; transition: background 0.18s, border-color 0.18s;
+}
+.ui-switch__knob {
+  position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--text-secondary); transition: transform 0.18s, background 0.18s;
+}
+.ui-switch--on { background: rgba(61, 214, 140, 0.22); border-color: var(--accent); }
+.ui-switch--on .ui-switch__knob { transform: translateX(18px); background: var(--accent); }
+.security-card--attention { border-color: rgba(61, 214, 140, 0.55); }
+.security-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.security-row + .security-row, .security-form + .security-row { border-top: 1px solid var(--border); }
+.security-row--head { padding-top: 0; }
+.profile-card__title + .security-row { padding-top: 2px; }
+.security-row__icon {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 36px; height: 36px; border-radius: 10px; background: var(--bg); color: var(--text-secondary);
+}
+.security-row__icon--bio .biometric-icon img { width: 22px; height: 22px; }
+.security-row__text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.security-row__title { font-weight: 600; font-size: 0.92rem; }
+.security-row__sub { font-size: 0.78rem; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.security-card--attention .security-row__sub { white-space: normal; }
+.security-row__btn {
+  flex-shrink: 0; min-height: 34px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: transparent; color: var(--text-primary);
+  font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+}
+.security-form { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 12px; }
+.security-form .confirm-sheet__field { margin: 0; }
+.security-form .btn { margin-top: 0; }
+.security-form__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.security-form__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.security-form__hint { margin: 0; font-size: 0.82rem; color: var(--text-secondary); }
+.security-form__link {
+  align-self: center; padding: 6px 10px; border: 0; background: none;
+  color: var(--text-secondary); font: inherit; font-size: 0.82rem; text-decoration: underline; cursor: pointer;
+}
+.profile-card--notifications .profile-notif-manage { margin-top: 4px; }
