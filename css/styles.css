@@ -11017,3 +11017,40 @@ body {
 
 .onboard__card .auth-screen__divider { margin: 6px 0 2px; }
 .profile-card__label--name { margin-top: 14px; }
+
+/* v356: powiadomienia — rodzaje jako przełączniki */
+.profile-notif-kinds {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  margin-top: 4px; padding: 12px 0 6px; border: 0; border-top: 1px solid var(--border);
+  background: none; color: var(--text-secondary); font: inherit; font-size: 0.86rem; font-weight: 600; cursor: pointer;
+}
+.profile-notif-kinds svg { transition: transform 0.18s; }
+.profile-notif-kinds--open svg { transform: rotate(180deg); }
+.security-row--sub { padding: 8px 0; }
+.security-row--sub + .security-row--sub { border-top: 0; }
+.security-row__sub--wrap { white-space: normal; }
+/* v356: okno nad klawiaturą */
+.confirm-sheet { padding-bottom: var(--kb-inset, 0px); transition: padding-bottom 0.15s; }
+.confirm-sheet__panel { max-height: calc(100dvh - var(--kb-inset, 0px) - 16px); }
+/* v356: bez kwadratowej ramki po wyborze zdjęcia */
+.profile-panel__avatar-wrap { -webkit-tap-highlight-color: transparent; }
+.profile-panel__avatar-wrap:focus:not(:focus-visible) { outline: none; }
+/* v356: kadrowanie zdjęcia */
+.crop-sheet {
+  position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(5, 8, 12, 0.92);
+}
+.crop-sheet__panel { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 16px; }
+.crop-sheet__title { margin: 0; text-align: center; font-size: 1.1rem; }
+.crop-stage {
+  position: relative; width: min(100%, 340px); aspect-ratio: 1; margin: 0 auto; overflow: hidden;
+  border-radius: var(--radius-md); background: #000; touch-action: none; cursor: grab; user-select: none;
+}
+.crop-stage__img { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.crop-stage__mask {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 0 999px rgba(5, 8, 12, 0.6); border: 2px solid rgba(255, 255, 255, 0.85);
+}
+.crop-sheet__zoom { width: min(100%, 340px); margin: 0 auto; accent-color: var(--accent); }
+.crop-sheet__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.crop-sheet__actions .btn { margin: 0; }

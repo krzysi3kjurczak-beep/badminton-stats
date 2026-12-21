@@ -415,6 +415,12 @@ let changeGoogleOpen = false;
 let changeGoogleError = '';
 let securityPinFlow = null; // v355: null | 'change-current' | 'change-new' | 'forgot' — osobne okno
 let pinChangeVerified = false;
+let lastProfileRenderKey = null;
+function profileRenderKey(html) {
+  return String(html)
+    .replace(/<div class="profile-sync-wrap"[\s\S]*?<\/button>/, '')
+    .replace(/<img [^>]*class="[^"]*avatar[^"]*"[^>]*>/g, m => m.replace(/\?[^"]*"/, '"'));
+}
 const OPEN_PROFILE_AFTER_LOGIN_KEY = 'badminton-open-profile-after-login';
 let notifManageOpen = false;
 let loginSettingsError = '';
@@ -3240,7 +3246,7 @@ const NOTIFICATION_TYPE_CATEGORIES = {
 };
 
 function defaultNotificationPrefs() {
-  return { invites: true, plans: true, matches: true, referee: true };
+  return { invites: true, plans: true, matches: true, referee: true, push: true };
 }
 
 function normalizeNotificationPrefs(raw) {
@@ -3250,6 +3256,7 @@ function normalizeNotificationPrefs(raw) {
     if (typeof raw[g.key] === 'boolean') out[g.key] = raw[g.key];
   });
   out.referee = true;
+  if (typeof raw.push === 'boolean') out.push = raw.push;
   return out;
 }
 
@@ -3732,8 +3739,13 @@ async function dispatchPlanPush(playerIds, payload) {
   return BadmintonPush.sendWebPush(playerIds, payload);
 }
 
+function isPushDeliveryOn() {
+  return normalizeNotificationPrefs(userSession.notificationPrefs).push !== false;
+}
+
 async function showLocalPlanPush(notif) {
   if (!userSession.notifications || !userSession.loggedIn) return;
+  if (!isPushDeliveryOn()) return;
   if (!shouldDeliverNotificationToPlayer(notif.type, notif.playerId)) return;
   if (typeof BadmintonPush === 'undefined') return;
   if (Notification.permission !== 'granted') return;
@@ -3770,6 +3782,7 @@ function removePushSubscriptionFromLeague() {
 
 async function refreshPushSubscriptionIfEnabled() {
   if (!userSession.notifications || !hasAuthAccount()) return;
+  if (!isPushDeliveryOn()) return;
   if (typeof BadmintonPush === 'undefined' || !BadmintonPush.isSupported()) return;
   if (Notification.permission !== 'granted') return;
   const sub = await BadmintonPush.subscribePush();
@@ -3799,6 +3812,35 @@ async function enableAppNotifications() {
   syncNotificationPrefsToPlayer();
   saveState({ immediatePush: true });
   showToast('Powiadomienia włączone', 'success');
+  return true;
+}
+
+/** v356: powiadomienia tylko w aplikacji — bez zgody systemu i bez push. */
+function enableInAppNotificationsOnly() {
+  userSession.notifications = true;
+  userSession.notificationPrefs = { ...normalizeNotificationPrefs(userSession.notificationPrefs), push: false };
+  syncNotificationPrefsToPlayer();
+  saveState({ immediatePush: true });
+}
+
+async function setPushDelivery(on) {
+  const prefs = normalizeNotificationPrefs(userSession.notificationPrefs);
+  if (on) {
+    userSession.notificationPrefs = { ...prefs, push: true };
+    const ok = await enableAppNotifications();
+    if (!ok) {
+      userSession.notificationPrefs = { ...normalizeNotificationPrefs(userSession.notificationPrefs), push: false };
+      syncNotificationPrefsToPlayer();
+      saveState();
+    }
+    return ok;
+  }
+  userSession.notificationPrefs = { ...prefs, push: false };
+  if (typeof BadmintonPush !== 'undefined') await BadmintonPush.unsubscribePush().catch(() => {});
+  removePushSubscriptionFromLeague();
+  syncNotificationPrefsToPlayer();
+  saveState({ immediatePush: true });
+  showToast('Tylko w aplikacji', 'info');
   return true;
 }
 
@@ -9009,8 +9051,159 @@ function renderSideAvatars(m, side, sizeClass = 'avatar-sm', opts = {}) {
  * v319: zdjęcie z pliku → zmniejszone → wysłane do Supabase Storage (URL).
  * Bez sesji / bez sieci zostaje data URL (jak dawniej) — migrateInlineAvatarsToStorage przeniesie je później.
  */
+
+// ===== v356: okna od dołu nad klawiaturą telefonu =====
+function updateKeyboardInset() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  document.documentElement.style.setProperty('--kb-inset', `${inset > 60 ? inset : 0}px`);
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', updateKeyboardInset);
+  window.visualViewport.addEventListener('scroll', updateKeyboardInset);
+}
+function focusSheetField(el) {
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 320);
+}
+document.addEventListener('focusin', e => {
+  const el = e.target;
+  if (!el?.matches?.('.confirm-sheet input, .confirm-sheet textarea')) return;
+  setTimeout(() => {
+    updateKeyboardInset();
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, 320);
+});
+
+// ===== v356: kadrowanie zdjęcia (przesuń, przybliż) w osobnym oknie =====
+function openAvatarCropper(file) {
+  return new Promise((resolve, reject) => {
+    const srcUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(srcUrl); reject(new Error('Nie udało się wczytać zdjęcia')); };
+    img.onload = () => {
+      const root = document.createElement('div');
+      root.className = 'crop-sheet';
+      root.innerHTML = `
+        <div class="crop-sheet__panel" role="dialog" aria-modal="true" aria-label="Ustaw zdjęcie">
+          <h3 class="crop-sheet__title">Ustaw zdjęcie</h3>
+          <div class="crop-stage"><img class="crop-stage__img" alt="" draggable="false"><span class="crop-stage__mask"></span></div>
+          <input class="crop-sheet__zoom" type="range" min="1" max="4" step="0.01" value="1" aria-label="Przybliżenie">
+          <div class="crop-sheet__actions">
+            <button class="btn btn--outline" data-crop="cancel" type="button">Anuluj</button>
+            <button class="btn btn--primary" data-crop="ok" type="button">Gotowe</button>
+          </div>
+        </div>`;
+      document.body.appendChild(root);
+      const stage = root.querySelector('.crop-stage');
+      const view = root.querySelector('.crop-stage__img');
+      const zoomEl = root.querySelector('.crop-sheet__zoom');
+      view.src = srcUrl;
+      const W = img.naturalWidth;
+      const H = img.naturalHeight;
+      const S = stage.clientWidth || 300;
+      const base = Math.max(S / W, S / H);
+      let zoom = 1;
+      let x = (S - W * base) / 2;
+      let y = (S - H * base) / 2;
+      const scale = () => base * zoom;
+      const clamp = () => {
+        const sc = scale();
+        x = Math.min(0, Math.max(S - W * sc, x));
+        y = Math.min(0, Math.max(S - H * sc, y));
+      };
+      const draw = () => {
+        clamp();
+        view.style.width = `${W}px`;
+        view.style.height = `${H}px`;
+        view.style.transform = `translate(${x}px, ${y}px) scale(${scale()})`;
+        zoomEl.value = String(zoom);
+      };
+      const zoomAt = (newZoom, cx, cy) => {
+        const old = scale();
+        zoom = Math.min(4, Math.max(1, newZoom));
+        const k = scale() / old;
+        x = cx - (cx - x) * k;
+        y = cy - (cy - y) * k;
+        draw();
+      };
+      draw();
+      const pts = new Map();
+      let lastDist = 0;
+      let lastMid = null;
+      const local = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+      stage.addEventListener('pointerdown', e => {
+        stage.setPointerCapture?.(e.pointerId);
+        pts.set(e.pointerId, local(e));
+        lastDist = 0;
+        lastMid = null;
+      });
+      stage.addEventListener('pointermove', e => {
+        if (!pts.has(e.pointerId)) return;
+        const prev = pts.get(e.pointerId);
+        const cur = local(e);
+        pts.set(e.pointerId, cur);
+        if (pts.size === 1) {
+          x += cur.x - prev.x;
+          y += cur.y - prev.y;
+          draw();
+        } else if (pts.size >= 2) {
+          const [a, b] = [...pts.values()];
+          const dist = Math.hypot(a.x - b.x, a.y - b.y);
+          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          if (lastDist && lastMid) {
+            x += mid.x - lastMid.x;
+            y += mid.y - lastMid.y;
+            zoomAt(zoom * (dist / lastDist), mid.x, mid.y);
+          }
+          lastDist = dist;
+          lastMid = mid;
+        }
+      });
+      const up = e => { pts.delete(e.pointerId); lastDist = 0; lastMid = null; };
+      stage.addEventListener('pointerup', up);
+      stage.addEventListener('pointercancel', up);
+      stage.addEventListener('wheel', e => {
+        e.preventDefault();
+        const p = local(e);
+        zoomAt(zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08), p.x, p.y);
+      }, { passive: false });
+      zoomEl.addEventListener('input', () => zoomAt(parseFloat(zoomEl.value) || 1, S / 2, S / 2));
+      const finish = result => {
+        URL.revokeObjectURL(srcUrl);
+        document.removeEventListener('keydown', onKey);
+        root.remove();
+        resolve(result);
+      };
+      const onKey = e => { if (e.key === 'Escape') finish(null); };
+      document.addEventListener('keydown', onKey);
+      root.addEventListener('click', e => {
+        const btn = e.target.closest('[data-crop]');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (btn.dataset.crop === 'cancel') { finish(null); return; }
+        const out = AVATAR_MAX_PX;
+        const canvas = document.createElement('canvas');
+        canvas.width = out;
+        canvas.height = out;
+        const sc = scale();
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, -x / sc, -y / sc, S / sc, S / sc, 0, 0, out, out);
+        finish(canvas.toDataURL('image/jpeg', 0.88));
+      });
+    };
+    img.src = srcUrl;
+  });
+}
+
 async function prepareAvatarFromFile(file) {
-  const dataUrl = await resizeAvatarFile(file);
+  document.activeElement?.blur?.();
+  const dataUrl = await openAvatarCropper(file);
+  if (!dataUrl) return null;
   return storeAvatarInCloud(dataUrl);
 }
 
@@ -17224,6 +17417,15 @@ function renderSecurityCard(cloudUser) {
   return `
     <div class="profile-card security-card${pinOn ? '' : ' security-card--attention'}" id="pin-setup-banner">
       <h3 class="profile-card__title">Bezpieczeństwo</h3>
+      ${provider === 'google' ? `
+      <div class="security-row">
+        <span class="security-row__icon">${SECURITY_ICON_GOOGLE}</span>
+        <span class="security-row__text">
+          <span class="security-row__title">Konto Google</span>
+          <span class="security-row__sub">${escAttr(email)}</span>
+        </span>
+        <button class="security-row__btn" data-action="open-change-google" type="button">Zmień</button>
+      </div>` : ''}
       <div class="security-row">
         <span class="security-row__icon">${AUTH_ICON_LOCK}</span>
         <span class="security-row__text">
@@ -17238,23 +17440,22 @@ function renderSecurityCard(cloudUser) {
         <span class="security-row__icon security-row__icon--bio">${BIOMETRIC_ICON}</span>
         <span class="security-row__text">
           <span class="security-row__title">Biometria</span>
-          <span class="security-row__sub">Odcisk palca lub twarz zamiast PIN-u</span>
+          <span class="security-row__sub">Odcisk palca zamiast PIN-u</span>
         </span>
         ${renderUiSwitch({ on: bioOn, action: bioOn ? 'remove-biometric' : 'register-biometric', label: 'Biometria' })}
-      </div>` : ''}
-      ${provider === 'google' ? `
-      <div class="security-row">
-        <span class="security-row__icon">${SECURITY_ICON_GOOGLE}</span>
-        <span class="security-row__text">
-          <span class="security-row__title">Konto Google</span>
-          <span class="security-row__sub">${escAttr(email)}</span>
-        </span>
-        <button class="security-row__btn" data-action="open-change-google" type="button">Zmień</button>
       </div>` : ''}
     </div>`;
 }
 
 /** v355: zmiana PIN-u w osobnym oknie — najpierw obecny PIN, dopiero potem nowy. */
+function updateSecurityCardDOM() {
+  const card = document.getElementById('pin-setup-banner');
+  if (!card) { render(); return; }
+  const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
+  card.outerHTML = renderSecurityCard(cloudUser);
+  updatePinSetupButton();
+}
+
 function renderPinChangeModal() {
   if (!securityPinFlow || !hasPin()) return '';
   const err = loginSettingsError ? `<p class="auth-screen__error">${escAttr(loginSettingsError)}</p>` : '';
@@ -17431,13 +17632,13 @@ async function confirmPinChangeCurrent() {
   if (!(await verifyUserPin(current))) {
     loginSettingsError = 'Nieprawidłowy PIN';
     render();
-    requestAnimationFrame(() => document.getElementById('pin-change-current')?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => focusSheetField(document.getElementById('pin-change-current')));
     return;
   }
   pinChangeVerified = true;
   securityPinFlow = 'change-new';
   render();
-  requestAnimationFrame(() => document.getElementById('pin-change-new')?.focus({ preventScroll: true }));
+  requestAnimationFrame(() => focusSheetField(document.getElementById('pin-change-new')));
 }
 
 function updateDeleteTeamConfirmButton() {
@@ -17660,35 +17861,16 @@ function updateChangeGoogleConfirmButton() {
 const NOTIF_ICON_ON = '<path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/>';
 const NOTIF_ICON_OFF = '<path d="M13.73 21a2 2 0 01-3.46 0M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><line x1="1" y1="1" x2="23" y2="23"/>';
 
+const NOTIF_ICON_PHONE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>';
+
 function updateProfileNotificationsCardDOM() {
-  const on = userSession.notifications;
-  const btn = document.querySelector('[data-action="toggle-notifications"]');
-  if (btn) {
-    btn.classList.toggle('ui-switch--on', !!on);
-    btn.setAttribute('aria-checked', on ? 'true' : 'false');
-  }
-  const sub = document.getElementById('notif-state-sub');
-  if (sub) sub.textContent = on ? 'Włączone' : 'Wyłączone';
-  const manageBtn = document.querySelector('[data-action="open-notif-manage"]');
-  if (manageBtn) {
-    manageBtn.hidden = !on;
-    manageBtn.disabled = !on;
-    manageBtn.classList.toggle('profile-notif-manage--open', on && notifManageOpen);
-    manageBtn.setAttribute('aria-expanded', on && notifManageOpen ? 'true' : 'false');
-  }
-  const panel = document.getElementById('notif-prefs-panel');
-  if (panel) {
-    panel.hidden = !on || !notifManageOpen;
-    const prefs = normalizeNotificationPrefs(userSession.notificationPrefs);
-    NOTIFICATION_PREF_GROUPS.forEach(g => {
-      const cb = panel.querySelector(`[data-pref-key="${g.key}"]`);
-      if (cb) cb.checked = !!prefs[g.key];
-    });
-  }
+  const card = document.querySelector('.profile-card--notifications');
+  if (!card) return;
+  card.outerHTML = renderProfileNotificationsCard();
 }
 
 function renderProfileNotificationsCard() {
-  const on = userSession.notifications;
+  const on = !!userSession.notifications;
   const prefs = normalizeNotificationPrefs(userSession.notificationPrefs);
   const showPrefs = on && notifManageOpen;
   return `
@@ -17697,26 +17879,31 @@ function renderProfileNotificationsCard() {
           <span class="security-row__icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${NOTIF_ICON_ON}</svg></span>
           <span class="security-row__text">
             <span class="security-row__title">Powiadomienia</span>
-            <span class="security-row__sub" id="notif-state-sub">${on ? 'Włączone' : 'Wyłączone'}</span>
+            <span class="security-row__sub">${on ? 'Włączone' : 'Wyłączone'}</span>
           </span>
           ${renderUiSwitch({ on, action: 'toggle-notifications', label: 'Powiadomienia' })}
         </div>
-        <button class="btn btn--full profile-notif-manage${showPrefs ? ' profile-notif-manage--open' : ''}" data-action="open-notif-manage" type="button" aria-expanded="${showPrefs ? 'true' : 'false'}"${on ? '' : ' hidden disabled'}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-          <span class="profile-notif-manage__label">Rodzaje powiadomień</span>
-          <svg class="profile-notif-manage__chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="notif-prefs" id="notif-prefs-panel"${showPrefs ? '' : ' hidden'}>
-          ${NOTIFICATION_PREF_GROUPS.map(g => `
-            <label class="notif-prefs__row">
-              <input class="notif-prefs__checkbox" type="checkbox" data-action="toggle-notif-pref" data-pref-key="${g.key}"${prefs[g.key] ? ' checked' : ''}>
-              <span class="notif-prefs__text">
-                <span class="notif-prefs__label">${escAttr(g.label)}</span>
-                <span class="notif-prefs__desc">${escAttr(g.desc)}</span>
-              </span>
-            </label>
-          `).join('')}
+        ${on ? `
+        <div class="security-row">
+          <span class="security-row__icon">${NOTIF_ICON_PHONE}</span>
+          <span class="security-row__text">
+            <span class="security-row__title">Na telefon</span>
+            <span class="security-row__sub">${prefs.push ? 'Także gdy aplikacja jest zamknięta' : 'Tylko w aplikacji'}</span>
+          </span>
+          ${renderUiSwitch({ on: prefs.push, action: 'toggle-notif-push', label: 'Powiadomienia na telefon' })}
         </div>
+        <button class="profile-notif-kinds${showPrefs ? ' profile-notif-kinds--open' : ''}" data-action="open-notif-manage" type="button" aria-expanded="${showPrefs ? 'true' : 'false'}">
+          <span>Rodzaje powiadomień</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        ${showPrefs ? NOTIFICATION_PREF_GROUPS.map(g => `
+        <div class="security-row security-row--sub">
+          <span class="security-row__text">
+            <span class="security-row__title">${escAttr(g.label)}</span>
+            <span class="security-row__sub security-row__sub--wrap">${escAttr(g.desc)}</span>
+          </span>
+          ${renderUiSwitch({ on: !!prefs[g.key], action: 'toggle-notif-pref', label: g.label }).replace('data-action', `data-pref-key="${g.key}" data-action`)}
+        </div>`).join('') : ''}` : ''}
       </div>`;
 }
 
@@ -18293,7 +18480,15 @@ function render() {
   if (profileOpen) {
     if (needsPinSetup()) pinSetupOpen = true;
     authWantsProfile = false;
-    content.innerHTML = renderProfile();
+    // v356: tło (synchronizacja) nie przebudowuje profilu, gdy nic się nie zmieniło — bez migania i utraty wpisanych pól
+    const profileHtml = renderProfile();
+    const profileKey = profileRenderKey(profileHtml);
+    if (profileKey !== lastProfileRenderKey || !content.querySelector('.profile-panel')) {
+      content.innerHTML = profileHtml;
+      lastProfileRenderKey = profileKey;
+    } else {
+      updateProfileSyncBadgeDOM();
+    }
     mountForgotPasswordOverlay();
     setSubtitle(profileSubtitleKey());
     playersFabMenuOpen = false;
@@ -19310,7 +19505,7 @@ content?.addEventListener('click', async e => {
     loginSettingsError = '';
     render();
     if (securityPinFlow) {
-      requestAnimationFrame(() => document.querySelector('[data-confirm="pin-change"] input')?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => focusSheetField(document.querySelector('[data-confirm="pin-change"] input')));
     }
     return;
   }
@@ -19929,7 +20124,7 @@ content?.addEventListener('click', async e => {
     registerDeviceBiometric(user)
       .then(() => {
         showToast('Biometria włączona', 'success');
-        render();
+        updateSecurityCardDOM();
       })
       .catch(err => showToast(err.message || 'Nie udało się włączyć biometrii', 'error'));
     return;
@@ -19942,7 +20137,7 @@ content?.addEventListener('click', async e => {
       delete store[user.id];
       localStorage.setItem(BIOMETRIC_STORE_KEY, JSON.stringify(store));
       showToast('Biometria wyłączona', 'info');
-      render();
+      updateSecurityCardDOM();
     }
     return;
   }
@@ -20039,13 +20234,33 @@ content?.addEventListener('click', async e => {
   if (e.target.closest('[data-action="toggle-notifications"]')) {
     if (userSession.notifications) {
       void disableAppNotifications().then(() => updateProfileNotificationsCardDOM());
-    } else {
+    } else if (isPushDeliveryOn()) {
       void enableAppNotifications().then(ok => {
-        if (ok) {
-          notifManageOpen = true;
-          updateProfileNotificationsCardDOM();
-        }
+        if (!ok) enableInAppNotificationsOnly();
+        updateProfileNotificationsCardDOM();
       });
+    } else {
+      enableInAppNotificationsOnly();
+      updateProfileNotificationsCardDOM();
+    }
+    return;
+  }
+
+  if (e.target.closest('[data-action="toggle-notif-push"]')) {
+    void setPushDelivery(!isPushDeliveryOn()).then(() => updateProfileNotificationsCardDOM());
+    return;
+  }
+
+  const prefSwitch = e.target.closest('button[data-action="toggle-notif-pref"]');
+  if (prefSwitch) {
+    const key = prefSwitch.dataset.prefKey;
+    if (key && NOTIFICATION_PREF_GROUPS.some(g => g.key === key)) {
+      userSession.notificationPrefs = normalizeNotificationPrefs(userSession.notificationPrefs);
+      userSession.notificationPrefs[key] = !userSession.notificationPrefs[key];
+      syncNotificationPrefsToPlayer();
+      saveState({ immediatePush: true });
+      updateHeaderNotifBtn();
+      updateProfileNotificationsCardDOM();
     }
     return;
   }
@@ -20977,7 +21192,9 @@ avatarInput?.addEventListener('change', async e => {
   if (!file) return;
   if (!file.type.startsWith('image/')) return;
   try {
-    setUserAvatar(await prepareAvatarFromFile(file));
+    const url = await prepareAvatarFromFile(file);
+    if (!url) return;
+    setUserAvatar(url);
     saveState();
     render();
   } catch (_) {
@@ -21315,6 +21532,7 @@ if (teamAvatarInput) {
     if (!file || !file.type.startsWith('image/')) return;
     try {
       const url = await prepareAvatarFromFile(file);
+      if (!url) return;
       if (matchTeamAvatarSide && openMatchId) {
         const m = matches.find(x => x.id === openMatchId);
         if (m && canEditMatchTeamSide(m, matchTeamAvatarSide)) {
