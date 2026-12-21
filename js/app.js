@@ -405,6 +405,8 @@ let h2hTeamB = null;
 let h2hEntityView = 'players';
 let h2hPickerOpen = null;
 let statsFormatView = 'combined';
+/** v325: null = bieżący sezon (rok), 'all' = wszystkie sezony, liczba = wybrany rok. */
+let statsSeason = null;
 let h2hFormatView = 'combined';
 const DEFAULT_MATCH_FILTERS = {
   dateFrom: '',
@@ -1468,6 +1470,7 @@ function saveUiState() {
     sessionStorage.setItem(UI_STATE_KEY, JSON.stringify({
       currentTab,
       statsSubView,
+      statsSeason,
       openPlayerId: currentTab === 'players' ? openPlayerId : null,
       openTeamId: currentTab === 'players' ? openTeamId : null,
       playersRosterTab: currentTab === 'players' ? playersRosterTab : 'players',
@@ -1497,6 +1500,7 @@ function restoreUiState() {
     const data = JSON.parse(raw);
     if (data.currentTab) currentTab = data.currentTab;
     if (data.statsSubView) statsSubView = data.statsSubView;
+    if (data.statsSeason === 'all' || Number(data.statsSeason) > 0) statsSeason = data.statsSeason;
     if (data.openPlayerId && currentTab === 'players') openPlayerId = data.openPlayerId;
     else openPlayerId = null;
     if (data.openTeamId && currentTab === 'players') openTeamId = data.openTeamId;
@@ -6503,6 +6507,7 @@ function createParticipantStatsShell() {
     setsPlayed: 0,
     setsWon: 0,
     totalPoints: 0,
+    pointsAgainst: 0,
     totalPlaySec: 0,
     marginSets: 0,
     marginSum: 0,
@@ -6523,6 +6528,9 @@ function finalizeParticipantStats(raw) {
     : 0;
   s.matchWinRate = s.matchesPlayed > 0 ? Math.round((s.matchesWon / s.matchesPlayed) * 100) : null;
   s.setWinRate = s.setsPlayed > 0 ? Math.round((s.setsWon / s.setsPlayed) * 100) : null;
+  // v325: % zdobytych punktów — porównywalne między setami do 15 i do 21
+  const pointsAll = s.totalPoints + (s.pointsAgainst || 0);
+  s.pointWinRate = pointsAll > 0 ? Math.round((s.totalPoints / pointsAll) * 100) : null;
   s.avgMargin = s.marginCount > 0 ? Math.round((s.marginSum / s.marginCount) * 10) / 10 : null;
   const playMin = s.totalPlaySec / 60;
   s.tempo = playMin > 0 ? Math.round((s.totalPoints / playMin) * 10) / 10 : 0;
@@ -6571,6 +6579,7 @@ function accumulateMatchForSide(raw, m, side, { participantId, isTeam = false } 
     const pts = side === 'A' ? s.scoreA : s.scoreB;
     const opp = side === 'A' ? s.scoreB : s.scoreA;
     raw.totalPoints += pts;
+    raw.pointsAgainst += opp;
     if (pts > opp) {
       raw.setsWon++;
       const diff = pts - opp;
@@ -6595,9 +6604,9 @@ function accumulateMatchForSide(raw, m, side, { participantId, isTeam = false } 
   }
 }
 
-function computeTeamStats(teamId) {
+function computeTeamStats(teamId, pool = matches) {
   const raw = createParticipantStatsShell();
-  matches.forEach(m => {
+  pool.forEach(m => {
     const side = teamSideInMatch(teamId, m);
     if (!side) return;
     accumulateMatchForSide(raw, m, side, { isTeam: true });
@@ -8333,6 +8342,65 @@ function updateHeaderAvatar() {
   headerAvatar.innerHTML = renderAvatarHtml(player.displayName, getPlayerAvatarUrl(player.id), 'avatar-sm');
 }
 
+// v325: sezony = lata kalendarzowe (zmienna statsSeason zadeklarowana przy statsFormatView).
+function currentSeasonYear() {
+  return new Date().getFullYear();
+}
+
+function matchSeasonYear(m) {
+  const y = parseInt(String(m?.date || '').slice(0, 4), 10);
+  if (y > 1990 && y < 3000) return y;
+  const ts = Number(m?.createdAt || m?.id);
+  return ts > 1e11 ? new Date(ts).getFullYear() : currentSeasonYear();
+}
+
+function getActiveStatsSeason() {
+  if (statsSeason === 'all') return 'all';
+  const n = Number(statsSeason);
+  return Number.isFinite(n) && n > 0 ? n : currentSeasonYear();
+}
+
+function getSeasonYears() {
+  const years = new Set([currentSeasonYear()]);
+  matches.forEach(m => years.add(matchSeasonYear(m)));
+  return [...years].sort((a, b) => b - a);
+}
+
+function getStatsSeasonMatches() {
+  const season = getActiveStatsSeason();
+  return season === 'all' ? matches : matches.filter(m => matchSeasonYear(m) === season);
+}
+
+function isAllSeasonsView() {
+  return getActiveStatsSeason() === 'all';
+}
+
+function statsSeasonLabel() {
+  const season = getActiveStatsSeason();
+  return season === 'all' ? 'Wszystkie sezony' : `Sezon ${season}`;
+}
+
+/** „ w sezonie 2026” / „” — do komunikatów o braku danych. */
+function statsSeasonSuffix() {
+  const season = getActiveStatsSeason();
+  return season === 'all' ? '' : ` w sezonie ${season}`;
+}
+
+function renderSeasonBar() {
+  const active = getActiveStatsSeason();
+  const opts = [...getSeasonYears().map(y => ({ id: String(y), label: String(y) })), { id: 'all', label: 'Wszystkie' }];
+  return `
+    <div class="season-bar" role="tablist" aria-label="Sezon">
+      <span class="season-bar__label">Sezon</span>
+      <div class="season-bar__chips">
+        ${opts.map(o => {
+          const on = String(active) === o.id;
+          return `<button type="button" class="season-bar__chip${on ? ' season-bar__chip--active' : ''}" data-action="set-stats-season" data-season="${o.id}" role="tab" aria-selected="${on ? 'true' : 'false'}">${o.label}</button>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
 function computeWins() {
   const wins = {};
   players.forEach(p => { wins[p.id] = 0; });
@@ -8352,9 +8420,10 @@ function playerSideInMatch(playerId, m) {
   return null;
 }
 
-function computePlayerStats(playerId) {
+/** pool: domyślnie wszystkie mecze (logika kont/gości); widoki statystyk podają mecze sezonu. */
+function computePlayerStats(playerId, pool = matches) {
   const raw = createParticipantStatsBuckets();
-  matches.forEach(m => {
+  pool.forEach(m => {
     const side = playerSideInMatch(playerId, m);
     if (!side) return;
     accumulateParticipantStatsForPlayer(raw, m, side, playerId);
@@ -8409,12 +8478,12 @@ function pickGlobalStatsBucket(g, formatView = 'combined') {
   return g.combined;
 }
 
-function computeGlobalStats() {
+function computeGlobalStats(pool = getStatsSeasonMatches()) {
   const singles = createGlobalStatsBucket();
   const doubles = createGlobalStatsBucket();
   const combined = createGlobalStatsBucket();
   const playerIds = new Set();
-  matches.forEach(m => {
+  pool.forEach(m => {
     (m.teamA || []).forEach(id => playerIds.add(id));
     (m.teamB || []).forEach(id => playerIds.add(id));
     const isD = isDoublesMatch(m);
@@ -8422,7 +8491,7 @@ function computeGlobalStats() {
     accumulateGlobalForMatch(isD ? doubles : singles, m);
   });
   return {
-    totalMatches: matches.length,
+    totalMatches: pool.length,
     playersActive: playerIds.size,
     singles: finalizeGlobalStatsBucket(singles),
     doubles: finalizeGlobalStatsBucket(doubles),
@@ -8444,7 +8513,7 @@ function computeH2HStats(idA, idB) {
     doubles: { a: createParticipantStatsShell(), b: createParticipantStatsShell() },
     combined: { a: createParticipantStatsShell(), b: createParticipantStatsShell() },
   };
-  matches.forEach(m => {
+  getStatsSeasonMatches().forEach(m => {
     if (!playersOpposedInMatch(idA, idB, m)) return;
     raw.matches.push(m);
     const sideA = playerSideInMatch(idA, m);
@@ -8510,7 +8579,7 @@ function computeTeamH2HStats(idA, idB) {
     a: createParticipantStatsShell(),
     b: createParticipantStatsShell(),
   };
-  matches.forEach(m => {
+  getStatsSeasonMatches().forEach(m => {
     if (!isDoublesMatch(m)) return;
     if (!teamsOpposedInMatch(idA, idB, m)) return;
     raw.matches.push(m);
@@ -9212,6 +9281,7 @@ function buildMatchTimelineSegments(m) {
 const STAT_HELP_TEXTS = {
   'Skuteczność meczów': 'Stosunek wygranych meczów do rozegranych.',
   'Skuteczność setów': 'Stosunek wygranych setów do rozegranych.',
+  'Zdobyte punkty': 'Procent wszystkich punktów rozegranych w setach, które zdobyła ta strona. Porównywalne między setami do 15 i dawnymi do 21.',
   'Tempo (pkt/min)': 'Punkty na minutę realnej gry.',
   'Sety na przewadze': 'Sety rozstrzygnięte na przewagi — od 14:14 (np. 16:14, 21:20); w starych meczach do 21 — od 20:20.',
   'Wygrane z lotką': 'Sety wygrane, gdy strona zaczynała set przy serwisie.',
@@ -11187,7 +11257,7 @@ function softUpdatePlayerDetail(playerId) {
     render();
     return;
   }
-  const fullStats = computePlayerStats(playerId);
+  const fullStats = computePlayerStats(playerId, getStatsSeasonMatches());
   const stats = pickParticipantStatsBucket(fullStats, statsFormatView);
   const pointsLabel = statsFormatView === 'singles' ? 'Punkty w singlu'
     : statsFormatView === 'doubles' ? 'Punkty w deblu' : 'Punkty łącznie';
@@ -11200,6 +11270,7 @@ function softUpdatePlayerDetail(playerId) {
     'Wygrane sety': stats.setsWon,
     'Skuteczność meczów': stats.matchWinRate != null ? `${stats.matchWinRate}%` : undefined,
     'Skuteczność setów': stats.setWinRate != null ? `${stats.setWinRate}%` : undefined,
+    'Zdobyte punkty': stats.pointWinRate != null ? `${stats.pointWinRate}%` : undefined,
     'Punkty łącznie': stats.totalPoints,
     'Punkty w singlu': stats.totalPoints,
     'Punkty w deblu': stats.totalPoints,
@@ -11945,18 +12016,19 @@ function resolveEntityHistoryBaseMatches(meta) {
 
 function resolveEntityHistoryBaseMatchesUnsorted(meta) {
   if (!meta) return [];
+  const pool = getStatsSeasonMatches(); // v325: historia w profilu/konfrontacji = wybrany sezon
   if (meta.type === 'player') {
-    return matches.filter(m => playerSideInMatch(meta.playerId, m));
+    return pool.filter(m => playerSideInMatch(meta.playerId, m));
   }
   if (meta.type === 'team') {
-    return matches.filter(m => teamSideInMatch(meta.teamId, m));
+    return pool.filter(m => teamSideInMatch(meta.teamId, m));
   }
   if (meta.type === 'h2h-player') {
-    const base = matches.filter(m => playersOpposedInMatch(meta.idA, meta.idB, m));
+    const base = pool.filter(m => playersOpposedInMatch(meta.idA, meta.idB, m));
     return filterMatchesByStatsFormat(base, meta.formatView ?? h2hFormatView);
   }
   if (meta.type === 'h2h-team') {
-    return matches.filter(m => isDoublesMatch(m) && teamsOpposedInMatch(meta.idA, meta.idB, m));
+    return pool.filter(m => isDoublesMatch(m) && teamsOpposedInMatch(meta.idA, meta.idB, m));
   }
   return [];
 }
@@ -12978,13 +13050,14 @@ function syncStatsFormatToggleButtons(activeView, actionName = 'set-stats-format
 }
 
 function playerDetailStatsDesc() {
-  if (statsFormatView === 'singles') return 'Statystyki z meczów singlowych.';
-  if (statsFormatView === 'doubles') return 'Statystyki z meczów deblowych.';
-  return 'Singiel i debel łącznie.';
+  const season = statsSeasonLabel();
+  if (statsFormatView === 'singles') return `${season} · mecze singlowe.`;
+  if (statsFormatView === 'doubles') return `${season} · mecze deblowe.`;
+  return `${season} · singiel i debel łącznie.`;
 }
 
 function renderPlayerDetailStatsBlock(playerId) {
-  const stats = pickParticipantStatsBucket(computePlayerStats(playerId), statsFormatView);
+  const stats = pickParticipantStatsBucket(computePlayerStats(playerId, getStatsSeasonMatches()), statsFormatView);
   return `
     <div class="profile-card player-detail__stats" id="player-detail-stats">
       <h3 class="profile-card__title">Statystyki</h3>
@@ -13043,9 +13116,10 @@ function renderStatsGlobalContent() {
 }
 
 function renderStatsPlayersContent() {
+  const pool = getStatsSeasonMatches();
   const sorted = sortPlayersForRanking(
     players
-      .map(p => ({ p, stats: computePlayerStats(p.id) }))
+      .map(p => ({ p, stats: computePlayerStats(p.id, pool) }))
       .filter(x => playerHasVisibleStats(x.stats))
       .filter(x => playerHasVisibleStats(pickParticipantStatsBucket(x.stats, statsFormatView))),
     statsFormatView,
@@ -13126,15 +13200,17 @@ function refreshStatsFormatUi() {
 }
 
 function statsFormatEmptyMessage(formatView) {
-  if (formatView === 'singles') return 'Brak meczów w singlu.';
-  if (formatView === 'doubles') return 'Brak meczów w deblu.';
-  return 'Brak rozegranych meczów.';
+  const suffix = statsSeasonSuffix();
+  if (formatView === 'singles') return `Brak meczów w singlu${suffix}.`;
+  if (formatView === 'doubles') return `Brak meczów w deblu${suffix}.`;
+  return `Brak rozegranych meczów${suffix}.`;
 }
 
 function statsFormatRankingHint(formatView) {
-  if (formatView === 'singles') return 'Ranking singlowy — wygrane mecze, potem wygrane sety.';
-  if (formatView === 'doubles') return 'Ranking deblowy — wygrane mecze, potem wygrane sety.';
-  return 'Ranking łączny — wygrane mecze, w przypadku remisu wygrane sety.';
+  const season = statsSeasonLabel();
+  if (formatView === 'singles') return `${season} · ranking singlowy — wygrane mecze, potem wygrane sety.`;
+  if (formatView === 'doubles') return `${season} · ranking deblowy — wygrane mecze, potem wygrane sety.`;
+  return `${season} · ranking łączny — wygrane mecze, w przypadku remisu wygrane sety.`;
 }
 
 function renderParticipantStatsRows(stats, { extended = true, formatView = 'combined' } = {}) {
@@ -13160,6 +13236,7 @@ function renderParticipantStatsRows(stats, { extended = true, formatView = 'comb
     const effectiveness = [];
     if (stats.matchWinRate != null) effectiveness.push(['Skuteczność meczów', `${stats.matchWinRate}%`]);
     if (stats.setWinRate != null) effectiveness.push(['Skuteczność setów', `${stats.setWinRate}%`]);
+    if (stats.pointWinRate != null) effectiveness.push(['Zdobyte punkty', `${stats.pointWinRate}%`]);
     if (effectiveness.length) sections.push({ title: 'Skuteczność', rows: effectiveness });
 
     sections.push({
@@ -13223,6 +13300,9 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
   }
   if (a.setWinRate != null || b.setWinRate != null) {
     effectiveness.push(['Skuteczność setów', `${a.setWinRate ?? 0}%`, `${b.setWinRate ?? 0}%`]);
+  }
+  if (a.pointWinRate != null || b.pointWinRate != null) {
+    effectiveness.push(['Zdobyte punkty', `${a.pointWinRate ?? 0}%`, `${b.pointWinRate ?? 0}%`]);
   }
 
   const sections = [
@@ -13459,7 +13539,7 @@ function renderH2HTeamComparison(idA, idB) {
   const h2h = computeTeamH2HStats(idA, idB);
   if (!h2h) return '<p class="match-detail__empty">Wybierz dwie różne drużyny.</p>';
   if (!h2h.matches.length) {
-    return '<p class="match-detail__empty">Brak wspólnych meczów między tymi drużynami.</p>';
+    return `<p class="match-detail__empty">Brak wspólnych meczów między tymi drużynami${statsSeasonSuffix()}.</p>`;
   }
   const a = h2h.a;
   const b = h2h.b;
@@ -13501,7 +13581,7 @@ function renderH2HComparison(idA, idB) {
   const h2h = computeH2HStats(idA, idB);
   if (!h2h) return '<p class="match-detail__empty">Wybierz dwóch różnych zawodników.</p>';
   if (!h2h.matches.length) {
-    return '<p class="match-detail__empty">Brak wspólnych meczów między tymi zawodnikami.</p>';
+    return `<p class="match-detail__empty">Brak wspólnych meczów między tymi zawodnikami${statsSeasonSuffix()}.</p>`;
   }
   const formatMatches = filterMatchesByStatsFormat(h2h.matches, h2hFormatView);
   const bucket = pickH2HStatsBucket(h2h, h2hFormatView);
@@ -13569,6 +13649,7 @@ function renderRankingTrophyHead(suffix, title) {
 
 function renderStatsMenu() {
   return `
+    ${renderSeasonBar()}
     <div class="menu-list">
       <button class="menu-card" data-stats-view="global" type="button">
         <div class="menu-card__icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
@@ -13593,6 +13674,7 @@ function renderStatsGlobal() {
   return `
     <div class="sub-screen">
       <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Statystyki</button></div>
+      ${renderSeasonBar()}
       ${renderStatsFormatToggle(statsFormatView)}
       <div id="stats-format-content">${renderStatsGlobalContent()}</div>
     </div>
@@ -13603,6 +13685,7 @@ function renderStatsPlayers() {
   return `
     <div class="sub-screen">
       <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Statystyki</button></div>
+      ${renderSeasonBar()}
       ${renderStatsFormatToggle(statsFormatView)}
       <div id="stats-format-content">${renderStatsPlayersContent()}</div>
     </div>
@@ -13613,6 +13696,7 @@ function renderStatsH2H() {
   return `
     <div class="sub-screen h2h-screen">
       <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Statystyki</button></div>
+      ${renderSeasonBar()}
       <div class="h2h-entity-toggle" id="h2h-entity-toggle">${renderH2HEntityToggle()}</div>
       <div id="h2h-pickers-wrap">${renderH2HPickersBlock()}</div>
       <div id="h2h-comparison">${renderH2HComparisonBlock()}</div>
@@ -14223,7 +14307,7 @@ function renderTeamDetail(teamId) {
   if (!team) {
     return `<div class="sub-screen"><p class="match-detail__empty">Nie znaleziono drużyny.</p><button class="btn btn--outline" data-action="team-back" type="button">Wróć</button></div>`;
   }
-  const stats = computeTeamStats(teamId);
+  const stats = computeTeamStats(teamId, getStatsSeasonMatches());
   const canEdit = canEditTeam(team);
   const liveMatch = getTeamLiveMatch(teamId);
   const renderMemberCard = id => {
@@ -14277,9 +14361,10 @@ function renderTeamDetail(teamId) {
       <p class="section-label team-detail__roster-label">Skład</p>
       <div class="player-grid team-detail__roster">${team.playerIds.map(renderMemberCard).join('')}</div>
 
+      ${renderSeasonBar()}
       <div class="profile-card player-detail__stats">
         <h3 class="profile-card__title">Statystyki</h3>
-        <p class="profile-card__desc">Mecze deblowe z tą parą.</p>
+        <p class="profile-card__desc">${statsSeasonLabel()} · mecze deblowe z tą parą.</p>
         ${renderParticipantStatsRows(stats)}
       </div>
 
@@ -14331,6 +14416,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
         </button>
       ` : ''}
 
+      ${renderSeasonBar()}
       ${renderStatsFormatToggle(statsFormatView)}
       ${renderPlayerDetailStatsBlock(playerId)}
 
@@ -17698,6 +17784,17 @@ content?.addEventListener('click', async e => {
     const btn = e.target.closest('[data-action="set-stats-format"]');
     statsFormatView = btn.dataset.statsFormat || 'combined';
     if (!refreshStatsFormatUi()) render();
+    return;
+  }
+
+  if (e.target.closest('[data-action="set-stats-season"]')) {
+    const btn = e.target.closest('[data-action="set-stats-season"]');
+    const val = btn.dataset.season;
+    statsSeason = val === 'all' ? 'all' : (Number(val) === currentSeasonYear() ? null : Number(val));
+    const scrollTop = content?.scrollTop ?? 0;
+    render();
+    if (content) content.scrollTop = scrollTop;
+    saveUiState();
     return;
   }
 
