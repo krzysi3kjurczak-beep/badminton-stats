@@ -4975,12 +4975,22 @@ function reassignPlayerIdEverywhere(fromId, toId) {
     }
     if (Number(m.refereePlayerId) === from) next.refereePlayerId = to;
     if (Number(m.refereeRequestPlayerId) === from) next.refereeRequestPlayerId = to;
+    if (Number(m.createdByPlayerId) === from) next.createdByPlayerId = to;
+    if (Array.isArray(m.presentIds)) next.presentIds = [...new Set(m.presentIds.map(id => Number(id) === from ? to : id))];
     return next;
   }).filter(m => m.teamA.length > 0 && m.teamB.length > 0);
   teams = teams.map(t => ({
     ...t,
     playerIds: (t.playerIds || []).map(id => Number(id) === from ? to : id),
-  })).filter(t => t.playerIds.length >= 2);
+  })).filter(t => new Set(t.playerIds).size >= 2);
+  // v339: po scaleniu konta z gościem ta sama para może mieć dwie drużyny — scal w jedną (więcej meczów wygrywa)
+  const byPair = new Map();
+  [...teams].sort((a, b) => (countTeamMatchRefs(b.id) - countTeamMatchRefs(a.id)) || (a.id - b.id)).forEach(t => {
+    const key = [...t.playerIds].map(Number).sort((x, y) => x - y).join('-');
+    const kept = byPair.get(key);
+    if (kept) mergeTeamInto(kept.id, t.id);
+    else byPair.set(key, t);
+  });
   (plannedSessions || []).forEach(session => {
     (session.slots || []).forEach(slot => {
       ['teamA', 'teamB'].forEach(side => {
@@ -5596,9 +5606,18 @@ function registerTeam(name, avatarUrl, playerIds) {
     if (avatarUrl && !byName.avatarUrl) byName.avatarUrl = avatarUrl;
     return byName.id;
   }
-  if (isTeamNameTaken(clamped)) return null;
+  let finalName = clamped;
+  if (isTeamNameTaken(finalName)) {
+    if (name.trim()) return null;
+    // automatyczna nazwa (imiona) zajęta przez inną parę → „Imię & Imię 2”
+    for (let n = 2; n < 100 && isTeamNameTaken(finalName); n += 1) {
+      const suffix = ` ${n}`;
+      finalName = clampPlayerOrTeamName(clamped.slice(0, MAX_PLAYER_TEAM_NAME_LEN - suffix.length) + suffix);
+    }
+    if (isTeamNameTaken(finalName)) return null;
+  }
   const id = nextTeamId();
-  teams.push({ id, name: clamped, avatarUrl: avatarUrl || null, playerIds: [...playerIds] });
+  teams.push({ id, name: finalName, avatarUrl: avatarUrl || null, playerIds: [...playerIds] });
   return id;
 }
 
@@ -5606,7 +5625,6 @@ function saveTeamFromDraft(draft, side, playerIds) {
   if (!playerIds?.length || playerIds.some(id => !id || id < 0)) return null;
   const mode = side === 'A' ? draft.teamModeA : draft.teamModeB;
   const meta = side === 'A' ? draft.teamMetaA : draft.teamMetaB;
-  const saveTeam = side === 'A' ? !!draft.saveTeamA : !!draft.saveTeamB;
   if (mode === 'existing') {
     const id = side === 'A' ? draft.teamIdA : draft.teamIdB;
     if (id) {
@@ -5620,7 +5638,7 @@ function saveTeamFromDraft(draft, side, playerIds) {
     if (meta.avatarUrl && !existing.avatarUrl) existing.avatarUrl = meta.avatarUrl;
     return existing.id;
   }
-  if (mode === 'create' && !saveTeam) return null;
+  // v339: każda para w deblu zapisuje się jako drużyna (także z gośćmi) — bez przełącznika „Zapisz drużynę”
   return registerTeam(meta.name, meta.avatarUrl, playerIds);
 }
 
@@ -5665,7 +5683,7 @@ function validateDraftTeamsBeforeCreate(draft, teamA, teamB) {
     { side: 'A', ids: teamA, mode: draft.teamModeA, save: draft.saveTeamA, meta: draft.teamMetaA },
     { side: 'B', ids: teamB, mode: draft.teamModeB, save: draft.saveTeamB, meta: draft.teamMetaB },
   ]) {
-    if (entry.mode !== 'create' || !entry.save) continue;
+    if (entry.mode !== 'create') continue;
     const rawName = entry.meta.name.trim() || formatTeamLabel(entry.ids, draft);
     const err = teamNameError(rawName);
     if (err) return `Drużyna ${entry.side}: ${err}`;
@@ -10158,7 +10176,7 @@ function saveMatchTeamEdit(m, side) {
     name = clamped.toLowerCase() === autoLabel.toLowerCase() ? '' : clamped;
   }
   meta.name = name;
-  const saveRoster = !!(document.getElementById('match-team-save-roster')?.checked || matchTeamSaveToRoster);
+  const saveRoster = true;
   if (meta.teamId) {
     const t = getTeam(meta.teamId);
     if (t) {
@@ -10206,18 +10224,9 @@ function renderMatchTeamEditSaveTeamRow(m, side, meta) {
   const ids = side === 'A' ? m.teamA : m.teamB;
   if (ids.length < 2) return '';
   if (meta.teamId) {
-    return `
-        <label class="new-match__save-team new-match__save-team--locked">
-          <input type="checkbox" checked disabled aria-disabled="true">
-          <span>Drużyna zapisana w lidze</span>
-        </label>`;
+    return '<p class="team-card__new-label">Drużyna zapisana w lidze</p>';
   }
-  const locked = matchTeamSaveToRoster;
-  return `
-        <label class="new-match__save-team${locked ? ' new-match__save-team--locked' : ''}">
-          <input type="checkbox" id="match-team-save-roster" data-action="toggle-save-match-team" data-side="${side}"${locked ? ' checked disabled' : ''}>
-          <span>Zapisz drużynę na przyszłość</span>
-        </label>`;
+  return '<p class="team-card__new-label">Po zapisaniu drużyna trafi na listę drużyn.</p>';
 }
 
 function renderMatchTeamEditAvatarRow(m, side) {
@@ -13119,7 +13128,7 @@ function renderServePickerOverlay(m) {
             ${renderServePickerChoice(m, 'A')}
             ${renderServePickerChoice(m, 'B')}
           </div>
-          <button class="btn btn--primary serve-picker__draw" data-action="draw-server" type="button"${servePickerPhase || serveDrawRunning ? ' disabled' : ''}>Losuj</button>
+          <button class="btn btn--primary serve-picker__draw" data-action="draw-server" type="button"${servePickerPhase || serveDrawRunning ? ' disabled' : ''}>${DICE_ICON} Losuj</button>
         </div>
         ${setStage}
       </div>
@@ -14822,7 +14831,7 @@ function renderDoublesTeamBlock(draft, side, label) {
   } else if (both) {
     info = `
       <div class="team-card__new">
-        <p class="team-card__new-label">Nowa para — nazwa i zdjęcie są opcjonalne</p>
+        <p class="team-card__new-label">Nowa drużyna — zapisze się sama; nazwa i zdjęcie opcjonalne</p>
         <div class="new-match__team-meta">
           ${renderTeamNameField({
             inputAttrs: `data-new-match-field="${nameField}"`,
@@ -14840,10 +14849,6 @@ function renderDoublesTeamBlock(draft, side, label) {
               : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>'}
           </button>
         </div>
-        <label class="new-match__save-team">
-          <input type="checkbox" data-action="toggle-save-team" data-side="${side}"${(side === 'A' ? draft.saveTeamA : draft.saveTeamB) ? ' checked' : ''}>
-          <span>Zapisz drużynę na przyszłość</span>
-        </label>
       </div>`;
   }
   const openSlot = slots.includes(draft.openPlayerPickerSlot) ? draft.openPlayerPickerSlot : null;
