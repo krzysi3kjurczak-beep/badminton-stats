@@ -10177,3 +10177,15 @@ body {
   text-align: center;
   overflow-wrap: anywhere;
 }
+
+.match-referee-chip__revoke {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid rgba(96, 165, 250, 0.5);
+  border-radius: 999px;
+  background: transparent;
+  color: #93c5fd;
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}

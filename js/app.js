@@ -100,6 +100,13 @@ function canCreateMatch() {
   return hasAuthAccount();
 }
 
+/** v334: kto założył mecz (zalogowany zawodnik) — ma pełne prawa, także po zakończeniu (poprawki). */
+function isMatchCreator(m) {
+  const pid = userSession.playerId;
+  if (pid == null || !m || m.createdByPlayerId == null) return false;
+  return hasAuthAccount() && Number(m.createdByPlayerId) === Number(pid);
+}
+
 function canEditMatch(m) {
   if (!m) return false;
   if (isSpectatorReadOnly()) return false;
@@ -107,7 +114,7 @@ function canEditMatch(m) {
   if (!matchPermissionsActive()) return true;
   if (isAppAdmin()) return true;
   if (!hasAuthAccount()) return false;
-  return isMatchParticipant(m);
+  return isMatchParticipant(m) || isMatchCreator(m);
 }
 
 function isAssignedReferee(m) {
@@ -202,6 +209,15 @@ function reconcileRefereeSession() {
   if (!session?.matchId) return;
   const m = matches.find(x => x.id === session.matchId);
   if (!m) return;
+  if (m.refereeRevokedAt && (session.joinedAt || 0) < m.refereeRevokedAt && !hasActiveReferee(m)) {
+    clearRefereeSession();
+    if (openMatchId === session.matchId) {
+      setPlayOpen = false;
+      servePickerMatchId = null;
+    }
+    showToast('Sędziowanie zostało odebrane', 'info');
+    return;
+  }
   if (m.refereePlayerId && userSession.playerId != null && m.refereePlayerId !== userSession.playerId) {
     clearRefereeSession();
     if (openMatchId === session.matchId) {
@@ -2062,24 +2078,25 @@ function rejectRefereeRequest(m) {
   render();
 }
 
+/** v334: „Sędziuj mecz” działa od razu (jesteśmy na jednej hali) — grający dostają tylko informację. */
 function requestRefereeRole(m) {
   if (!m || !userSession.loggedIn || !hasAuthAccount()) return;
   if (isMatchParticipant(m) || isMatchRefereeMode(m)) return;
   if (!isMatchLiveActive(m) || isMatchEditMode(m)) return;
-  if (hasActiveReferee(m)) {
+  if (hasActiveReferee(m) && m.refereePlayerId !== userSession.playerId) {
     showToast('Ten mecz ma już sędziego', 'warn');
     return;
   }
-  if (m.refereeRequestPlayerId && m.refereeRequestPlayerId !== userSession.playerId) {
-    showToast('Ktoś inny już prosi o sędziowanie tego meczu', 'warn');
-    return;
-  }
-  if (m.refereeRequestPlayerId === userSession.playerId) return;
-  m.refereeRequestPlayerId = userSession.playerId;
+  m.refereePlayerId = userSession.playerId;
+  m.refereeGuest = false;
+  m.refereeGuestName = null;
+  m.refereeRequestPlayerId = null;
   touchMatchUpdated(m);
-  notifyRefereeRequest(m);
+  notifyRefereeAssigned(m);
   saveState({ immediatePush: true });
-  showToast('Prośba o sędziowanie wysłana do uczestników', 'ok');
+  showToast('Sędziujesz ten mecz', 'success');
+  primeRefereeEntry(m.id);
+  ensureRefereeLiveUi(m);
   render();
 }
 
@@ -3337,6 +3354,20 @@ function notifyRefereeRequest(m) {
   });
 }
 
+function notifyRefereeAssigned(m) {
+  const refId = m.refereePlayerId;
+  if (!refId) return;
+  const targets = getNotifiablePlayerIds(getMatchPlayerIds(m))
+    .filter(pid => !planPlayerIdEq(pid, refId));
+  queueLeagueNotification({
+    playerIds: targets,
+    type: 'referee_assigned',
+    matchId: m.id,
+    fromPlayerId: refId,
+    dedupeKey: `ref-set-${m.id}-${refId}`,
+  });
+}
+
 function notifyRefereeApproved(m, requesterId) {
   if (!requesterId) return;
   queueLeagueNotification({
@@ -3519,6 +3550,13 @@ function getPlanNotificationCopy(n) {
       title: 'Prośba o sędziowanie',
       body: `${fromName} chce sędziować mecz`,
       bannerHtml: `<strong>${escAttr(fromName)}</strong> chce sędziować mecz`,
+    };
+  }
+  if (n.type === 'referee_assigned') {
+    return {
+      title: 'Sędzia meczu',
+      body: `${fromName} sędziuje Twój mecz`,
+      bannerHtml: `<strong>${escAttr(fromName)}</strong> sędziuje Twój mecz`,
     };
   }
   if (n.type === 'referee_approved') {
@@ -3710,7 +3748,7 @@ function getPlanNotificationIcon(type) {
   if (type === 'match_finished_lost' || type === 'match_finished_draw') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>';
   }
-  if (type === 'referee_request' || type === 'referee_approved' || type === 'referee_rejected') {
+  if (type === 'referee_request' || type === 'referee_assigned' || type === 'referee_approved' || type === 'referee_rejected') {
     return '<span class="whistle-icon whistle-icon--notif" aria-hidden="true"></span>';
   }
   return BELL_ICON;
@@ -6921,7 +6959,7 @@ function isDoublesMatch(m) {
 function canUseRosterRotation(m) {
   if (!m || !hasAuthAccount()) return false;
   if (isAppAdmin()) return true;
-  if (isMatchParticipant(m)) return true;
+  if (isMatchParticipant(m) || isMatchCreator(m)) return true;
   const refId = m.refereeRecord?.playerId ?? m.refereePlayerId;
   return refId != null && userSession.playerId != null && refId === userSession.playerId;
 }
@@ -7209,6 +7247,7 @@ function createMatchFromRotationDraft() {
     createdAt: Date.now(),
     rotationFromMatchId: source.id,
     rotationSessionId: seriesId,
+    createdByPlayerId: userSession.playerId ?? null,
     matchClock: { elapsedSec: 0, status: 'idle', lastTickAt: null, startedAt: null },
     warmupStartedAt: Date.now(),
     matchTiming: { restSec: 0, breakPeriods: [], phase: 'warmup', phaseStartedAt: Date.now() },
@@ -10465,7 +10504,7 @@ function canManageMatchSeries(seriesId) {
   if (!matchPermissionsActive()) return true;
   if (isAppAdmin()) return true;
   if (!hasAuthAccount()) return false;
-  return members.some(m => isMatchParticipant(m));
+  return members.some(m => isMatchParticipant(m) || isMatchCreator(m));
 }
 
 function enterMatchListSelectMode(matchId) {
@@ -11872,7 +11911,22 @@ function renderMatchRefereeChip(m) {
   if (!hasActiveReferee(m)) return '';
   const name = getRefereeDisplayName(m);
   if (!name) return '';
-  return `<p class="match-referee-chip">Sędzia: <strong>${escAttr(name)}</strong></p>`;
+  const canRevoke = canEditMatch(m) && isMatchActive(m);
+  return `<p class="match-referee-chip">Sędzia: <strong>${escAttr(name)}</strong>${canRevoke ? ' <button class="match-referee-chip__revoke" data-action="revoke-referee" type="button">Odbierz</button>' : ''}</p>`;
+}
+
+/** v334: grający (twórca, admin) mogą odebrać sędziowanie — telefon sędziego wychodzi z trybu sędziego. */
+function revokeRefereeRole(m) {
+  if (!m || !canEditMatch(m) || !hasActiveReferee(m)) return;
+  m.refereePlayerId = null;
+  m.refereeGuest = false;
+  m.refereeGuestName = null;
+  m.refereeRequestPlayerId = null;
+  m.refereeRevokedAt = Date.now();
+  touchMatchUpdated(m);
+  saveState({ immediatePush: true });
+  showToast('Sędziowanie odebrane', 'info');
+  render();
 }
 
 function renderMatchInviteRow(m) {
@@ -11883,10 +11937,9 @@ function renderMatchInviteRow(m) {
   const showWatch = canEditMatch(m) || (spectatorOnMatch && active);
   const showRefereeInvite = isMatchParticipant(m) && !hasActiveReferee(m) && active;
   const canRequestRef = userSession.loggedIn && hasAuthAccount()
-    && !isMatchParticipant(m) && !isMatchRefereeMode(m)
-    && !hasActiveReferee(m) && !m.refereeRequestPlayerId;
-  const showRefereeRequest = canRequestRef
-    || (m.refereeRequestPlayerId === userSession.playerId && !hasActiveReferee(m));
+    && !isMatchParticipant(m) && !isMatchCreator(m) && !isMatchRefereeMode(m)
+    && !hasActiveReferee(m) && isMatchLiveActive(m);
+  const showRefereeRequest = canRequestRef;
   if (!showWatch && !showRefereeInvite && !showRefereeRequest) return '';
 
   const solo = [showWatch, showRefereeInvite, showRefereeRequest].filter(Boolean).length === 1;
@@ -14773,6 +14826,7 @@ function createMatchFromDraft() {
     winnerId: null,
     isArchive,
     createdAt: Date.now(),
+    createdByPlayerId: userSession.playerId ?? null,
   };
   if (draft.type === 'doubles' && draft.presentIds?.length) {
     match.presentIds = normalizePresentIds(draft.presentIds, [...teamA, ...teamB]);
@@ -17724,6 +17778,15 @@ content?.addEventListener('click', async e => {
     const m = matches.find(x => x.id === openMatchId);
     if (!m || !canEditMatch(m) || !isMatchActive(m) || isMatchEditMode(m) || hasActiveReferee(m)) return;
     shareRefereeInvite(m);
+    return;
+  }
+
+  if (e.target.closest('[data-action="revoke-referee"]')) {
+    const m = openMatchId ? matches.find(x => x.id === openMatchId) : null;
+    if (m) {
+      showAppConfirm({ title: 'Odebrać sędziowanie?', message: `${getRefereeDisplayName(m) || 'Sędzia'} przestanie sędziować ten mecz.`, confirmLabel: 'Odbierz', danger: true })
+        .then(ok => { if (ok) revokeRefereeRole(matches.find(x => x.id === m.id)); });
+    }
     return;
   }
 
