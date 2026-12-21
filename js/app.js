@@ -2250,6 +2250,8 @@ function ensureSessionRoleForLoggedInUser() {
 }
 
 function reconcilePinKey(authUserId = null) {
+  // PIN nigdy nie jest kasowany „po cichu” przy starcie/synchronizacji — tylko gdy
+  // należy ewidentnie do innego konta. Hash liczony jest z pinKey, więc klucz zostaje.
   if (!userSession.pinHash) {
     userSession.pinKey = null;
     return;
@@ -2264,23 +2266,16 @@ function reconcilePinKey(authUserId = null) {
     || null;
 
   if (!userSession.pinKey.startsWith('local:')) {
-    if (!cloudId) return;
-    if (userSession.pinKey !== cloudId) {
+    if (cloudId && userSession.pinKey !== cloudId) {
       userSession.pinHash = null;
       userSession.pinKey = null;
     }
     return;
   }
 
+  if (cloudId) return;
   const localKey = userSession.playerId != null ? `local:${userSession.playerId}` : null;
-  if (!localKey) {
-    if (!userSession.loggedIn) {
-      userSession.pinHash = null;
-      userSession.pinKey = null;
-    }
-    return;
-  }
-  if (userSession.pinKey !== localKey) {
+  if (localKey && userSession.pinKey !== localKey && !userSession.loggedIn) {
     userSession.pinHash = null;
     userSession.pinKey = null;
   }
@@ -5213,7 +5208,12 @@ function isDraftToday(draft) {
 }
 
 function getDraftBusyPlayerIds(draft) {
-  return isDraftToday(draft) ? getLiveBusyPlayerIds() : new Set();
+  if (!isDraftToday(draft)) return new Set();
+  const ids = getLiveBusyPlayerIds();
+  // v331: przy zmianie składów mecz źródłowy kończy się dopiero po „Rozpocznij mecz” — jego gracze nie są „w grze”
+  const src = draft?.rotationSourceId != null ? matches.find(x => x.id === draft.rotationSourceId) : null;
+  if (src) getMatchPlayerIds(src).forEach(id => ids.delete(id));
+  return ids;
 }
 
 function getOpposingSlotPlayerIds(draft, side) {
@@ -5373,9 +5373,8 @@ function renderTeamPickerDropdown(draft, side, availableTeams) {
             if (reason === 'busy') {
               return `<button type="button" class="dropdown-picker__option dropdown-picker__option--disabled" disabled>● ${getTeamDisplayLines(t, draft).title} · w grze</button>`;
             }
-            if (reason === 'conflict') {
-              return `<button type="button" class="dropdown-picker__option dropdown-picker__option--disabled" disabled>● ${getTeamDisplayLines(t, draft).title} · konflikt zawodnika</button>`;
-            }
+            // v331: drużyna ze wspólnym zawodnikiem z drugą stroną — nie pokazujemy jej wcale
+            if (reason === 'conflict') return '';
             return `<button type="button" class="dropdown-picker__option${active ? ' dropdown-picker__option--active' : ''}" data-action="pick-existing-team" data-side="${side}" data-team-id="${t.id}" role="option" aria-selected="${active ? 'true' : 'false'}">${renderTeamPickerLabelHtml(t, draft)}</button>`;
           }).join('')}
         </div>
@@ -5939,7 +5938,7 @@ function prepareMatchEnd(m) {
   if (!m.liveSet) return true;
   syncScoresFromSetForm(m);
   if (!canCommitLiveSetForMatchEnd(m)) {
-    alert('Najpierw zakończ lub zapisz trwający set');
+    appAlert('Najpierw zakończ lub zapisz trwający set', 'warn');
     return false;
   }
   if (!commitLiveSet(m, true, { skipSettling: true })) return false;
@@ -6942,11 +6941,42 @@ function closeRosterRotationForm(doRender = true) {
   if (doRender) render();
 }
 
+/** v331: okno zmiany składów startuje z obecnymi parami (zmieniasz tylko to, co trzeba). */
+function applyPairToDraftSide(draft, side, ids, metaName = '') {
+  const slots = side === 'A' ? ['a1', 'a2'] : ['b1', 'b2'];
+  const team = ids?.length === 2 ? findTeamByPlayerIds(ids) : null;
+  if (team) {
+    applyExistingTeamToDraft(draft, side, team.id);
+    return;
+  }
+  draft.slots[slots[0]] = ids?.[0] ?? null;
+  draft.slots[slots[1]] = ids?.[1] ?? null;
+  if (side === 'A') {
+    draft.teamModeA = 'create';
+    draft.teamIdA = null;
+    draft.teamMetaA = { name: metaName || '', avatarUrl: null };
+    draft.saveTeamA = true;
+  } else {
+    draft.teamModeB = 'create';
+    draft.teamIdB = null;
+    draft.teamMetaB = { name: metaName || '', avatarUrl: null };
+    draft.saveTeamB = true;
+  }
+}
+
 function rosterRotationDraftFromMatch(m) {
   const draft = newMatchDefault();
   draft.type = 'doubles';
   draft.date = m.date;
+  draft.rotationSourceId = m.id;
   applyDoublesTeamDefaults(draft);
+  const autoName = (ids, meta) => {
+    const name = meta?.name?.trim() || '';
+    return name && name !== formatTeamLabel(ids) ? name : '';
+  };
+  applyPairToDraftSide(draft, 'A', [...(m.teamA || [])], autoName(m.teamA, m.teamMeta?.A));
+  applyPairToDraftSide(draft, 'B', [...(m.teamB || [])], autoName(m.teamB, m.teamMeta?.B));
+  draft.presentIds = getSeriesPresentIds(m);
   return draft;
 }
 
@@ -6984,14 +7014,12 @@ function refreshMatchFormPlayersDOM() {
   updateNewMatchPlayersDOM();
 }
 
-function renderRosterRotationBtn(m) {
+function renderRosterRotationBtn(m, extraCls = '') {
   if (!canOpenRosterRotation(m)) return '';
-  return `<button class="btn btn--primary btn--full match-actions__rotation" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">Zmiana składów</button>`;
+  return `<button class="btn btn--rotation btn--full match-actions__rotation${extraCls}" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">Zmień składy</button>`;
 }
 
 function beginRosterRotationFromMatch(m) {
-  const seriesId = ensureMatchSeriesStarted(m);
-  matchSeriesExpanded.add(seriesId);
   rosterRotationSourceMatchId = m.id;
   rosterRotationDraft = rosterRotationDraftFromMatch(m);
   rosterRotationOpen = true;
@@ -7002,20 +7030,23 @@ function openRosterRotationForMatch(m) {
     showToast('Nie można zmienić składów', 'warn');
     return false;
   }
-  if (isMatchActive(m)) {
-    if (!requireLiveMatchControl(m) || !canEndMatch(m)) {
-      showToast('Nie można zmienić składów', 'warn');
-      return false;
-    }
-    if (!prepareMatchEnd(m)) return false;
-    const live = matches.find(x => x.id === m.id);
-    if (!live || !hasFinishedSets(live)) return false;
-    if (!finalizeMatch(live)) return false;
-    m = matches.find(x => x.id === m.id);
-    if (!m) return false;
+  // v331: tylko otwiera okno — mecz kończy się i łączy w serię dopiero po „Rozpocznij mecz”.
+  if (!requireLiveMatchControl(m) || !canEndMatch(m)) {
+    showToast('Nie można zmienić składów', 'warn');
+    return false;
   }
+  if (hasActiveLiveSet(m)) {
+    appAlert('Najpierw zakończ lub zapisz trwający set', 'warn');
+    return false;
+  }
+  if (!hasFinishedSets(m)) {
+    appAlert('Rozegraj co najmniej jeden set przed zmianą składów', 'warn');
+    return false;
+  }
+  setPlayOpen = false;
+  setDetailN = null;
+  editSetN = null;
   beginRosterRotationFromMatch(m);
-  saveState({ immediatePush: true });
   render();
   return true;
 }
@@ -7029,7 +7060,7 @@ function renderRosterRotationForm(m) {
         <div class="new-match-glass" id="roster-rotation-glass">
           <button class="match-info-glass__close" data-action="close-roster-rotation" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <h2 class="new-match__title">Zmiana składów</h2>
-          <p class="new-match__archive-note">Data: ${formatDateLong(m.date)} · debel</p>
+          <p class="new-match__archive-note">Data: ${formatDateLong(m.date)} · debel · obecny mecz zakończy się dopiero po „Rozpocznij mecz”</p>
           <div id="roster-rotation-players">${renderNewMatchPlayersSection(draft)}</div>
           <button class="btn btn--primary btn--full new-match__submit" data-action="create-roster-rotation" type="button">Rozpocznij mecz</button>
         </div>
@@ -7110,50 +7141,60 @@ function createMatchFromRotationDraft() {
   const teamA = [draft.slots.a1, draft.slots.a2];
   const teamB = [draft.slots.b1, draft.slots.b2];
   if (teamA.some(id => !id) || teamB.some(id => !id)) {
-    alert('Wybierz wszystkich zawodników');
+    appAlert('Wybierz wszystkich zawodników');
     return;
   }
   const allIds = [...teamA, ...teamB];
   if (new Set(allIds).size !== allIds.length) {
-    alert('Ten sam zawodnik nie może grać w obu drużynach');
+    appAlert('Ten sam zawodnik nie może grać w obu drużynach');
     return;
   }
   for (const id of allIds) {
     if (!getPlayer(id)) {
-      alert('Nieprawidłowy zawodnik — wybierz ponownie');
+      appAlert('Nieprawidłowy zawodnik — wybierz ponownie');
       return;
     }
   }
-  const busyIds = getLiveBusyPlayerIds();
+  const busyIds = getDraftBusyPlayerIds(draft);
   const busyPick = allIds.find(id => busyIds.has(id));
   if (busyPick) {
-    alert(`${getPlayerName(busyPick)} jest w grze w innym meczu`);
+    appAlert(`${getPlayerName(busyPick)} jest w grze w innym meczu`, 'warn');
     return;
   }
   if (draft.teamModeA === 'existing' && !draft.teamIdA) {
-    alert('Wybierz drużynę A');
+    appAlert('Wybierz drużynę A');
     return;
   }
   if (draft.teamModeB === 'existing' && !draft.teamIdB) {
-    alert('Wybierz drużynę B');
+    appAlert('Wybierz drużynę B');
     return;
   }
   const teamAObj = draft.teamIdA ? getTeam(draft.teamIdA) : null;
   const teamBObj = draft.teamIdB ? getTeam(draft.teamIdB) : null;
   if (teamAObj && teamBObj && teamAObj.playerIds.some(id => teamBObj.playerIds.includes(id))) {
-    alert('Zawodnik nie może grać przeciwko sobie — wybierz inne drużyny');
+    appAlert('Zawodnik nie może grać przeciwko sobie — wybierz inne drużyny');
     return;
   }
   const teamNameErr = validateDraftTeamsBeforeCreate(draft, teamA, teamB);
   if (teamNameErr) {
-    alert(teamNameErr);
+    appAlert(teamNameErr);
     return;
+  }
+  if (isMatchActive(source)) {
+    if (!prepareMatchEnd(source)) return;
+    const live = matches.find(x => x.id === source.id);
+    if (!live || !hasFinishedSets(live)) {
+      appAlert('Rozegraj co najmniej jeden set przed zmianą składów', 'warn');
+      return;
+    }
+    if (!finalizeMatch(live)) return;
   }
   const seriesId = ensureMatchSeriesStarted(source);
   const nextId = nextMatchId();
   const match = {
     id: nextId,
     date: source.date,
+    presentIds: normalizePresentIds(draft.presentIds, [...teamA, ...teamB]),
     teamA: [...teamA],
     teamB: [...teamB],
     scoreA: 0,
@@ -7354,10 +7395,197 @@ function updateNewMatchDateUI() {
   if (draft.calendarOpen) refreshCalendarDOM(draft);
 }
 
+/* ---------- v331: „Kto jest na hali” + „Losuj składy” (debel) ---------- */
+
+function normalizePresentIds(ids, mustInclude = []) {
+  const out = [];
+  [...(ids || []), ...(mustInclude || [])].forEach(id => {
+    const n = Number(id);
+    if (!Number.isFinite(n) || n <= 0 || out.includes(n) || !getPlayer(n)) return;
+    out.push(n);
+  });
+  return out;
+}
+
+function getSeriesMatches(m) {
+  if (!m) return [];
+  const sid = m.rotationSessionId;
+  if (sid == null) return [m];
+  return matches.filter(x => x.rotationSessionId === sid || x.id === m.id);
+}
+
+function getSeriesPresentIds(m) {
+  const series = getSeriesMatches(m);
+  const ids = [];
+  series.forEach(x => {
+    (x.presentIds || []).forEach(id => ids.push(id));
+    getMatchPlayerIds(x).forEach(id => ids.push(id));
+  });
+  return normalizePresentIds(ids, getMatchPlayerIds(m));
+}
+
+/** Mecze, z których liczymy „kto ile grał” i „kto z kim grał”: seria źródłowa albo mecze z dnia formularza. */
+function getLineupHistoryMatches(draft) {
+  const src = draft?.rotationSourceId != null ? matches.find(x => x.id === draft.rotationSourceId) : null;
+  if (src) return getSeriesMatches(src);
+  const day = draft?.date || todayIso();
+  return matches.filter(x => x.date === day && isDoublesMatch(x));
+}
+
+function pairKey(a, b) {
+  return a < b ? `${a}-${b}` : `${b}-${a}`;
+}
+
+function getLineupHistory(draft) {
+  const games = new Map();
+  const partners = new Map();
+  getLineupHistoryMatches(draft).forEach(m => {
+    getMatchPlayerIds(m).forEach(id => games.set(id, (games.get(id) || 0) + 1));
+    [m.teamA, m.teamB].forEach(team => {
+      if (team?.length === 2) {
+        const k = pairKey(team[0], team[1]);
+        partners.set(k, (partners.get(k) || 0) + 1);
+      }
+    });
+  });
+  const src = draft?.rotationSourceId != null ? matches.find(x => x.id === draft.rotationSourceId) : null;
+  const lastPairs = src ? [src.teamA, src.teamB].filter(t => t?.length === 2).map(t => pairKey(t[0], t[1])) : [];
+  return { games, partners, lastPairs };
+}
+
+function shuffleList(list) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function getDrawPool(draft) {
+  const busy = getDraftBusyPlayerIds(draft);
+  return normalizePresentIds(draft?.presentIds).filter(id => !busy.has(id));
+}
+
+/** Sprawiedliwe losowanie: grają ci, którzy grali najmniej; pary — te, które grały ze sobą najrzadziej, bez powtórki ostatniej pary. */
+function computeFairDoublesLineup(draft) {
+  const pool = getDrawPool(draft);
+  if (pool.length < 4) return null;
+  const { games, partners, lastPairs } = getLineupHistory(draft);
+  const chosen = shuffleList(pool)
+    .sort((a, b) => (games.get(a) || 0) - (games.get(b) || 0))
+    .slice(0, 4);
+  const [p, q, r, t] = chosen;
+  const options = shuffleList([
+    [[p, q], [r, t]],
+    [[p, r], [q, t]],
+    [[p, t], [q, r]],
+  ]);
+  const score = pair => (partners.get(pairKey(pair[0], pair[1])) || 0) + (lastPairs.includes(pairKey(pair[0], pair[1])) ? 10 : 0);
+  options.sort((x, y) => (score(x[0]) + score(x[1])) - (score(y[0]) + score(y[1])));
+  const best = options[0];
+  return Math.random() < 0.5 ? best : [best[1], best[0]];
+}
+
+function randomDoublesLineup(draft) {
+  const pool = shuffleList(getDrawPool(draft));
+  if (pool.length < 4) return null;
+  return [[pool[0], pool[1]], [pool[2], pool[3]]];
+}
+
+function applyLineupToDraft(draft, lineup) {
+  if (!draft || !lineup) return;
+  draft.openTeamPickerSide = null;
+  draft.openPlayerPickerSlot = null;
+  applyPairToDraftSide(draft, 'A', lineup[0]);
+  applyPairToDraftSide(draft, 'B', lineup[1]);
+}
+
+let lineupDrawTimer = null;
+
+function runDoublesLineupDraw() {
+  const draft = getDoublesMatchDraft();
+  if (!draft || draft.lineupDrawing) return;
+  const final = computeFairDoublesLineup(draft);
+  if (!final) {
+    appAlert('Zaznacz co najmniej 4 osoby, które są na hali i nie grają w innym meczu.', 'warn');
+    return;
+  }
+  draft.lineupDrawing = true;
+  const frames = 8 + Math.floor(Math.random() * 5);
+  let i = 0;
+  const step = () => {
+    if (getDoublesMatchDraft() !== draft) {
+      draft.lineupDrawing = false;
+      return;
+    }
+    i += 1;
+    if (i >= frames) {
+      draft.lineupDrawing = false;
+      applyLineupToDraft(draft, final);
+      refreshMatchFormPlayersDOM();
+      showToast('Wylosowano składy', 'success');
+      return;
+    }
+    applyLineupToDraft(draft, randomDoublesLineup(draft));
+    refreshMatchFormPlayersDOM();
+    lineupDrawTimer = setTimeout(step, 60 + i * 12);
+  };
+  clearTimeout(lineupDrawTimer);
+  step();
+}
+
+function getPresentPickerCandidates(draft) {
+  const present = new Set(normalizePresentIds(draft.presentIds));
+  // goście: zaznaczeni albo grający w ostatnich 90 dniach (stali bywalcy bez konta)
+  const day = draft?.date || todayIso();
+  const since = new Date(`${day}T12:00:00`);
+  since.setDate(since.getDate() - 90);
+  const sinceIso = since.toISOString().slice(0, 10);
+  const recent = new Set();
+  matches.filter(x => String(x.date || '') >= sinceIso).forEach(x => getMatchPlayerIds(x).forEach(id => recent.add(id)));
+  const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'pl');
+  const regs = players.filter(p => !p.isGuest).sort(byName);
+  const guests = players.filter(p => p.isGuest && (present.has(p.id) || recent.has(p.id))).sort(byName);
+  return [...regs, ...guests];
+}
+
+function renderPresentPicker(draft) {
+  if (draft.type !== 'doubles') return '';
+  const isRotation = draft.rotationSourceId != null;
+  const open = isRotation || !!draft.presentOpen;
+  const present = new Set(normalizePresentIds(draft.presentIds));
+  const busy = getDraftBusyPlayerIds(draft);
+  const pool = getDrawPool(draft);
+  if (!open) {
+    return `
+    <button class="present-picker__open btn btn--rotation btn--full" data-action="toggle-present-picker" type="button">${DICE_ICON} Losuj składy z osób na hali</button>`;
+  }
+  const chips = getPresentPickerCandidates(draft).map(p => {
+    const isBusy = busy.has(p.id);
+    const on = present.has(p.id) && !isBusy;
+    return `<button type="button" class="present-chip${on ? ' present-chip--on' : ''}${isBusy ? ' present-chip--busy' : ''}" data-action="toggle-present-player" data-player-id="${p.id}"${isBusy ? ' disabled' : ''} aria-pressed="${on ? 'true' : 'false'}">
+        ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-xs')}
+        <span class="present-chip__name">${escAttr(p.displayName)}</span>${isBusy ? '<span class="present-chip__meta">w grze</span>' : ''}
+      </button>`;
+  }).join('');
+  const canDraw = pool.length >= 4 && !draft.lineupDrawing;
+  return `
+    <div class="present-picker">
+      <div class="present-picker__head">
+        <span class="profile-card__label">Kto jest na hali</span>
+        <span class="present-picker__count">${pool.length} ${plCountLabel(pool.length, { one: 'osoba', few: 'osoby', many: 'osób' })}</span>
+      </div>
+      <div class="present-picker__chips">${chips}</div>
+      <button class="btn btn--rotation btn--full present-picker__draw" data-action="draw-doubles-lineup" type="button"${canDraw ? '' : ' disabled'}>${DICE_ICON} Losuj składy</button>
+      <p class="present-picker__hint">${pool.length < 4 ? 'Zaznacz co najmniej 4 osoby.' : 'Grają ci, którzy grali najmniej; pary łączone tak, by nie powtarzać ostatnich. Możesz losować ponownie albo zmienić ręcznie niżej.'}</p>
+    </div>`;
+}
+
 function renderNewMatchPlayersSection(draft) {
   const isDoubles = draft.type === 'doubles';
   if (isDoubles) {
-    return `${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}`;
+    return `${renderPresentPicker(draft)}${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}`;
   }
   return `${renderPlayerSlot(draft, 'a1', 'Zawodnik A')}${renderPlayerSlot(draft, 'b1', 'Zawodnik B')}`;
 }
@@ -9739,7 +9967,7 @@ function saveMatchTeamEdit(m, side) {
   if (raw) {
     const err = teamNameError(raw, meta.teamId, 'Podaj nazwę drużyny');
     if (err) {
-      alert(err);
+      appAlert(err);
       return;
     }
     const clamped = clampPlayerOrTeamName(raw);
@@ -9753,7 +9981,7 @@ function saveMatchTeamEdit(m, side) {
       const nextName = name || clampPlayerOrTeamName(autoLabel);
       const nameErr = teamNameError(nextName, meta.teamId);
       if (nameErr) {
-        alert(nameErr);
+        appAlert(nameErr);
         return;
       }
       t.name = nextName;
@@ -9764,12 +9992,12 @@ function saveMatchTeamEdit(m, side) {
     const rosterName = name || clampPlayerOrTeamName(autoLabel);
     const nameErr = teamNameError(rosterName);
     if (nameErr) {
-      alert(nameErr);
+      appAlert(nameErr);
       return;
     }
     const teamId = registerTeam(rosterName, meta.avatarUrl, ids);
     if (!teamId && !findTeamByPlayerIds(ids)) {
-      alert('Drużyna o tej nazwie już istnieje');
+      appAlert('Drużyna o tej nazwie już istnieje');
       return;
     }
     if (teamId) {
@@ -10436,7 +10664,9 @@ async function deletePlannedSessionsByIds(ids) {
   render();
 }
 
-function renderMatchSeriesGroup({ seriesId, matches: members }) {
+const SERIES_STACK_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>`;
+
+function renderMatchSeriesGroup({ seriesId, matches: members }, { inDay = false } = {}) {
   const expanded = matchSeriesExpanded.has(Number(seriesId));
   const seriesCtxOpen = ctxTarget?.type === 'series' && Number(ctxTarget.seriesId) === Number(seriesId);
   const date = formatDate(members[0]?.date || todayIso());
@@ -10447,8 +10677,9 @@ function renderMatchSeriesGroup({ seriesId, matches: members }) {
       <div class="match-series__head-row">
         ${seriesCtxOpen ? renderSeriesCtxActions(seriesId) : ''}
         <button class="match-series__head" data-action="toggle-match-series" data-series-id="${seriesId}" type="button" aria-expanded="${expanded ? 'true' : 'false'}">
-          <span class="match-series__title">Seria meczów</span>
-          <span class="match-series__meta">${date} · ${countLabel}</span>
+          <span class="match-series__icon">${SERIES_STACK_ICON}</span>
+          <span class="match-series__title">Seria</span>
+          <span class="match-series__meta">${countLabel}${inDay ? '' : ` · ${date}`}</span>
           <span class="match-series__chevron" aria-hidden="true">${PICKER_CHEVRON}</span>
         </button>
       </div>
@@ -10458,9 +10689,9 @@ function renderMatchSeriesGroup({ seriesId, matches: members }) {
     </div>`;
 }
 
-function renderMatchItemsFlat(list) {
+function renderMatchItemsFlat(list, opts = {}) {
   return partitionMatchesForList(list).map(item => {
-    if (item.type === 'series') return renderMatchSeriesGroup(item);
+    if (item.type === 'series') return renderMatchSeriesGroup(item, opts);
     return renderMatchCard(item.match);
   }).join('');
 }
@@ -10509,7 +10740,7 @@ function renderMatchDayGroup({ day, matches: dayMatches }, defaultOpen) {
         <span class="match-day__meta">${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczów' })}${!open && namesLabel ? ` · ${escAttr(namesLabel)}` : ''}</span>
         <span class="match-day__chevron" aria-hidden="true">${PICKER_CHEVRON}</span>
       </button>
-      ${open ? `<div class="match-day__body">${renderMatchItemsFlat(dayMatches)}</div>` : ''}
+      ${open ? `<div class="match-day__body">${renderMatchItemsFlat(dayMatches, { inDay: true })}</div>` : ''}
     </section>`;
 }
 
@@ -10616,12 +10847,9 @@ function renderInfoStatRow(label, valA, valB, help = null, scope = null) {
 
 /** v329: statystyki stron w meczu — bez dubli ze „Statystykami meczu” (tempo i średnia na set są tam). */
 function renderSideStatsBlock(side, scope = 'match-side', { compact = false } = {}) {
-  const total = side.a.points + side.b.points;
-  const pct = v => (total > 0 ? `${Math.round((v / total) * 100)}%` : '—');
   return `
     <div class="info-stats${compact ? ' info-stats--compact' : ''}">
       ${renderInfoStatRow('Punkty łącznie', side.a.points, side.b.points)}
-      ${renderInfoStatRow('Zdobyte punkty', pct(side.a.points), pct(side.b.points), null, scope)}
       ${renderInfoStatRow('Najwyższa przewaga', side.a.maxMargin || '—', side.b.maxMargin || '—')}
       ${renderInfoStatRow('Średnia przewaga', side.a.avgMargin ?? '—', side.b.avgMargin ?? '—')}
       ${renderInfoStatRow('Wygrane na przewagi', side.a.marginSets, side.b.marginSets, null, scope)}
@@ -10630,20 +10858,25 @@ function renderSideStatsBlock(side, scope = 'match-side', { compact = false } = 
     </div>`;
 }
 
-/** v329: jeden set — tylko to, co ma sens dla pojedynczego seta. */
-function renderSetSideStatsBlock(m, set, scope) {
-  const total = set.scoreA + set.scoreB;
-  const pct = v => (total > 0 ? `${Math.round((v / total) * 100)}%` : '—');
+/** v331: jeden set — bez „stron” (procent i tempo strony to tylko inaczej zapisany wynik). */
+function renderSetSummaryRows(m, set) {
   const diff = Math.abs(set.scoreA - set.scoreB);
   const playSec = getSetPlayDurationSec(m, set);
-  const playMin = playSec ? playSec / 60 : 0;
-  const tempo = v => (playMin > 0 ? (v / playMin).toFixed(1) : '—');
-  return `
-    <div class="info-stats info-stats--compact">
-      ${renderInfoStatRow('Zdobyte punkty', pct(set.scoreA), pct(set.scoreB), null, scope)}
-      ${renderInfoStatRow('Przewaga', set.scoreA > set.scoreB ? diff : '—', set.scoreB > set.scoreA ? diff : '—', null, scope)}
-      ${renderInfoStatRow('Tempo (pkt/min)', tempo(set.scoreA), tempo(set.scoreB), null, scope)}
-    </div>`;
+  const total = set.scoreA + set.scoreB;
+  const tempo = playSec && playSec >= 60 ? (total / (playSec / 60)).toFixed(1) : null;
+  const leader = set.scoreA > set.scoreB ? 'A' : (set.scoreB > set.scoreA ? 'B' : null);
+  const leaderName = leader ? formatTeam(leader === 'A' ? m.teamA : m.teamB, getTeamMeta(m, leader), m) : '';
+  const deuce = isSetOnAdvantage(set.scoreA, set.scoreB, getMatchSetPoints(m));
+  const rows = [];
+  if (leader) rows.push(`<div class="info-match-row"><span>Przewaga</span><strong class="info-match-row__val">${leaderName} +${diff}</strong></div>`);
+  if (tempo) {
+    rows.push(`<div class="info-match-row info-match-row--help">
+            <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp(`tempo-set-${set.n}`, 'Suma punktów obu stron na minutę gry w tym secie.')}</span>
+            <strong class="info-match-row__val">${tempo}</strong>
+          </div>`);
+  }
+  if (deuce) rows.push('<div class="info-match-row"><span>Na przewagi</span><strong class="info-match-row__val">Tak</strong></div>');
+  return rows.length ? `<div class="info-match-rows">${rows.join('')}</div>` : '';
 }
 
 function renderMatchInfoPanel(m) {
@@ -10656,16 +10889,19 @@ function renderMatchInfoPanel(m) {
       <div class="detail-overlay-shell">
         <div class="match-info-glass match-info-glass--panel">
           <button class="match-info-glass__back-btn match-info-glass__back-btn--inset" data-action="close-match-info" type="button" aria-label="Wróć do meczu">${BACK_ICON}</button>
-          <div class="match-info-glass__header">
+          <div class="match-info-glass__header set-detail-glass__header">
+            <p class="set-detail-glass__title">Statystyki</p>
             <div class="match-info-glass__scoreboard">
               ${renderMatchFace(m, { large: true, showClock: false, hideAvatars: true })}
             </div>
           </div>
           <div class="match-info-glass__body">
+        ${hasFinishedSets(m) ? `
         <p class="section-label">Statystyki stron</p>
         ${renderSideStatsBlock(side, 'match-side')}
 
         <div class="info-divider"></div>
+` : '<p class="info-empty">Brak rozegranych setów — statystyki pojawią się po pierwszym secie.</p>'}
 
         <p class="section-label">Statystyki meczu</p>
         ${showTiming ? renderMatchTimeline(m) : ''}
@@ -10675,7 +10911,7 @@ function renderMatchInfoPanel(m) {
           ${showTiming ? `<div class="info-match-row"><span>Czas odpoczynku</span><strong class="info-match-row__val info-match-row__val--live info-match-row__val--rest" id="info-stat-rest">${formatSportClock(match.restDur)}</strong></div>` : ''}
           ${showTiming ? `<div class="info-match-row"><span>Średni czas seta</span><strong class="info-match-row__val">${formatSportClock(match.avgDur)}</strong></div>` : ''}
           ${showTiming ? `<div class="info-match-row"><span>Średni czas przerwy</span><strong class="info-match-row__val" id="info-stat-avg-break">${match.avgBreakDur ? formatSportClock(match.avgBreakDur) : '—'}</strong></div>` : ''}
-          <div class="info-match-row info-match-row--help">
+          ${hasFinishedSets(m) ? `<div class="info-match-row info-match-row--help">
             <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp('tempo-match', 'Suma punktów obu stron na minutę realnej gry.')}</span>
             <strong class="info-match-row__val">${match.tempo}</strong>
           </div>
@@ -10683,7 +10919,7 @@ function renderMatchInfoPanel(m) {
           <div class="info-match-row info-match-row--help">
             <span class="info-match-row__label">Sety na przewagi${renderStatHelp('deuce-match', STAT_HELP_TEXTS['Sety na przewagi'])}</span>
             <strong class="info-match-row__val">${match.deuceSets}</strong>
-          </div>
+          </div>` : ''}
           ${match.shortestSet ? `<div class="info-match-row"><span>Najkrótszy set</span><strong class="info-match-row__val">Set ${match.shortestSet.n} · ${formatSportClock(match.shortestSet.durationSec)}</strong></div>` : ''}
           ${match.longestSet ? `<div class="info-match-row"><span>Najdłuższy set</span><strong class="info-match-row__val">Set ${match.longestSet.n} · ${formatSportClock(match.longestSet.durationSec)}</strong></div>` : ''}
           ${match.highestMarginSet ? `<div class="info-match-row"><span>Set z najwyższą przewagą</span><strong class="info-match-row__val">${formatSetMarginLabel(match.highestMarginSet)}</strong></div>` : ''}
@@ -11158,11 +11394,11 @@ function commitLiveSet(m, auto = false, opts = {}) {
   pauseLiveSet(m);
   const ls = m.liveSet;
   if (ls.scoreA === ls.scoreB) {
-    alert('W secie nie może być remisu');
+    appAlert('W secie nie może być remisu');
     return false;
   }
   if (ls.scoreA === 0 && ls.scoreB === 0 && !auto) {
-    alert('Dodaj wynik seta przed zakończeniem');
+    appAlert('Dodaj wynik seta przed zakończeniem');
     return false;
   }
   resolveMatchGuests(m);
@@ -11212,7 +11448,7 @@ async function finishLiveSet(m) {
   syncScoresFromSetForm(m);
   const ls = m.liveSet;
   if (ls.scoreA === ls.scoreB) {
-    alert('W secie nie może być remisu');
+    appAlert('W secie nie może być remisu');
     return;
   }
   const setN = ls.n;
@@ -12617,7 +12853,28 @@ function updateSetPlayDOM(m, opts = {}) {
   }
   const mainBtn = document.querySelector('[data-action="finish-live-set"]');
   if (mainBtn) mainBtn.hidden = false;
+  syncFinishSetTieState(ls);
   if (!opts.scoresOnly) scheduleMatchFaceFit();
+}
+
+/** v331: przy remisie nie da się zakończyć seta — przycisk wyszarzony + podpowiedź. */
+function isLiveSetTie(ls) {
+  return !!ls && Number(ls.scoreA) === Number(ls.scoreB);
+}
+
+function renderFinishSetTieHint(ls) {
+  const show = isLiveSetTie(ls) && (Number(ls.scoreA) + Number(ls.scoreB)) > 0;
+  return `<p class="set-play__tie-hint" id="set-play-tie-hint"${show ? '' : ' hidden'}>Remis — set nie może się tak skończyć</p>`;
+}
+
+function syncFinishSetTieState(ls) {
+  const btn = document.querySelector('[data-action="finish-live-set"]');
+  if (!btn || !ls) return;
+  const tie = isLiveSetTie(ls);
+  btn.disabled = tie;
+  btn.classList.toggle('btn--disabled', tie);
+  const hint = document.getElementById('set-play-tie-hint');
+  if (hint) hint.hidden = !(tie && (Number(ls.scoreA) + Number(ls.scoreB)) > 0);
 }
 
 function renderServePickerChoice(m, side) {
@@ -12683,7 +12940,8 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
         </div>
 
         ${readonly ? '' : `
-        <button class="btn btn--primary btn--full set-play__save${refereeMode ? ' btn--referee' : ''}" data-action="finish-live-set" type="button">Zakończ set</button>
+        <button class="btn btn--primary btn--full set-play__save${refereeMode ? ' btn--referee' : ''}${isLiveSetTie(ls) ? ' btn--disabled' : ''}" data-action="finish-live-set" type="button"${isLiveSetTie(ls) ? ' disabled' : ''}>Zakończ set</button>
+        ${renderFinishSetTieHint(ls)}
         ${refereeMode ? '' : `<button class="set-play__cancel" data-action="delete-set" data-set-n="${ls.n}" type="button" aria-label="Anuluj set">${CANCEL_SET_ICON} Anuluj set</button>`}`}`;
 }
 
@@ -12810,12 +13068,18 @@ function renderSetDetailOverlay(m, setN) {
           <span class="set-detail__meta-label">Czas seta</span>
           <span class="set-detail__meta-time">${formatSportClock(durSec)}</span>
         </div>` : ''}
-        ${canStartNextSetFromDetail(m, set) ? `
-        <button class="btn btn--primary btn--full set-detail__next-set" data-action="play-set" type="button">Rozpocznij set ${set.n + 1}</button>` : ''}
-        <div class="set-detail__stats">
-          <p class="section-label">Statystyki stron</p>
-          ${renderSetSideStatsBlock(m, set, `set-${set.n}`)}
-        </div>
+        ${canStartNextSetFromDetail(m, set) ? (() => {
+          const rot = isDoublesMatch(m) ? renderRosterRotationBtn(m) : '';
+          return `
+        <div class="set-detail__next-row${rot ? ' set-detail__next-row--two' : ''}">
+          <button class="btn btn--primary btn--full set-detail__next-set" data-action="play-set" type="button">Rozpocznij set ${set.n + 1}</button>
+          ${rot}
+        </div>`;
+        })() : ''}
+        ${(() => {
+          const rows = renderSetSummaryRows(m, set);
+          return rows ? `<div class="set-detail__stats">${rows}</div>` : '';
+        })()}
         ${setHighlights.length ? `
         <div class="set-detail__stats">
           <p class="section-label">Statystyki seta</p>
@@ -12838,11 +13102,11 @@ function saveArchiveSet(m) {
   const scoreA = parseInt(document.getElementById('archive-score-a')?.value, 10);
   const scoreB = parseInt(document.getElementById('archive-score-b')?.value, 10);
   if (isNaN(scoreA) || isNaN(scoreB) || scoreA < 0 || scoreB < 0) {
-    alert('Podaj poprawny wynik seta');
+    appAlert('Podaj poprawny wynik seta');
     return;
   }
   if (scoreA === scoreB) {
-    alert('W secie nie może być remisu');
+    appAlert('W secie nie może być remisu');
     return;
   }
   resolveMatchGuests(m);
@@ -13639,6 +13903,29 @@ function renderParticipantStatsRows(stats, { extended = true, formatView = 'comb
   `).join('');
 }
 
+function renderH2HStickyBar(avatarA, nameA, avatarB, nameB) {
+  return `
+      <div class="h2h-sticky" aria-hidden="true">
+        <div class="h2h-sticky__side">${avatarA}<span class="h2h-sticky__name">${nameA}</span></div>
+        <span class="h2h-sticky__vs">vs</span>
+        <div class="h2h-sticky__side h2h-sticky__side--b"><span class="h2h-sticky__name">${nameB}</span>${avatarB}</div>
+      </div>`;
+}
+
+function syncH2HStickyBar() {
+  const bar = document.querySelector('.h2h-sticky');
+  if (!bar) return;
+  const hero = bar.parentElement?.querySelector('.h2h-result__hero');
+  const topBar = document.querySelector('.top-bar');
+  if (!hero) return;
+  const limit = (topBar?.getBoundingClientRect().bottom || 0) + 4;
+  bar.classList.toggle('h2h-sticky--on', hero.getBoundingClientRect().bottom < limit);
+}
+
+function h2hPlayTimeCaption(a) {
+  return a?.totalPlaySec ? ` · ${formatDuration(a.totalPlaySec)} gry` : '';
+}
+
 function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
   const marginRows = [];
   if (a.maxMargin > 0 || b.maxMargin > 0) {
@@ -13675,11 +13962,10 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
   }
   sections.push(
     {
-      title: 'Punkty i tempo',
+      // v331: tempo i średnia na set strony w konfrontacji to tylko przeliczone punkty (ten sam czas i te same sety)
+      title: 'Punkty',
       rows: [
         [pointsLabel, a.totalPoints, b.totalPoints],
-        ['Śr. punktów / set', a.avgPointsPerSet, b.avgPointsPerSet],
-        ['Tempo (pkt/min)', a.tempo, b.tempo],
       ],
     },
     {
@@ -13692,10 +13978,6 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
         ['Wygrane przy swoim serwisie', a.serveWins, b.serveWins],
         ['Wygrane przy serwisie rywala', a.serveWinsNoShuttle, b.serveWinsNoShuttle],
       ],
-    },
-    {
-      title: 'Czas',
-      rows: [[timeLabel, formatDuration(a.totalPlaySec), formatDuration(b.totalPlaySec)]],
     },
   );
   return `<div class="h2h-result__stats">${sections.map(section => `
@@ -13902,6 +14184,7 @@ function renderH2HTeamComparison(idA, idB) {
   const titleB = getTeamDisplayLines(tB).title;
   return `
     <div class="h2h-result">
+      ${renderH2HStickyBar(renderTeamEntityAvatar(tA, 'avatar-xs', { border: 'accent' }), escAttr(titleA), renderTeamEntityAvatar(tB, 'avatar-xs', { border: 'accent' }), escAttr(titleB))}
       <div class="h2h-result__hero">
         <div class="h2h-result__player">
           ${renderTeamEntityAvatar(tA, 'avatar-md', { border: 'accent' })}
@@ -13915,7 +14198,7 @@ function renderH2HTeamComparison(idA, idB) {
           <span class="h2h-result__score">${b.matchesWon}</span>
         </div>
       </div>
-      <p class="h2h-result__caption">${h2h.matches.length} ${plCountLabel(h2h.matches.length, { one: 'mecz deblowy', few: 'mecze deblowe', many: 'meczów deblowych' })} · wygrane mecze</p>
+      <p class="h2h-result__caption">${h2h.matches.length} ${plCountLabel(h2h.matches.length, { one: 'mecz deblowy', few: 'mecze deblowe', many: 'meczów deblowych' })} · wygrane mecze${h2hPlayTimeCaption(a)}</p>
       ${renderH2HComparisonStats(a, b, {
         scope: 'h2h-team',
         pointsLabel: 'Punkty w deblu',
@@ -13954,6 +14237,7 @@ function renderH2HComparison(idA, idB) {
       ${renderStatsFormatToggle(h2hFormatView, 'set-h2h-format')}
       ${formatEmpty ? `<p class="match-detail__empty">${statsFormatEmptyMessage(h2hFormatView)}</p>` : `
     <div class="h2h-result">
+      ${renderH2HStickyBar(renderAvatarHtml(pA.displayName, getPlayerAvatarUrl(idA), 'avatar-xs'), escAttr(pA.displayName), renderAvatarHtml(pB.displayName, getPlayerAvatarUrl(idB), 'avatar-xs'), escAttr(pB.displayName))}
       <div class="h2h-result__hero">
         <div class="h2h-result__player">
           ${renderAvatarHtml(pA.displayName, getPlayerAvatarUrl(idA), 'avatar-md')}
@@ -13969,7 +14253,7 @@ function renderH2HComparison(idA, idB) {
           ${subWins('b')}
         </div>
       </div>
-      <p class="h2h-result__caption">${formatMatches.length} ${plCountLabel(formatMatches.length, { one: 'mecz', few: 'mecze', many: 'meczów' })} · wygrane mecze</p>
+      <p class="h2h-result__caption">${formatMatches.length} ${plCountLabel(formatMatches.length, { one: 'mecz', few: 'mecze', many: 'meczów' })} · wygrane mecze${h2hPlayTimeCaption(a)}</p>
       ${renderH2HComparisonStats(a, b, {
         scope: 'h2h-player',
         pointsLabel: h2hFormatView === 'singles' ? 'Punkty w singlu' : h2hFormatView === 'doubles' ? 'Punkty w deblu' : 'Punkty łącznie',
@@ -14203,35 +14487,35 @@ function createTeamFromDraft() {
   syncNewTeamDraftFromDom();
   const draft = newTeamDraft;
   if (!draft?.slots.p1 || !draft.slots.p2) {
-    alert('Wybierz obu zawodników drużyny');
+    appAlert('Wybierz obu zawodników drużyny');
     return;
   }
   if (draft.slots.p1 === draft.slots.p2) {
-    alert('Wybierz różnych zawodników');
+    appAlert('Wybierz różnych zawodników');
     return;
   }
   for (const slot of ['p1', 'p2']) {
     if (!getPlayer(draft.slots[slot])) {
-      alert('Potwierdź wszystkich gości przed zapisem');
+      appAlert('Potwierdź wszystkich gości przed zapisem');
       return;
     }
   }
   const busyIds = getDraftBusyPlayerIds(draft);
   const busyPick = [draft.slots.p1, draft.slots.p2].find(id => busyIds.has(id));
   if (busyPick) {
-    alert(`${getPlayerName(busyPick)} jest w grze w innym meczu`);
+    appAlert(`${getPlayerName(busyPick)} jest w grze w innym meczu`, 'warn');
     return;
   }
   const playerIds = resolveTeamDraftPlayerIds(draft);
   const existing = findTeamByPlayerIds(playerIds);
   if (existing) {
-    alert(`Drużyna z tym składem już istnieje: „${existing.name}”`);
+    appAlert(`Drużyna z tym składem już istnieje: „${existing.name}”`);
     return;
   }
   const rawName = draft.name.trim() || formatTeamLabel(playerIds);
   const nameErr = teamNameError(rawName);
   if (nameErr) {
-    alert(nameErr);
+    appAlert(nameErr);
     return;
   }
   const name = clampPlayerOrTeamName(rawName);
@@ -14420,17 +14704,17 @@ function createMatchFromDraft() {
   const teamA = isDoubles ? [draft.slots.a1, draft.slots.a2] : [draft.slots.a1];
   const teamB = isDoubles ? [draft.slots.b1, draft.slots.b2] : [draft.slots.b1];
   if (teamA.some(id => !id) || teamB.some(id => !id)) {
-    alert('Wybierz wszystkich zawodników');
+    appAlert('Wybierz wszystkich zawodników');
     return;
   }
   const allIds = [...teamA, ...teamB];
   if (new Set(allIds).size !== allIds.length) {
-    alert('Ten sam zawodnik nie może grać w obu rolach');
+    appAlert('Ten sam zawodnik nie może grać w obu rolach');
     return;
   }
   for (const id of allIds) {
     if (!getPlayer(id)) {
-      alert('Nieprawidłowy zawodnik — wybierz ponownie');
+      appAlert('Nieprawidłowy zawodnik — wybierz ponownie');
       return;
     }
   }
@@ -14438,28 +14722,28 @@ function createMatchFromDraft() {
     const busyIds = getLiveBusyPlayerIds();
     const busyPick = allIds.find(id => busyIds.has(id));
     if (busyPick) {
-      alert(`${getPlayerName(busyPick)} jest w grze w innym meczu`);
+      appAlert(`${getPlayerName(busyPick)} jest w grze w innym meczu`, 'warn');
       return;
     }
   }
   if (isDoubles) {
     if (draft.teamModeA === 'existing' && !draft.teamIdA) {
-      alert('Wybierz drużynę A');
+      appAlert('Wybierz drużynę A');
       return;
     }
     if (draft.teamModeB === 'existing' && !draft.teamIdB) {
-      alert('Wybierz drużynę B');
+      appAlert('Wybierz drużynę B');
       return;
     }
     const teamAObj = draft.teamIdA ? getTeam(draft.teamIdA) : null;
     const teamBObj = draft.teamIdB ? getTeam(draft.teamIdB) : null;
     if (teamAObj && teamBObj && teamAObj.playerIds.some(id => teamBObj.playerIds.includes(id))) {
-      alert('Zawodnik nie może grać przeciwko sobie — wybierz inne drużyny');
+      appAlert('Zawodnik nie może grać przeciwko sobie — wybierz inne drużyny');
       return;
     }
     const teamNameErr = validateDraftTeamsBeforeCreate(draft, teamA, teamB);
     if (teamNameErr) {
-      alert(teamNameErr);
+      appAlert(teamNameErr);
       return;
     }
   }
@@ -14479,6 +14763,9 @@ function createMatchFromDraft() {
     isArchive,
     createdAt: Date.now(),
   };
+  if (draft.type === 'doubles' && draft.presentIds?.length) {
+    match.presentIds = normalizePresentIds(draft.presentIds, [...teamA, ...teamB]);
+  }
   if (!isArchive) {
     const now = Date.now();
     match.matchClock = { elapsedSec: 0, status: 'idle', lastTickAt: null, startedAt: null };
@@ -14603,7 +14890,7 @@ function saveTeamProfile(teamId) {
   if (raw) {
     const err = teamNameError(raw, teamId, 'Podaj nazwę drużyny');
     if (err) {
-      alert(err);
+      appAlert(err);
       return;
     }
     const clamped = clampPlayerOrTeamName(raw);
@@ -15380,6 +15667,40 @@ function healFabBlockingState() {
   }
 }
 
+const APP_ALERT_META = {
+  error: { title: 'Błąd', icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>' },
+  warn: { title: 'Uwaga', icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' },
+  info: { title: 'Informacja', icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>' },
+};
+
+/** v331: komunikat w stylu aplikacji zamiast systemowego alert(). Nie blokuje kodu. */
+function appAlert(message, type = 'error', title = null) {
+  const meta = APP_ALERT_META[type] || APP_ALERT_META.error;
+  document.getElementById('app-alert')?.remove();
+  const el = document.createElement('div');
+  el.id = 'app-alert';
+  el.className = `app-confirm app-alert app-alert--${type}`;
+  const safe = String(message ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+  el.innerHTML = `
+    <button class="app-confirm__backdrop" data-alert-close type="button" aria-label="Zamknij"></button>
+    <div class="app-confirm__panel app-alert__panel" role="alertdialog" aria-modal="true" aria-labelledby="app-alert-title">
+      <div class="app-alert__head">
+        <span class="app-alert__icon">${meta.icon}</span>
+        <h3 class="app-confirm__title app-alert__title" id="app-alert-title">${title || meta.title}</h3>
+      </div>
+      <p class="app-confirm__message app-alert__message">${safe}</p>
+      <button class="btn btn--full app-alert__ok" data-alert-close type="button">OK</button>
+    </div>`;
+  el.addEventListener('click', e => {
+    if (!e.target.closest('[data-alert-close]')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    el.remove();
+  });
+  document.body.appendChild(el);
+  el.querySelector('.app-alert__ok')?.focus({ preventScroll: true });
+}
+
 function mountAppConfirmOverlay() {
   let el = document.getElementById('app-confirm');
   if (!el && pendingConfirm) {
@@ -15549,7 +15870,7 @@ async function clearUserPin() {
 }
 
 async function verifyUserPin(pin) {
-  const key = getPinUserKey();
+  const key = userSession.pinKey || getPinUserKey();
   if (!key || !userSession.pinHash) return false;
   const hash = await hashPin(pin, key);
   return hash === userSession.pinHash;
@@ -16756,7 +17077,7 @@ async function promptPwaInstall() {
     return;
   }
   if (isIOSInstallable()) {
-    alert('W Safari: dotknij ikony Udostępnij na dole ekranu, potem „Dodaj do ekranu początkowego”.');
+    appAlert('W Safari: dotknij ikony Udostępnij na dole ekranu, potem „Dodaj do ekranu początkowego”.', 'info');
   }
 }
 
@@ -17308,6 +17629,7 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('scroll', handleTimelineTipScroll, { capture: true, passive: true });
+window.addEventListener('scroll', syncH2HStickyBar, { passive: true });
 window.addEventListener('resize', handleTimelineTipScroll, { passive: true });
 
 content?.addEventListener('mouseover', e => {
@@ -18800,7 +19122,7 @@ content?.addEventListener('click', async e => {
         btn.textContent = 'Skopiowano!';
         setTimeout(() => { btn.innerHTML = label; }, 2000);
       }
-    }).catch(() => alert(url));
+    }).catch(() => appAlert(url, 'info', 'Skopiuj link'));
     return;
   }
 
@@ -18836,7 +19158,7 @@ content?.addEventListener('click', async e => {
     const m = matches.find(x => x.id === openMatchId);
     if (!m || !requireLiveMatchControl(m)) return;
     if (m.liveSet || isServeDuelActive(m)) {
-      alert('Najpierw zakończ trwający set');
+      appAlert('Najpierw zakończ trwający set', 'warn');
       return;
     }
     editSetN = null;
@@ -19281,11 +19603,11 @@ content?.addEventListener('click', async e => {
     if (reason === 'busy') {
       const busyIds = getDraftBusyPlayerIds(draft);
       const busyPlayer = team.playerIds.find(id => busyIds.has(id));
-      alert(`${getPlayerName(busyPlayer)} jest w grze — nie można wybrać drużyny „${team.name}”`);
+      appAlert(`${getPlayerName(busyPlayer)} jest w grze — nie można wybrać drużyny „${team.name}”`, 'warn');
       return;
     }
     if (reason === 'conflict') {
-      alert('Ta drużyna ma wspólnego zawodnika z drugą stroną — wybierz inną drużynę');
+      appAlert('Ta drużyna ma wspólnego zawodnika z drugą stroną — wybierz inną drużynę');
       return;
     }
     applyExistingTeamToDraft(draft, side, val);
@@ -19359,6 +19681,36 @@ content?.addEventListener('click', async e => {
     const checked = e.target.checked;
     if (side === 'A') draft.saveTeamA = checked;
     else draft.saveTeamB = checked;
+    return;
+  }
+
+  if (e.target.closest('[data-action="toggle-present-picker"]')) {
+    syncActiveMatchDraftFromDom();
+    const draft = getDoublesMatchDraft();
+    if (!draft) return;
+    draft.presentOpen = true;
+    if (!draft.presentIds?.length) {
+      const fromSlots = Object.values(draft.slots || {}).filter(id => id > 0);
+      draft.presentIds = normalizePresentIds([...fromSlots, userSession.playerId].filter(Boolean));
+    }
+    refreshMatchFormPlayersDOM();
+    return;
+  }
+
+  if (e.target.closest('[data-action="toggle-present-player"]')) {
+    syncActiveMatchDraftFromDom();
+    const draft = getDoublesMatchDraft();
+    if (!draft || draft.lineupDrawing) return;
+    const id = Number(e.target.closest('[data-action="toggle-present-player"]').dataset.playerId);
+    const cur = normalizePresentIds(draft.presentIds);
+    draft.presentIds = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+    refreshMatchFormPlayersDOM();
+    return;
+  }
+
+  if (e.target.closest('[data-action="draw-doubles-lineup"]')) {
+    syncActiveMatchDraftFromDom();
+    runDoublesLineupDraw();
     return;
   }
 
@@ -19438,7 +19790,7 @@ avatarInput?.addEventListener('change', async e => {
     saveState();
     render();
   } catch (_) {
-    alert('Nie udało się dodać zdjęcia. Spróbuj innego pliku.');
+    appAlert('Nie udało się dodać zdjęcia. Spróbuj innego pliku.');
   }
 });
 
@@ -19794,7 +20146,7 @@ if (teamAvatarInput) {
       else doublesDraft.teamMetaB.avatarUrl = url;
       refreshMatchFormPlayersDOM();
     } catch (_) {
-      alert('Nie udało się dodać zdjęcia drużyny.');
+      appAlert('Nie udało się dodać zdjęcia drużyny.');
     }
     teamAvatarSide = null;
   });

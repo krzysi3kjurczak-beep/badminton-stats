@@ -1073,10 +1073,18 @@ body {
   background: rgba(255, 255, 255, 0.03);
 }
 
-/* rozwinięty dzień: nagłówek jak etykieta sekcji, bez ramki — karty meczów niżej */
+/* v331: rozwinięty dzień = jedna duża ramka; w środku mecze i serie */
+.match-day--open {
+  gap: 8px;
+  padding: 4px 8px 10px;
+  border: 1px solid rgba(61, 214, 140, 0.28);
+  border-radius: var(--radius-md);
+  background: rgba(61, 214, 140, 0.025);
+}
+
 .match-day--open > .match-day__head {
-  min-height: 0;
-  padding: 6px 2px 0;
+  min-height: 40px;
+  padding: 6px 6px;
   border-color: transparent;
   background: transparent;
 }
@@ -1120,13 +1128,13 @@ body {
   flex-shrink: 0;
   display: flex;
   color: var(--text-muted);
-  transform: rotate(180deg);
+  transform: rotate(0deg);
   transition: transform 0.15s ease;
 }
 
 .match-day--open > .match-day__head .match-day__chevron,
 .match-season--open > .match-season__head .match-day__chevron {
-  transform: rotate(0deg);
+  transform: rotate(180deg);
 }
 
 .match-day__body,
@@ -1183,12 +1191,21 @@ body {
 }
 
 .match-series__title {
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-secondary);
+  color: #e2c45a;
   flex-shrink: 0;
+}
+
+.match-series__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: #d4ae3a;
+}
+
+/* v331: seria wyraźnie inna niż dzień — złoty pasek z lewej (kolor „Połącz w serię”) */
+.match-series {
+  border-left: 3px solid #d4ae3a;
 }
 
 .match-series__meta {
@@ -1205,12 +1222,12 @@ body {
   flex-shrink: 0;
   display: flex;
   color: var(--text-muted);
-  transform: rotate(180deg);
+  transform: rotate(0deg);
   transition: transform 0.15s ease;
 }
 
 .match-series--expanded .match-series__chevron {
-  transform: rotate(0deg);
+  transform: rotate(180deg);
 }
 
 .match-series__body {
@@ -1240,7 +1257,7 @@ body {
   padding-left: 48px;
 }
 
-.match-card--selectable.match-card--compact {
+.match-card.match-card--selectable.match-card--compact {
   padding-left: 40px;
 }
 
@@ -1262,8 +1279,15 @@ body {
 }
 
 /* Pełna karta (poza serią): znacznik przy dacie, nie na wysokości avatarów */
+.match-card.match-card--selectable:not(.match-card--compact) {
+  padding-left: 16px;
+}
+
+/* v331: w zwykłej karcie znacznik w prawym górnym rogu, w linii daty — nie zasłania daty */
 .match-card--selectable:not(.match-card--compact) .match-card__select-mark {
-  top: 16px;
+  top: 14px;
+  left: auto;
+  right: 14px;
   transform: none;
 }
 
@@ -1331,11 +1355,14 @@ body {
   gap: 8px;
 }
 
-.match-list-select-bar__btn {
+.btn.match-list-select-bar__btn {
   flex: 1;
   min-width: 0;
-  padding: 10px 8px;
+  padding: 10px 4px;
   font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .btn--series {
@@ -6259,6 +6286,14 @@ body {
 
 .match-filters--open {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.match-filters > *,
+.match-filters__field,
+.match-filters__field > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .entity-history {
@@ -6342,7 +6377,7 @@ body {
 
 .match-filters__dates {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -6357,7 +6392,13 @@ body {
 }
 
 .match-filters__date-input {
+  display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
   min-height: 40px;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -9850,4 +9891,252 @@ body {
 .match-filters__chips {
   flex-wrap: wrap;
   overflow: visible;
+}
+
+/* v331: pusty stan statystyk meczu */
+.info-empty {
+  margin: 4px 0 14px;
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  text-align: center;
+}
+
+/* v331: konfrontacja — przyklejony pasek stron przy przewijaniu statystyk */
+.h2h-sticky {
+  position: sticky;
+  top: calc(var(--top-height) + env(safe-area-inset-top, 0px));
+  z-index: 8;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  margin: 0 -16px -48px;
+  padding: 0 16px;
+  background: rgba(15, 20, 25, 0.96);
+  border-bottom: 1px solid var(--border);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.h2h-sticky--on {
+  opacity: 1;
+  transform: none;
+}
+
+.h2h-sticky__side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.h2h-sticky__side--b {
+  justify-content: flex-end;
+}
+
+.h2h-sticky__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.h2h-sticky__vs {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* v331: komunikaty w stylu aplikacji (zamiast systemowego alert) */
+.app-alert {
+  z-index: 400;
+}
+
+.app-alert__panel {
+  border-top: 3px solid var(--alert-color, #e5534b);
+}
+
+.app-alert--error { --alert-color: #e5534b; }
+.app-alert--warn { --alert-color: #e3a23b; }
+.app-alert--info { --alert-color: var(--accent); }
+
+.app-alert__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.app-alert__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--alert-color);
+}
+
+.app-alert__title.app-confirm__title {
+  margin: 0;
+  color: var(--alert-color);
+}
+
+.app-alert__message {
+  word-break: break-word;
+  user-select: text;
+}
+
+.btn.app-alert__ok {
+  background: color-mix(in srgb, var(--alert-color) 18%, transparent);
+  border: 1px solid var(--alert-color);
+  color: var(--text-primary);
+}
+
+.set-play__tie-hint {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: 0.82rem;
+  color: #e3a23b;
+}
+
+.set-play__tie-hint[hidden] {
+  display: none;
+}
+
+.set-play__save:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* v331: „Zmień składy” — sam zielony kontur (inna akcja niż główny przycisk) */
+.btn.btn--rotation {
+  background: transparent;
+  border: 1.5px solid var(--accent);
+  color: var(--accent);
+}
+
+.btn.btn--rotation:active {
+  background: rgba(61, 214, 140, 0.1);
+}
+
+.btn.btn--rotation:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.set-detail__next-row--two {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.set-detail__next-row--two .btn {
+  margin-top: 0;
+  padding-left: 8px;
+  padding-right: 8px;
+  white-space: nowrap;
+}
+
+.set-detail__next-row--two .match-actions__rotation {
+  margin-top: 0;
+}
+
+/* v331: kto jest na hali + losowanie składów */
+.present-picker {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid rgba(61, 214, 140, 0.25);
+  border-radius: var(--radius-md);
+  background: rgba(61, 214, 140, 0.03);
+}
+
+.present-picker__open {
+  margin-bottom: 14px;
+}
+
+.present-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.present-picker__head .profile-card__label {
+  margin: 0;
+}
+
+.present-picker__count {
+  font-size: 0.78rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.present-picker__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.present-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+  opacity: 0.6;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.present-chip--on {
+  border-color: var(--accent);
+  background: rgba(61, 214, 140, 0.14);
+  color: var(--text-primary);
+  opacity: 1;
+}
+
+.present-chip--busy {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.present-chip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.present-chip__meta {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.present-chip .avatar-xs {
+  width: 24px;
+  height: 24px;
+  font-size: 0.62rem;
+}
+
+.present-picker__hint {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--text-muted);
 }
