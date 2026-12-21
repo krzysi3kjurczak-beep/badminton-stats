@@ -10880,7 +10880,7 @@ body {
 .series-strip__row { display: flex; justify-content: space-between; gap: 8px; line-height: 1.45; }
 .series-strip__row--win { color: var(--text-primary); font-weight: 600; }
 .series-strip__row--win strong { color: var(--accent); }
-.app--match-landscape .series-strip { display: none; }
+.app--match-landscape .match-page__series-top { display: none; }
 .match-page__sets-label:has(+ .set-list:empty) { display: none; }
 
 /* ================= v350 ================= */
@@ -10911,4 +10911,6 @@ body {
   font-weight: 700;
   cursor: default;
 }
-.series-strip__tile--here small { font-size: 0.66rem; font-weight: 400; color: var(--text-secondary); }
+
+/* v351: data nad paskiem serii */
+.match-page__series-top { text-align: center; }

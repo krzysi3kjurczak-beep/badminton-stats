@@ -13798,7 +13798,7 @@ function renderMatchSeriesStrip(m) {
   };
   const tile = (x, i) => {
     if (x.id === m.id) {
-      return `<span class="series-strip__tile series-strip__tile--here" aria-current="true"><span>Gra ${i + 1}</span><small>ta gra</small></span>`;
+      return `<span class="series-strip__tile series-strip__tile--here" aria-current="true">Gra ${i + 1}</span>`;
     }
     const points = (x.sets || []).filter(s => s.status !== 'live').map(s => `${s.scoreA}:${s.scoreB}`).join(', ');
     return `<button class="series-strip__tile" data-action="open-series-match" data-match-id="${x.id}" type="button">
@@ -13829,6 +13829,9 @@ function renderMatchDetailPage(rawM) {
   const refereeMode = isMatchRefereeMode(m);
   const overlayOpen = setPlayOpen || matchInfoOpen || canShowServePicker(m);
   const finishedSets = getMatchSetListRows(m);
+  // v351: w serii data stoi na samej górze, nad paskiem gier (cała seria to jeden dzień)
+  const seriesStrip = renderMatchSeriesStrip(m);
+  const dateHtml = m.planMeta?.scheduledAt && m.planMeta?.placeId ? renderMatchPlanMeta(m) : `<div class="match-detail__date">${formatDateLong(m.date)}</div>`;
 
   return `
     <div class="match-page${overlayOpen ? ' match-page--info-open' : ''}${!editable ? ' match-page--readonly' : ''}${refereeMode ? ' match-page--referee' : ''}${refereeLocked ? ' match-page--referee-locked' : ''}">
@@ -13853,10 +13856,10 @@ function renderMatchDetailPage(rawM) {
         ${renderRefereeRequestBanner(m)}
         ${!editable && !refereeMode ? '<p class="match-detail__readonly-hint">Podgląd — edycja tylko dla uczestników meczu</p>' : ''}
 
-        ${renderMatchSeriesStrip(m)}
+        ${seriesStrip ? `<div class="match-page__series-top">${dateHtml}${seriesStrip}</div>` : ''}
         <div class="match-page__body">
           <div class="match-detail__hero">
-            ${m.planMeta?.scheduledAt && m.planMeta?.placeId ? renderMatchPlanMeta(m) : `<div class="match-detail__date">${formatDateLong(m.date)}</div>`}
+            ${seriesStrip ? '' : dateHtml}
             ${getMatchSetPoints(m) === 21 ? '<div class="match-detail__scoring">Sety do 21 (dawne zasady)</div>' : ''}
             ${archive && active ? '<div class="match-detail__archive-tag">Mecz archiwalny</div>' : ''}
             ${renderMatchRefereeChip(m)}
