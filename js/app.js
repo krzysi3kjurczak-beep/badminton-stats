@@ -7621,7 +7621,9 @@ function runDoublesLineupDraw() {
     return;
   }
   draft.lineupDrawing = true;
-  const frames = 8 + Math.floor(Math.random() * 5);
+  refreshMatchFormPlayersDOM();
+  scrollFormToEl('.team-card');
+  const frames = 10 + Math.floor(Math.random() * 5);
   let i = 0;
   const step = () => {
     if (getDoublesMatchDraft() !== draft) {
@@ -7669,7 +7671,10 @@ function renderPresentPicker(draft) {
   const pool = getDrawPool(draft);
   if (!open) {
     return `
-    <button class="present-picker__open btn btn--rotation btn--full" data-action="toggle-present-picker" type="button">Kto jest na hali?</button>`;
+    <div class="present-picker__open-row">
+      <button class="present-picker__open btn btn--primary btn--full" data-action="toggle-present-picker" type="button">Kto jest na hali?</button>
+      <button class="present-picker__help" data-action="present-help" type="button" aria-label="Jak to działa">?</button>
+    </div>`;
   }
   const cands = getPresentPickerCandidates(draft);
   const free = cands.filter(p => !busy.has(p.id));
@@ -7693,14 +7698,16 @@ function renderPresentPicker(draft) {
   return `
     <div class="present-picker">
       <div class="present-picker__head">
-        <span class="present-picker__title">Kto jest na hali?</span>
+        <span class="present-picker__title">Kto jest na hali? <button class="present-picker__help present-picker__help--sm" data-action="present-help" type="button" aria-label="Jak to działa">?</button></span>
         <span class="present-picker__count${enough ? ' present-picker__count--ok' : ''}">${pool.length} ${plCountLabel(pool.length, { one: 'osoba', few: 'osoby', many: 'osób' })}</span>
       </div>
       <div class="pick-grid">${tiles}${addTile}</div>
       ${draft.presentGuestError ? `<p class="new-match__error">${escAttr(draft.presentGuestError)}</p>` : ''}
       ${enough
-        ? `<button class="btn btn--primary btn--full present-picker__draw" data-action="draw-doubles-lineup" type="button"${draft.lineupDrawing ? ' disabled' : ''}>${DICE_ICON} Losuj składy</button>
-           <p class="present-picker__hint">Grają ci, którzy grali najmniej; pary łączone tak, by nie powtarzać ostatnich. Możesz losować ponownie albo zmienić ręcznie niżej.</p>`
+        ? `<div class="present-picker__actions">
+             <button class="btn btn--primary present-picker__draw" data-action="draw-doubles-lineup" type="button"${draft.lineupDrawing ? ' disabled' : ''}>${DICE_ICON} Losuj składy</button>
+             <button class="btn btn--rotation present-picker__manual" data-action="present-manual" type="button">Ułóż ręcznie</button>
+           </div>`
         : `<p class="present-picker__hint">Zaznacz co najmniej 4 osoby — wtedy pojawi się „Losuj składy”.</p>`}
     </div>`;
 }
@@ -7825,6 +7832,27 @@ function syncFormPickerScrollPads(glass) {
       });
     });
   });
+}
+
+/** v337: przewiń okno formularza (nowy mecz / zmiana składów / nowa drużyna) tak, by element był u góry. */
+function scrollFormToEl(selectorOrEl, { offset = 12, smooth = true } = {}) {
+  setTimeout(() => {
+    const el = typeof selectorOrEl === 'string' ? document.querySelector(selectorOrEl) : selectorOrEl;
+    if (!el) return;
+    const sc = el.closest('.new-match-layer__scroll');
+    if (sc) {
+      const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - offset;
+      sc.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
+    } else {
+      el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+    }
+  }, 30);
+}
+
+function scrollFormToSlot(slot) {
+  const btn = document.querySelector(`[data-action="toggle-player-picker"][data-slot="${slot}"]`);
+  const box = btn?.closest('.team-card') || btn?.closest('.tile-picker') || btn;
+  if (box) scrollFormToEl(box);
 }
 
 function ensureNewMatchPickerVisible() {
@@ -14794,11 +14822,11 @@ function renderDoublesTeamBlock(draft, side, label) {
   } else if (both) {
     info = `
       <div class="team-card__new">
-        <p class="team-card__new-label">Nowa para — nadaj nazwę i zdjęcie</p>
+        <p class="team-card__new-label">Nowa para — nazwa i zdjęcie są opcjonalne</p>
         <div class="new-match__team-meta">
           ${renderTeamNameField({
             inputAttrs: `data-new-match-field="${nameField}"`,
-            placeholder: 'Nazwa drużyny (opcjonalnie)',
+            placeholder: 'Nazwa drużyny',
             value: meta.name,
             autoLabel: formatTeamLabel(ids, draft),
             diceAction: 'random-team-name',
@@ -19909,6 +19937,7 @@ content?.addEventListener('click', async e => {
     draft.openTeamPickerSide = null;
     draft.openPlayerPickerSlot = null;
     refreshMatchFormPlayersDOM();
+    scrollFormToSlot(side === 'A' ? 'a1' : 'b1');
     return;
   }
 
@@ -19921,6 +19950,7 @@ content?.addEventListener('click', async e => {
     if (doublesDraft) doublesDraft.openTeamPickerSide = null;
     if (newTeamOpen) updateNewTeamFormDOM();
     else refreshMatchFormPlayersDOM();
+    if (draft.openPlayerPickerSlot) scrollFormToSlot(slot);
     return;
   }
 
@@ -19942,6 +19972,7 @@ content?.addEventListener('click', async e => {
     }
     if (newTeamOpen) updateNewTeamFormDOM();
     else refreshMatchFormPlayersDOM();
+    if (doublesDraft?.type === 'doubles' && !newTeamOpen) scrollFormToSlot(slot);
     return;
   }
 
@@ -19979,6 +20010,32 @@ content?.addEventListener('click', async e => {
     return;
   }
 
+  if (e.target.closest('[data-action="present-help"]')) {
+    appAlert(
+      'Zaznacz osoby, które dziś grają — także te, które czekają na zmianę.\n\n'
+      + 'Z tej listy losujesz składy i wybierasz zawodników przy każdej „Zmianie składów” w serii. Gdy ktoś wychodzi albo dochodzi, odznacz go lub zaznacz w oknie zmiany składów.\n\n'
+      + 'Jak działa losowanie:\n'
+      + '• grają ci, którzy dziś grali najmniej (czekający wchodzą pierwsi),\n'
+      + '• pary łączone są tak, by grały ze sobą jak najrzadziej i nie powtarzały poprzedniego meczu,\n'
+      + '• strony A/B są losowe.\n\n'
+      + 'Wylosowany skład możesz zmienić ręcznie albo losować jeszcze raz.',
+      'info',
+      'Kto jest na hali?'
+    );
+    return;
+  }
+
+  if (e.target.closest('[data-action="present-manual"]')) {
+    const draft = getDoublesMatchDraft();
+    if (!draft) return;
+    syncActiveMatchDraftFromDom();
+    const firstEmpty = ['a1', 'a2', 'b1', 'b2'].find(sl => !draft.slots[sl]);
+    draft.openPlayerPickerSlot = firstEmpty || null;
+    refreshMatchFormPlayersDOM();
+    scrollFormToEl('.team-card');
+    return;
+  }
+
   if (e.target.closest('[data-action="present-add-guest"]')) {
     const draft = getDoublesMatchDraft();
     if (!draft) return;
@@ -20001,6 +20058,7 @@ content?.addEventListener('click', async e => {
       draft.presentIds = normalizePresentIds([...fromSlots, userSession.playerId].filter(Boolean));
     }
     refreshMatchFormPlayersDOM();
+    scrollFormToEl('.present-picker');
     return;
   }
 

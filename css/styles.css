@@ -10371,3 +10371,37 @@ body {
   border: none !important;
   margin: 0 -2px;
 }
+
+/* v337 */
+.tile-picker__panel { max-height: none; overflow: visible; }
+.present-picker__open-row { display: flex; gap: 8px; align-items: stretch; }
+.present-picker__open-row .present-picker__open { flex: 1 1 auto; }
+.present-picker__help {
+  flex: 0 0 auto;
+  width: 44px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(61, 214, 140, 0.6);
+  background: transparent;
+  color: #3dd68c;
+  font: inherit;
+  font-weight: 800;
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+.present-picker__help--sm {
+  width: 22px;
+  height: 22px;
+  margin-left: 6px;
+  border-radius: 50%;
+  font-size: 0.75rem;
+  vertical-align: middle;
+  padding: 0;
+}
+.present-picker__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.present-picker__actions .btn { white-space: nowrap; }
+.present-picker__open-row { margin-bottom: 14px; }
+.present-picker__open-row .present-picker__open { margin-bottom: 0; }
