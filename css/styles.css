@@ -11011,3 +11011,9 @@ body {
   align-self: center; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 0.84rem; cursor: pointer;
 }
 .onboard__paste { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+
+/* v355: okno zmiany PIN-u */
+.security-form--sheet { padding: 4px 0 0; }
+
+.onboard__card .auth-screen__divider { margin: 6px 0 2px; }
+.profile-card__label--name { margin-top: 14px; }

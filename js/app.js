@@ -413,7 +413,9 @@ let resetStatsError = '';
 let suppressAutoPlayerBootstrap = false;
 let changeGoogleOpen = false;
 let changeGoogleError = '';
-let securityPinFlow = null; // v353: null | 'change' | 'forgot'
+let securityPinFlow = null; // v355: null | 'change-current' | 'change-new' | 'forgot' — osobne okno
+let pinChangeVerified = false;
+const OPEN_PROFILE_AFTER_LOGIN_KEY = 'badminton-open-profile-after-login';
 let notifManageOpen = false;
 let loginSettingsError = '';
 let pinSetupOpen = false;
@@ -8674,6 +8676,12 @@ function applyPendingGoogleRelink(user) {
 }
 
 async function finishAuthSession(user, { openProfile = false, initialPin = null } = {}) {
+  // v355: po świadomym zalogowaniu zawsze profil — PIN, powiadomienia, zdjęcie
+  let loginJustNow = false;
+  try {
+    loginJustNow = sessionStorage.getItem(OPEN_PROFILE_AFTER_LOGIN_KEY) === '1';
+    sessionStorage.removeItem(OPEN_PROFILE_AFTER_LOGIN_KEY);
+  } catch (_) {}
   if (typeof BadmintonCloud !== 'undefined' && BadmintonCloud.refreshLeagueFromCloud) {
     await BadmintonCloud.refreshLeagueFromCloud().catch(() => {});
   }
@@ -8706,7 +8714,7 @@ async function finishAuthSession(user, { openProfile = false, initialPin = null 
   if (claimApplied) {
     showToast(`Przejęto profil gościa „${player.displayName}” — mecze i statystyki są Twoje`, 'success');
     requestProfilePanel();
-  } else if (openProfile || isNew || authWantsProfile || needsPinSetup()) {
+  } else if (openProfile || isNew || authWantsProfile || needsPinSetup() || loginJustNow) {
     requestProfilePanel();
   }
   if (initialPin) {
@@ -16231,7 +16239,7 @@ function renderAuthBackLink() {
   return `<button class="welcome-back-link" data-action="back-to-welcome" type="button">← Wróć do wyboru roli</button>`;
 }
 
-function renderAuthEmailBlock() {
+function renderAuthEmailBlock({ claimNote = true } = {}) {
   const guestClaimFlow = isGuestClaimFlowActive();
   const isRegister = profileAuthMode === 'register';
   const pwType = profileAuthShowPassword ? 'text' : 'password';
@@ -16239,7 +16247,7 @@ function renderAuthEmailBlock() {
     ? (isRegister ? 'Załóż konto i przejmij profil' : 'Zaloguj się i przejmij profil')
     : (isRegister ? 'Zarejestruj się' : 'Zaloguj się');
   return `
-        ${guestClaimFlow ? `
+        ${guestClaimFlow && claimNote ? `
           <p class="auth-screen__claim-note">Załóż konto lub zaloguj się, aby przejąć profil gościa z meczami i statystykami.</p>
         ` : ''}
 
@@ -17212,28 +17220,6 @@ function renderSecurityCard(cloudUser) {
       </div>
       ${pinSetupError ? `<p class="auth-screen__error">${escAttr(pinSetupError)}</p>` : ''}
       <button class="btn btn--secondary btn--full" data-action="confirm-pin-setup" type="button" disabled id="pin-setup-submit">Zapisz PIN</button>`;
-  } else if (securityPinFlow === 'change') {
-    pinBody = `
-      ${renderPinInput('pin-change-current', 'Obecny PIN', 'current-password')}
-      <div class="security-form__pair">
-        ${renderPinInput('pin-change-new', 'Nowy PIN')}
-        ${renderPinInput('pin-change-confirm', 'Powtórz')}
-      </div>
-      ${loginSettingsError ? `<p class="auth-screen__error">${escAttr(loginSettingsError)}</p>` : ''}
-      <div class="security-form__actions">
-        <button class="btn btn--outline" data-action="security-pin-cancel" type="button">Anuluj</button>
-        <button class="btn btn--secondary" data-action="confirm-change-pin" type="button" disabled id="pin-change-submit">Zapisz</button>
-      </div>
-      <button class="security-form__link" data-action="security-pin-forgot" type="button">Nie pamiętam PIN-u</button>`;
-  } else if (securityPinFlow === 'forgot') {
-    pinBody = `
-      <p class="security-form__hint">Potwierdź, że to Ty. Potem ustawisz nowy PIN.</p>
-      ${renderPinRemoveFields()}
-      ${loginSettingsError ? `<p class="auth-screen__error">${escAttr(loginSettingsError)}</p>` : ''}
-      <div class="security-form__actions">
-        <button class="btn btn--outline" data-action="security-pin-cancel" type="button">Anuluj</button>
-        <button class="btn btn--primary" data-action="confirm-remove-pin" type="button">Usuń PIN</button>
-      </div>`;
   }
   return `
     <div class="profile-card security-card${pinOn ? '' : ' security-card--attention'}" id="pin-setup-banner">
@@ -17244,7 +17230,7 @@ function renderSecurityCard(cloudUser) {
           <span class="security-row__title">PIN</span>
           <span class="security-row__sub">${pinOn ? 'Ustawiony' : 'Ustaw — potrzebny do usuwania drużyn i zawodników'}</span>
         </span>
-        ${pinOn && !securityPinFlow ? '<button class="security-row__btn" data-action="security-pin-change" type="button">Zmień</button>' : ''}
+        ${pinOn ? '<button class="security-row__btn" data-action="security-pin-change" type="button">Zmień</button>' : ''}
       </div>
       ${pinBody ? `<div class="security-form">${pinBody}</div>` : ''}
       ${bioAvailable ? `
@@ -17265,6 +17251,53 @@ function renderSecurityCard(cloudUser) {
         </span>
         <button class="security-row__btn" data-action="open-change-google" type="button">Zmień</button>
       </div>` : ''}
+    </div>`;
+}
+
+/** v355: zmiana PIN-u w osobnym oknie — najpierw obecny PIN, dopiero potem nowy. */
+function renderPinChangeModal() {
+  if (!securityPinFlow || !hasPin()) return '';
+  const err = loginSettingsError ? `<p class="auth-screen__error">${escAttr(loginSettingsError)}</p>` : '';
+  let title = 'Zmień PIN';
+  let body = '';
+  if (securityPinFlow === 'change-current') {
+    body = `
+      ${renderPinInput('pin-change-current', 'Obecny PIN', 'current-password')}
+      ${err}
+      <div class="security-form__actions">
+        <button class="btn btn--outline" data-action="security-pin-cancel" type="button">Anuluj</button>
+        <button class="btn btn--secondary" data-action="pin-change-next" type="button" disabled id="pin-change-next">Dalej</button>
+      </div>
+      <button class="security-form__link" data-action="security-pin-forgot" type="button">Nie pamiętam PIN-u</button>`;
+  } else if (securityPinFlow === 'change-new') {
+    body = `
+      <div class="security-form__pair">
+        ${renderPinInput('pin-change-new', 'Nowy PIN')}
+        ${renderPinInput('pin-change-confirm', 'Powtórz')}
+      </div>
+      ${err}
+      <div class="security-form__actions">
+        <button class="btn btn--outline" data-action="security-pin-cancel" type="button">Anuluj</button>
+        <button class="btn btn--secondary" data-action="confirm-change-pin" type="button" disabled id="pin-change-submit">Zapisz</button>
+      </div>`;
+  } else {
+    title = 'Nie pamiętam PIN-u';
+    body = `
+      <p class="security-form__hint">Potwierdź, że to Ty. Potem ustawisz nowy PIN.</p>
+      ${renderPinRemoveFields()}
+      ${err}
+      <div class="security-form__actions">
+        <button class="btn btn--outline" data-action="security-pin-cancel" type="button">Anuluj</button>
+        <button class="btn btn--primary" data-action="confirm-remove-pin" type="button">Usuń PIN</button>
+      </div>`;
+  }
+  return `
+    <div class="confirm-sheet" data-confirm="pin-change">
+      <button class="confirm-sheet__backdrop" data-action="security-pin-cancel" type="button" aria-label="Zamknij"></button>
+      <div class="confirm-sheet__panel">
+        <h3 class="confirm-sheet__title">${title}</h3>
+        <div class="security-form security-form--sheet">${body}</div>
+      </div>
     </div>`;
 }
 
@@ -17383,12 +17416,28 @@ function setPrimaryWhenEnabled(btn, enabled) {
 }
 
 function updatePinChangeButton() {
+  const next = document.getElementById('pin-change-next');
+  if (next) setPrimaryWhenEnabled(next, /^\d{4}$/.test(document.getElementById('pin-change-current')?.value || ''));
   const btn = document.getElementById('pin-change-submit');
   if (!btn) return;
-  const current = document.getElementById('pin-change-current')?.value || '';
   const pin = document.getElementById('pin-change-new')?.value || '';
   const confirm = document.getElementById('pin-change-confirm')?.value || '';
-  setPrimaryWhenEnabled(btn, /^\d{4}$/.test(current) && /^\d{4}$/.test(pin) && pin === confirm);
+  setPrimaryWhenEnabled(btn, /^\d{4}$/.test(pin) && pin === confirm);
+}
+
+async function confirmPinChangeCurrent() {
+  loginSettingsError = '';
+  const current = document.getElementById('pin-change-current')?.value || '';
+  if (!(await verifyUserPin(current))) {
+    loginSettingsError = 'Nieprawidłowy PIN';
+    render();
+    requestAnimationFrame(() => document.getElementById('pin-change-current')?.focus({ preventScroll: true }));
+    return;
+  }
+  pinChangeVerified = true;
+  securityPinFlow = 'change-new';
+  render();
+  requestAnimationFrame(() => document.getElementById('pin-change-new')?.focus({ preventScroll: true }));
 }
 
 function updateDeleteTeamConfirmButton() {
@@ -17450,25 +17499,29 @@ async function confirmRemovePin() {
 
 async function confirmChangePin() {
   loginSettingsError = '';
-  const current = document.getElementById('pin-change-current')?.value || '';
   const pin = document.getElementById('pin-change-new')?.value || '';
   const confirm = document.getElementById('pin-change-confirm')?.value || '';
-  if (!/^\d{4}$/.test(current) || !/^\d{4}$/.test(pin)) {
+  if (!pinChangeVerified) {
+    securityPinFlow = 'change-current';
+    render();
+    return;
+  }
+  if (!/^\d{4}$/.test(pin)) {
     loginSettingsError = 'PIN musi mieć 4 cyfry';
     render();
     return;
   }
   if (pin !== confirm) {
-    loginSettingsError = 'Nowe PIN-y nie są identyczne';
+    loginSettingsError = 'PIN-y nie są identyczne';
     render();
     return;
   }
   try {
-    if (!(await verifyUserPin(current))) throw new Error('Nieprawidłowy obecny PIN');
     await setUserPin(pin);
-    saveState();
+    saveState({ immediatePush: true });
     showToast('PIN zmieniony', 'success');
     securityPinFlow = null;
+    pinChangeVerified = false;
     render();
   } catch (err) {
     loginSettingsError = err.message || 'Nie udało się zmienić PIN';
@@ -17711,10 +17764,7 @@ function renderProfile() {
             ` : ''}
           </div>
         </div>
-      </div>
-
-      <div class="profile-card">
-        <label class="profile-card__label" for="display-name">Imię wyświetlane</label>
+        <label class="profile-card__label profile-card__label--name" for="display-name">Imię wyświetlane</label>
         <input class="profile-card__input" id="display-name" type="text" value="${escAttr(player.displayName)}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="name">
         <p class="profile-card__field-error" id="display-name-error" hidden></p>
         <button class="btn btn--secondary btn--full" id="save-name-btn" data-action="save-name" type="button" disabled>
@@ -17749,6 +17799,7 @@ function renderProfile() {
       ${renderResetStatsModal()}
       ${renderDeleteAccountModal()}
       ${renderChangeGoogleModal()}
+      ${renderPinChangeModal()}
     </div>
   `;
 }
@@ -18061,10 +18112,8 @@ function renderInviteLoginStep(ctx) {
       <span class="auth-screen__google-icon">${AUTH_ICON_GOOGLE}</span>
       Zaloguj się z Google
     </button>
-    ${profileAuthError && !inviteEmailOpen ? `<p class="auth-screen__error">${escAttr(profileAuthError)}</p>` : ''}
-    ${inviteEmailOpen
-      ? `<div class="onboard__email">${renderAuthEmailBlock()}</div>`
-      : '<button class="onboard__link" data-action="onboard-email" type="button">Inny sposób — e-mail</button>'}`;
+    <p class="auth-screen__divider"><span>lub e-mailem</span></p>
+    <div class="onboard__email">${renderAuthEmailBlock({ claimNote: false })}</div>`;
 }
 
 function renderInviteOnboarding() {
@@ -19256,16 +19305,18 @@ content?.addEventListener('click', async e => {
   const pinFlowBtn = e.target.closest('[data-action="security-pin-change"], [data-action="security-pin-forgot"], [data-action="security-pin-cancel"]');
   if (pinFlowBtn) {
     const a = pinFlowBtn.dataset.action;
-    securityPinFlow = a === 'security-pin-change' ? 'change' : a === 'security-pin-forgot' ? 'forgot' : null;
+    securityPinFlow = a === 'security-pin-change' ? 'change-current' : a === 'security-pin-forgot' ? 'forgot' : null;
+    pinChangeVerified = false;
     loginSettingsError = '';
     render();
     if (securityPinFlow) {
-      requestAnimationFrame(() => {
-        const first = document.querySelector('.security-form input');
-        first?.focus({ preventScroll: true });
-        document.getElementById('pin-setup-banner')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      });
+      requestAnimationFrame(() => document.querySelector('[data-confirm="pin-change"] input')?.focus({ preventScroll: true }));
     }
+    return;
+  }
+
+  if (e.target.closest('[data-action="pin-change-next"]')) {
+    confirmPinChangeCurrent();
     return;
   }
 
@@ -20179,6 +20230,7 @@ content?.addEventListener('click', async e => {
 
   if (e.target.closest('[data-action="auth-google"]')) {
     profileAuthError = '';
+    try { sessionStorage.setItem(OPEN_PROFILE_AFTER_LOGIN_KEY, '1'); } catch (_) {}
     BadmintonCloud.signInWithGoogle().catch(err => {
       profileAuthError = formatAuthError(err);
       render();
@@ -21671,6 +21723,7 @@ content?.addEventListener('submit', async e => {
     return;
   }
   authFormHandling = true;
+  try { sessionStorage.setItem(OPEN_PROFILE_AFTER_LOGIN_KEY, '1'); } catch (_) {}
   try {
     if (profileAuthMode === 'register') {
       // v353: PIN ustawia się potem w profilu — tak samo jak przy Google
