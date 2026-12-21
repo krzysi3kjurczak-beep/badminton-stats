@@ -6505,6 +6505,7 @@ function createParticipantStatsShell() {
   return {
     matchesPlayed: 0,
     matchesWon: 0,
+    matchesDrawn: 0,
     setsPlayed: 0,
     setsWon: 0,
     totalPoints: 0,
@@ -6521,9 +6522,6 @@ function createParticipantStatsShell() {
 
 function finalizeParticipantStats(raw) {
   const s = { ...raw };
-  s.avgPointsPerMatch = s.matchesPlayed > 0
-    ? Math.round((s.totalPoints / s.matchesPlayed) * 10) / 10
-    : 0;
   s.avgPointsPerSet = s.setsPlayed > 0
     ? Math.round((s.totalPoints / s.setsPlayed) * 10) / 10
     : 0;
@@ -6595,6 +6593,7 @@ function accumulateMatchForSide(raw, m, side, { participantId, isTeam = false } 
     else if (server && server !== side && pts > opp) raw.serveWinsNoShuttle++;
   });
   if (m.status === 'finished') {
+    if (ensureMatchResultFields(m).result === 'draw') raw.matchesDrawn++;
     if (isTeam) {
       const winSide = m.scoreA > m.scoreB ? 'A' : m.scoreB > m.scoreA ? 'B' : null;
       if (winSide === side) raw.matchesWon++;
@@ -9320,9 +9319,12 @@ const STAT_HELP_TEXTS = {
   'Skuteczność setów': 'Stosunek wygranych setów do rozegranych.',
   'Zdobyte punkty': 'Procent wszystkich punktów rozegranych w setach, które zdobyła ta strona. Porównywalne między setami do 15 i dawnymi do 21.',
   'Tempo (pkt/min)': 'Punkty na minutę realnej gry.',
-  'Sety na przewadze': 'Sety rozstrzygnięte na przewagi — od 14:14 (np. 16:14, 21:20); w starych meczach do 21 — od 20:20.',
-  'Wygrane z lotką': 'Sety wygrane, gdy strona zaczynała set przy serwisie.',
-  'Wygrane bez lotki': 'Sety wygrane, gdy przeciwnik zaczynał set przy serwisie.',
+  'Sety na przewagi': 'Sety rozstrzygnięte na przewagi (obie strony) — od 14:14 (np. 16:14, 21:20); w starych meczach do 21 — od 20:20.',
+  'Wygrane na przewagi': 'Sety wygrane przez tę stronę na przewagi — od 14:14 (np. 16:14, 21:20); w starych meczach do 21 — od 20:20.',
+  'Wygrane przy swoim serwisie': 'Sety wygrane, gdy ta strona serwowała na start seta.',
+  'Wygrane przy serwisie rywala': 'Sety wygrane, gdy na start seta serwował przeciwnik.',
+  'Przewaga': 'Różnica punktów w tym secie.',
+  'Remisy': 'Mecze zakończone remisem w setach (np. 1:1).',
 };
 
 function statHelpSlug(label) {
@@ -9617,54 +9619,6 @@ function getSetPlayDurationSec(m, set) {
   if (dur == null || dur <= 0) return null;
   if (set.n === 1 && (set.serveSec || 0) > 0) return Math.max(0, dur - set.serveSec);
   return dur;
-}
-
-function computeSetSideStats(m, set) {
-  const ptsA = set.scoreA;
-  const ptsB = set.scoreB;
-  const diff = Math.abs(ptsA - ptsB);
-  const aWon = ptsA > ptsB;
-  const bWon = ptsB > ptsA;
-  const onAdv = isSetOnAdvantage(ptsA, ptsB, getMatchSetPoints(m));
-  const server = getSetFirstServer(m, set);
-  const winner = aWon ? 'A' : bWon ? 'B' : null;
-  let serveWinsA = 0;
-  let serveWinsNoShuttleA = 0;
-  let serveWinsB = 0;
-  let serveWinsNoShuttleB = 0;
-  if (server && winner) {
-    if (server === 'A') {
-      if (winner === 'A') serveWinsA = 1;
-      else serveWinsNoShuttleB = 1;
-    } else {
-      if (winner === 'B') serveWinsB = 1;
-      else serveWinsNoShuttleA = 1;
-    }
-  }
-  const playSec = getSetPlayDurationSec(m, set);
-  const playMin = playSec != null && playSec > 0 ? playSec / 60 : 0;
-  return {
-    a: {
-      points: ptsA,
-      avgPts: ptsA.toFixed(1),
-      marginSets: aWon && onAdv ? 1 : 0,
-      maxMargin: aWon ? diff : 0,
-      avgMargin: aWon ? diff.toFixed(1) : null,
-      tempo: playMin > 0 ? (ptsA / playMin).toFixed(1) : '0.0',
-      serveWins: serveWinsA,
-      serveWinsNoShuttle: serveWinsNoShuttleA,
-    },
-    b: {
-      points: ptsB,
-      avgPts: ptsB.toFixed(1),
-      marginSets: bWon && onAdv ? 1 : 0,
-      maxMargin: bWon ? diff : 0,
-      avgMargin: bWon ? diff.toFixed(1) : null,
-      tempo: playMin > 0 ? (ptsB / playMin).toFixed(1) : '0.0',
-      serveWins: serveWinsB,
-      serveWinsNoShuttle: serveWinsNoShuttleB,
-    },
-  };
 }
 
 function computeFinishedSetExtremes(m) {
@@ -10608,17 +10562,35 @@ function renderInfoStatRow(label, valA, valB, help = null, scope = null) {
   `;
 }
 
+/** v329: statystyki stron w meczu — bez dubli ze „Statystykami meczu” (tempo i średnia na set są tam). */
 function renderSideStatsBlock(side, scope = 'match-side', { compact = false } = {}) {
+  const total = side.a.points + side.b.points;
+  const pct = v => (total > 0 ? `${Math.round((v / total) * 100)}%` : '—');
   return `
     <div class="info-stats${compact ? ' info-stats--compact' : ''}">
       ${renderInfoStatRow('Punkty łącznie', side.a.points, side.b.points)}
-      ${renderInfoStatRow('Śr. punktów / set', side.a.avgPts, side.b.avgPts)}
-      ${renderInfoStatRow('Wygrane z lotką', side.a.serveWins, side.b.serveWins, null, scope)}
-      ${renderInfoStatRow('Wygrane bez lotki', side.a.serveWinsNoShuttle, side.b.serveWinsNoShuttle, null, scope)}
+      ${renderInfoStatRow('Zdobyte punkty', pct(side.a.points), pct(side.b.points), null, scope)}
       ${renderInfoStatRow('Najwyższa przewaga', side.a.maxMargin || '—', side.b.maxMargin || '—')}
       ${renderInfoStatRow('Średnia przewaga', side.a.avgMargin ?? '—', side.b.avgMargin ?? '—')}
-      ${renderInfoStatRow('Sety na przewadze', side.a.marginSets, side.b.marginSets, null, scope)}
-      ${renderInfoStatRow('Tempo (pkt/min)', side.a.tempo, side.b.tempo, null, scope)}
+      ${renderInfoStatRow('Wygrane na przewagi', side.a.marginSets, side.b.marginSets, null, scope)}
+      ${renderInfoStatRow('Wygrane przy swoim serwisie', side.a.serveWins, side.b.serveWins, null, scope)}
+      ${renderInfoStatRow('Wygrane przy serwisie rywala', side.a.serveWinsNoShuttle, side.b.serveWinsNoShuttle, null, scope)}
+    </div>`;
+}
+
+/** v329: jeden set — tylko to, co ma sens dla pojedynczego seta. */
+function renderSetSideStatsBlock(m, set, scope) {
+  const total = set.scoreA + set.scoreB;
+  const pct = v => (total > 0 ? `${Math.round((v / total) * 100)}%` : '—');
+  const diff = Math.abs(set.scoreA - set.scoreB);
+  const playSec = getSetPlayDurationSec(m, set);
+  const playMin = playSec ? playSec / 60 : 0;
+  const tempo = v => (playMin > 0 ? (v / playMin).toFixed(1) : '—');
+  return `
+    <div class="info-stats info-stats--compact">
+      ${renderInfoStatRow('Zdobyte punkty', pct(set.scoreA), pct(set.scoreB), null, scope)}
+      ${renderInfoStatRow('Przewaga', set.scoreA > set.scoreB ? diff : '—', set.scoreB > set.scoreA ? diff : '—', null, scope)}
+      ${renderInfoStatRow('Tempo (pkt/min)', tempo(set.scoreA), tempo(set.scoreB), null, scope)}
     </div>`;
 }
 
@@ -10656,7 +10628,10 @@ function renderMatchInfoPanel(m) {
             <strong class="info-match-row__val">${match.tempo}</strong>
           </div>
           <div class="info-match-row"><span>Średnia punktów w secie</span><strong class="info-match-row__val">${match.avgPtsPerSet}</strong></div>
-          <div class="info-match-row"><span>Sety na przewadze</span><strong class="info-match-row__val">${match.deuceSets}</strong></div>
+          <div class="info-match-row info-match-row--help">
+            <span class="info-match-row__label">Sety na przewagi${renderStatHelp('deuce-match', STAT_HELP_TEXTS['Sety na przewagi'])}</span>
+            <strong class="info-match-row__val">${match.deuceSets}</strong>
+          </div>
           ${match.shortestSet ? `<div class="info-match-row"><span>Najkrótszy set</span><strong class="info-match-row__val">Set ${match.shortestSet.n} · ${formatSportClock(match.shortestSet.durationSec)}</strong></div>` : ''}
           ${match.longestSet ? `<div class="info-match-row"><span>Najdłuższy set</span><strong class="info-match-row__val">Set ${match.longestSet.n} · ${formatSportClock(match.longestSet.durationSec)}</strong></div>` : ''}
           ${match.highestMarginSet ? `<div class="info-match-row"><span>Set z najwyższą przewagą</span><strong class="info-match-row__val">${formatSetMarginLabel(match.highestMarginSet)}</strong></div>` : ''}
@@ -11398,14 +11373,14 @@ function softUpdatePlayerDetail(playerId) {
     'Punkty w singlu': stats.totalPoints,
     'Punkty w deblu': stats.totalPoints,
     [pointsLabel]: stats.totalPoints,
+    'Remisy': stats.matchesDrawn,
     'Śr. punktów / set': stats.avgPointsPerSet,
-    'Śr. punktów / mecz': stats.avgPointsPerMatch,
     'Tempo (pkt/min)': stats.tempo,
-    'Sety na przewadze': stats.marginSets,
+    'Wygrane na przewagi': stats.marginSets,
     'Najwyższa przewaga': stats.maxMargin > 0 ? stats.maxMargin : undefined,
     'Średnia przewaga': stats.avgMargin,
-    'Wygrane z lotką': stats.serveWins,
-    'Wygrane bez lotki': stats.serveWinsNoShuttle,
+    'Wygrane przy swoim serwisie': stats.serveWins,
+    'Wygrane przy serwisie rywala': stats.serveWinsNoShuttle,
     'Łączny czas gry': formatDuration(stats.totalPlaySec),
     'Czas w singlu': formatDuration(stats.totalPlaySec),
     'Czas w deblu': formatDuration(stats.totalPlaySec),
@@ -12668,7 +12643,6 @@ function renderSetDetailOverlay(m, setN) {
       ? `<span class="set-detail__serve">${renderSetRowShuttle(false)}</span>` : '';
     return `<div class="set-detail__avatar-stack">${mark}${renderTeamAvatarsForMatch(m, side, 'avatar-sm')}</div>`;
   };
-  const sideStats = computeSetSideStats(m, set);
   const setHighlights = getSetHighlightLabels(m, set);
   return `
     <div class="overlay-layer overlay-layer--set-detail">
@@ -12701,7 +12675,7 @@ function renderSetDetailOverlay(m, setN) {
         <button class="btn btn--primary btn--full set-detail__next-set" data-action="play-set" type="button">Rozpocznij set ${set.n + 1}</button>` : ''}
         <div class="set-detail__stats">
           <p class="section-label">Statystyki stron</p>
-          ${renderSideStatsBlock(sideStats, `set-${set.n}`, { compact: true })}
+          ${renderSetSideStatsBlock(m, set, `set-${set.n}`)}
         </div>
         ${setHighlights.length ? `
         <div class="set-detail__stats">
@@ -13203,46 +13177,157 @@ function refreshPlayerDetailStatsSection(playerId) {
   return true;
 }
 
+/** v329: rekordy sezonu (w wybranym formacie). Każdy rekord: { label, value, sub }. */
+function computeSeasonRecords(pool) {
+  const finished = pool.filter(m => m.status === 'finished');
+  const sideNames = m => `${formatTeam(m.teamA, getTeamMeta(m, 'A'), m)} – ${formatTeam(m.teamB, getTeamMeta(m, 'B'), m)}`;
+  const setRows = [];
+  finished.forEach(m => (m.sets || []).filter(s => s.status === 'finished').forEach(s => setRows.push({ m, s })));
+  const records = [];
+
+  let longestSet = null;
+  setRows.forEach(r => {
+    if (isManualArchiveMatch(r.m)) return;
+    const d = getSetPlayDurationSec(r.m, r.s) || 0;
+    if (d > 0 && (!longestSet || d > longestSet.d)) longestSet = { ...r, d };
+  });
+  if (longestSet) {
+    records.push({
+      label: 'Najdłuższy set',
+      value: formatSportClock(longestSet.d),
+      sub: `${sideNames(longestSet.m)} · ${longestSet.s.scoreA}:${longestSet.s.scoreB} · ${formatDate(longestSet.m.date)}`,
+    });
+  }
+
+  let longestMatch = null;
+  finished.forEach(m => {
+    if (isManualArchiveMatch(m)) return;
+    const d = computeRallyPlaySec(m);
+    if (d > 0 && (!longestMatch || d > longestMatch.d)) longestMatch = { m, d };
+  });
+  if (longestMatch) {
+    const sets = (longestMatch.m.sets || []).filter(s => s.status === 'finished').length;
+    records.push({
+      label: 'Najdłuższy mecz',
+      value: formatDuration(longestMatch.d),
+      sub: `${sideNames(longestMatch.m)} · ${sets} ${plCountLabel(sets, { one: 'set', few: 'sety', many: 'setów' })} · ${formatDate(longestMatch.m.date)}`,
+    });
+  }
+
+  let topDeuce = null;
+  setRows.forEach(r => {
+    if (!isSetOnAdvantage(r.s.scoreA, r.s.scoreB, getMatchSetPoints(r.m))) return;
+    const hi = Math.max(r.s.scoreA, r.s.scoreB);
+    const tot = r.s.scoreA + r.s.scoreB;
+    if (!topDeuce || hi > topDeuce.hi || (hi === topDeuce.hi && tot > topDeuce.tot)) topDeuce = { ...r, hi, tot };
+  });
+  if (topDeuce) {
+    const hi = Math.max(topDeuce.s.scoreA, topDeuce.s.scoreB);
+    const lo = Math.min(topDeuce.s.scoreA, topDeuce.s.scoreB);
+    records.push({
+      label: 'Najdłuższa walka na przewagi',
+      value: `${hi}:${lo}`,
+      sub: `${sideNames(topDeuce.m)} · ${formatDate(topDeuce.m.date)}`,
+    });
+  }
+
+  let topMargin = null;
+  setRows.forEach(r => {
+    const diff = Math.abs(r.s.scoreA - r.s.scoreB);
+    if (diff > 0 && (!topMargin || diff > topMargin.diff)) topMargin = { ...r, diff };
+  });
+  if (topMargin) {
+    const hi = Math.max(topMargin.s.scoreA, topMargin.s.scoreB);
+    const lo = Math.min(topMargin.s.scoreA, topMargin.s.scoreB);
+    records.push({
+      label: 'Najwyższa przewaga w secie',
+      value: `${hi}:${lo}`,
+      sub: `${sideNames(topMargin.m)} · ${formatDate(topMargin.m.date)}`,
+    });
+  }
+
+  // Seria wygranych setów z rzędu (zawodnik), w kolejności rozgrywania
+  const chrono = [...finished].sort((a, b) => compareMatchesNewestFirst(b, a));
+  const run = new Map();
+  let bestRun = null;
+  chrono.forEach(m => {
+    (m.sets || []).filter(s => s.status === 'finished').sort((a, b) => a.n - b.n).forEach(s => {
+      if (s.scoreA === s.scoreB) return;
+      const winIds = s.scoreA > s.scoreB ? m.teamA : m.teamB;
+      const loseIds = s.scoreA > s.scoreB ? m.teamB : m.teamA;
+      (loseIds || []).forEach(id => run.set(id, 0));
+      (winIds || []).forEach(id => {
+        const n = (run.get(id) || 0) + 1;
+        run.set(id, n);
+        if (!bestRun || n > bestRun.n) bestRun = { id, n };
+      });
+    });
+  });
+  if (bestRun && bestRun.n >= 2) {
+    records.push({
+      label: 'Najdłuższa seria wygranych setów',
+      value: `${bestRun.n}`,
+      sub: getPlayerName(bestRun.id),
+    });
+  }
+  return records;
+}
+
+function renderSeasonRecords(pool) {
+  const records = computeSeasonRecords(pool);
+  if (!records.length) return '';
+  return `
+    <p class="section-label">Rekordy ${isAllSeasonsView() ? 'wszech czasów' : 'sezonu'}</p>
+    <div class="season-records">
+      ${records.map(r => `
+        <div class="season-record">
+          <div class="season-record__text">
+            <span class="season-record__label">${r.label}</span>
+            <span class="season-record__sub">${escAttr(r.sub)}</span>
+          </div>
+          <strong class="season-record__value">${r.value}</strong>
+        </div>`).join('')}
+    </div>`;
+}
+
 function renderStatsGlobalContent() {
   const g = computeGlobalStats();
   const b = pickGlobalStatsBucket(g, statsFormatView);
+  const pool = filterMatchesByStatsFormat(getStatsSeasonMatches(), statsFormatView);
+  // v329: bez „Zakończone” / „Na żywo” (prawie zawsze = wszystkie / 0) i bez średnich mieszających sety do 15 i 21
   const meczeSection = statsFormatView === 'combined'
     ? `
       <div class="stats-summary stats-summary--wide">
-        ${renderStatBox(g.totalMatches, n => plCountLabel(n, { one: 'Wszystkie', few: 'Wszystkie', many: 'Wszystkich' }))}
-        ${renderStatBox(b.finishedMatches, n => plCountLabel(n, { one: 'Zakończone', few: 'Zakończone', many: 'Zakończonych' }))}
-        ${renderStatBox(b.activeMatches, n => plCountLabel(n, { one: 'Na żywo', few: 'Na żywo', many: 'Na żywo' }))}
-        ${renderStatBox(b.draws, n => plCountLabel(n, { one: 'Remis', few: 'Remisy', many: 'Remisów' }))}
+        ${renderStatBox(g.totalMatches, n => plCountLabel(n, { one: 'Mecz', few: 'Mecze', many: 'Meczów' }))}
         ${renderStatBox(g.singles.matches, n => plCountLabel(n, { one: 'Singiel', few: 'Single', many: 'Singli' }))}
         ${renderStatBox(g.doubles.matches, n => plCountLabel(n, { one: 'Debel', few: 'Deble', many: 'Debli' }))}
+        ${renderStatBox(b.draws, n => plCountLabel(n, { one: 'Remis', few: 'Remisy', many: 'Remisów' }))}
+        ${renderStatBox(b.totalSets, n => plCountLabel(n, { one: 'Set', few: 'Sety', many: 'Setów' }))}
+        ${renderStatBox(g.playersActive, n => plCountLabel(n, { one: 'Zawodnik', few: 'Zawodników', many: 'Zawodników' }))}
       </div>`
     : `
       <div class="stats-summary stats-summary--wide">
         ${renderStatBox(b.matches, n => plCountLabel(n, { one: 'Mecz', few: 'Mecze', many: 'Meczów' }))}
-        ${renderStatBox(b.finishedMatches, n => plCountLabel(n, { one: 'Zakończone', few: 'Zakończone', many: 'Zakończonych' }))}
-        ${renderStatBox(b.activeMatches, n => plCountLabel(n, { one: 'Na żywo', few: 'Na żywo', many: 'Na żywo' }))}
         ${renderStatBox(b.draws, n => plCountLabel(n, { one: 'Remis', few: 'Remisy', many: 'Remisów' }))}
+        ${renderStatBox(b.totalSets, n => plCountLabel(n, { one: 'Set', few: 'Sety', many: 'Setów' }))}
       </div>`;
   const timeLabel = statsFormatView === 'singles' ? 'Gra singiel'
     : statsFormatView === 'doubles' ? 'Gra debel' : 'Realna gra';
   return `
     <p class="section-label">Mecze</p>
     ${meczeSection}
-    <p class="section-label">Sety i punkty</p>
+    <p class="section-label">Punkty</p>
     <div class="stats-summary stats-summary--wide">
-      ${renderStatBox(b.totalSets, n => plCountLabel(n, { one: 'Set', few: 'Sety', many: 'Setów' }))}
       ${renderStatBox(b.totalPoints, n => plCountLabel(n, { one: 'Punkt', few: 'Punkty', many: 'Punktów' }))}
-      ${renderStatBox(b.deuceSets, n => plCountLabel(n, { one: 'Na przewadze', few: 'Na przewadze', many: 'Na przewadze' }))}
-      ${renderStatBox(b.avgPointsPerSet, 'Śr. pkt / set')}
+      ${renderStatBox(b.deuceSets, 'Sety na przewagi')}
       ${renderStatBox(b.tempo, 'Tempo pkt/min')}
-      ${statsFormatView === 'combined' ? renderStatBox(g.playersActive, n => plCountLabel(n, { one: 'Zawodnik', few: 'Zawodników', many: 'Zawodników' })) : ''}
     </div>
     <p class="section-label">Czas gry</p>
-    <div class="stats-summary">
+    <div class="stats-summary stats-summary--two">
       ${renderStatBox(formatDuration(b.totalPlaySec), timeLabel)}
       ${renderStatBox(formatDuration(b.totalRestSec), 'Odpoczynek')}
-      ${renderStatBox(formatSportClock(b.avgSetDurationSec), 'Śr. czas seta')}
-    </div>`;
+    </div>
+    ${renderSeasonRecords(pool)}`;
 }
 
 function renderStatsPlayersContent() {
@@ -13266,7 +13351,7 @@ function renderStatsPlayersContent() {
         <span class="leaderboard__col leaderboard__col--played" title="Rozegrane sety">S</span>
         ${renderRankingTrophyHead('M', 'Wygrane mecze')}
         ${renderRankingTrophyHead('S', 'Wygrane sety')}
-        <span class="leaderboard__col leaderboard__col--time" title="Łączny czas gry">czas</span>
+        <span class="leaderboard__col leaderboard__col--time" title="Skuteczność setów">% setów</span>
       </div>
       ${sorted.map(({ p, stats: fullStats }, i) => {
         const stats = pickParticipantStatsBucket(fullStats, statsFormatView);
@@ -13278,7 +13363,7 @@ function renderStatsPlayersContent() {
           <span class="leaderboard__col leaderboard__col--played">${stats.setsPlayed}</span>
           <span class="leaderboard__col leaderboard__col--trophy"><strong>${stats.matchesWon}</strong></span>
           <span class="leaderboard__col leaderboard__col--trophy"><strong>${stats.setsWon}</strong></span>
-          <span class="leaderboard__col leaderboard__col--time">${formatRankingDuration(stats.totalPlaySec)}</span>
+          <span class="leaderboard__col leaderboard__col--time">${stats.setWinRate != null ? `${stats.setWinRate}%` : '—'}</span>
         </button>`;
       }).join('')}
     </div>` : `<p class="match-detail__empty">${statsFormatEmptyMessage(statsFormatView)}</p>`}
@@ -13338,9 +13423,10 @@ function statsFormatEmptyMessage(formatView) {
 
 function statsFormatRankingHint(formatView) {
   const season = statsSeasonLabel();
-  if (formatView === 'singles') return `${season} · ranking singlowy — wygrane mecze, potem wygrane sety.`;
-  if (formatView === 'doubles') return `${season} · ranking deblowy — wygrane mecze, potem wygrane sety.`;
-  return `${season} · ranking łączny — wygrane mecze, w przypadku remisu wygrane sety.`;
+  const rule = 'kolejność według wygranych setów, przy równej liczbie decyduje % zdobytych punktów.';
+  if (formatView === 'singles') return `${season} · ranking singlowy — ${rule}`;
+  if (formatView === 'doubles') return `${season} · ranking deblowy — ${rule}`;
+  return `${season} · ranking łączny — ${rule}`;
 }
 
 function renderParticipantStatsRows(stats, { extended = true, formatView = 'combined' } = {}) {
@@ -13357,6 +13443,7 @@ function renderParticipantStatsRows(stats, { extended = true, formatView = 'comb
       rows: [
         ['Rozegrane mecze', stats.matchesPlayed],
         ['Wygrane mecze', stats.matchesWon],
+        ...(stats.matchesDrawn > 0 ? [['Remisy', stats.matchesDrawn]] : []),
         ['Rozegrane sety', stats.setsPlayed],
         ['Wygrane sety', stats.setsWon],
       ],
@@ -13374,7 +13461,6 @@ function renderParticipantStatsRows(stats, { extended = true, formatView = 'comb
       rows: [
         [pointsLabel, stats.totalPoints],
         ['Śr. punktów / set', stats.avgPointsPerSet],
-        ['Śr. punktów / mecz', stats.avgPointsPerMatch],
         ['Tempo (pkt/min)', stats.tempo],
       ],
     });
@@ -13382,14 +13468,14 @@ function renderParticipantStatsRows(stats, { extended = true, formatView = 'comb
     const margins = [];
     if (stats.maxMargin > 0) margins.push(['Najwyższa przewaga', stats.maxMargin]);
     if (stats.avgMargin != null) margins.push(['Średnia przewaga', stats.avgMargin]);
-    margins.push(['Sety na przewadze', stats.marginSets]);
+    margins.push(['Wygrane na przewagi', stats.marginSets]);
     sections.push({ title: 'Przewagi', rows: margins });
 
     sections.push({
-      title: 'Serwis',
+      title: 'Serwis na start seta',
       rows: [
-        ['Wygrane z lotką', stats.serveWins],
-        ['Wygrane bez lotki', stats.serveWinsNoShuttle],
+        ['Wygrane przy swoim serwisie', stats.serveWins],
+        ['Wygrane przy serwisie rywala', stats.serveWinsNoShuttle],
       ],
     });
 
@@ -13422,7 +13508,7 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
   if (a.avgMargin != null || b.avgMargin != null) {
     marginRows.push(['Średnia przewaga', a.avgMargin ?? '—', b.avgMargin ?? '—']);
   }
-  marginRows.push(['Sety na przewadze', a.marginSets, b.marginSets]);
+  marginRows.push(['Wygrane na przewagi', a.marginSets, b.marginSets]);
 
   const effectiveness = [];
   if (a.matchWinRate != null || b.matchWinRate != null) {
@@ -13440,6 +13526,7 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
       title: 'Mecze i sety',
       rows: [
         ['Wygrane mecze', a.matchesWon, b.matchesWon],
+        ...((a.matchesDrawn || 0) > 0 ? [['Remisy', a.matchesDrawn, b.matchesDrawn]] : []),
         ['Wygrane sety', a.setsWon, b.setsWon],
       ],
     },
@@ -13453,7 +13540,6 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
       rows: [
         [pointsLabel, a.totalPoints, b.totalPoints],
         ['Śr. punktów / set', a.avgPointsPerSet, b.avgPointsPerSet],
-        ['Śr. punktów / mecz', a.avgPointsPerMatch, b.avgPointsPerMatch],
         ['Tempo (pkt/min)', a.tempo, b.tempo],
       ],
     },
@@ -13462,10 +13548,10 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
       rows: marginRows,
     },
     {
-      title: 'Serwis',
+      title: 'Serwis na start seta',
       rows: [
-        ['Wygrane z lotką', a.serveWins, b.serveWins],
-        ['Wygrane bez lotki', a.serveWinsNoShuttle, b.serveWinsNoShuttle],
+        ['Wygrane przy swoim serwisie', a.serveWins, b.serveWins],
+        ['Wygrane przy serwisie rywala', a.serveWinsNoShuttle, b.serveWinsNoShuttle],
       ],
     },
     {
@@ -13768,8 +13854,12 @@ function sortPlayersForRanking(list, formatView = 'combined') {
   return [...list].sort((a, b) => {
     const sa = pickParticipantStatsBucket(a.stats, formatView);
     const sb = pickParticipantStatsBucket(b.stats, formatView);
-    if (sb.matchesWon !== sa.matchesWon) return sb.matchesWon - sa.matchesWon;
-    return sb.setsWon - sa.setsWon;
+    // v329: najpierw wygrane sety (mecze mają 1–5 setów), potem % zdobytych punktów, potem wygrane mecze
+    if (sb.setsWon !== sa.setsWon) return sb.setsWon - sa.setsWon;
+    const pa = sa.pointWinRate ?? -1;
+    const pb = sb.pointWinRate ?? -1;
+    if (pb !== pa) return pb - pa;
+    return sb.matchesWon - sa.matchesWon;
   });
 }
 
