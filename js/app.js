@@ -1937,6 +1937,18 @@ function getRefereeLinkToken(matchId) {
   }
 }
 
+function getRefereeGuestPushPayload() {
+  const matchId = getRefereeSession()?.matchId;
+  if (!matchId) return null;
+  const m = matches.find(x => x.id === matchId);
+  const token = getRefereeLinkToken(matchId);
+  if (!m || !token || m.refereePlayerId) return null;
+  const notifications = planNotifications
+    .filter(n => Number(n.matchId) === Number(matchId))
+    .slice(-40);
+  return { match: m, token, notifications };
+}
+
 function buildRefereeInvitePayload(m) {
   const metaA = getTeamMeta(m, 'A');
   const metaB = getTeamMeta(m, 'B');
@@ -3515,6 +3527,30 @@ const ACHIEVEMENTS = [
   { id: 'rank_1', icon: '🥇', title: 'Lider', desc: 'Zajmij 1. miejsce w rankingu' },
   { id: 'partner_10', icon: '🤝', title: 'Wierny partner', desc: '10 debli z tą samą osobą' },
   { id: 'weeks_4', icon: '📅', title: 'Regularny', desc: 'Graj 4 tygodnie z rzędu' },
+  { id: 'pt_streak_7', icon: '🌪️', title: 'Seria 7 punktów', desc: '7 punktów z rzędu w secie (liczonym na żywo)' },
+  { id: 'comeback_5', icon: '🧗', title: 'Pogoń', desc: 'Wygraj set po 5 pkt straty (liczony na żywo)' },
+  { id: 'big_win', icon: '💥', title: 'Nokaut', desc: 'Wygraj set różnicą 10 punktów' },
+];
+
+const TEAM_ACHIEVEMENTS = [
+  { id: 'first_match', icon: '🏸', title: 'Pierwszy wspólny mecz', desc: 'Zagrajcie pierwszy mecz razem' },
+  { id: 'first_win', icon: '🏆', title: 'Pierwsza wspólna wygrana', desc: 'Wygrajcie pierwszy mecz' },
+  { id: 'matches_10', icon: '🎯', title: '10 meczów', desc: 'Zagrajcie razem 10 meczów' },
+  { id: 'matches_25', icon: '⭐', title: '25 meczów', desc: 'Zagrajcie razem 25 meczów' },
+  { id: 'matches_50', icon: '💪', title: '50 meczów', desc: 'Zagrajcie razem 50 meczów' },
+  { id: 'streak_3', icon: '🔥', title: 'Seria 3', desc: '3 wygrane mecze z rzędu' },
+  { id: 'streak_5', icon: '⚡', title: 'Seria 5', desc: '5 wygranych meczów z rzędu' },
+  { id: 'streak_10', icon: '🚀', title: 'Seria 10', desc: '10 wygranych meczów z rzędu' },
+  { id: 'sets_50', icon: '🪶', title: '50 setów', desc: 'Wygrajcie 50 setów' },
+  { id: 'sets_100', icon: '👑', title: '100 setów', desc: 'Wygrajcie 100 setów' },
+  { id: 'deuce_win', icon: '🧊', title: 'Zimna krew', desc: 'Wygrajcie set na przewagi' },
+  { id: 'comeback', icon: '🔄', title: 'Powrót', desc: 'Wygrajcie mecz po przegranym pierwszym secie' },
+  { id: 'clean_sweep', icon: '🧹', title: 'Bez straty seta', desc: 'Wygrajcie mecz bez przegranego seta' },
+  { id: 'big_win', icon: '💥', title: 'Nokaut', desc: 'Wygrajcie set różnicą 10 punktów' },
+  { id: 'rivals_5', icon: '🛡️', title: 'Pogromcy', desc: 'Pokonajcie 5 różnych par' },
+  { id: 'weeks_4', icon: '📅', title: 'Zgrana para', desc: 'Grajcie razem 4 tygodnie z rzędu' },
+  { id: 'pt_streak_7', icon: '🌪️', title: 'Seria 7 punktów', desc: '7 punktów z rzędu w secie (liczonym na żywo)' },
+  { id: 'comeback_5', icon: '🧗', title: 'Pogoń', desc: 'Wygrajcie set po 5 pkt straty (liczony na żywo)' },
 ];
 
 function achievementWeekIndex(ts) {
@@ -3535,11 +3571,11 @@ function isPlayerRankLeader(playerId, pool) {
   return !!me && me.rank === 1 && (pickParticipantStatsBucket(me.stats, 'combined').setsWon || 0) > 0;
 }
 
-/** Zbiór id zdobytych osiągnięć (z całej historii lub z podanej puli meczów). */
-function computePlayerAchievements(playerId, pool = matches) {
+/** v361: wspólny silnik osiągnięć — sideOf(m) zwraca 'A' | 'B' | null (zawodnik albo drużyna). */
+function computeSideAchievements(pool, sideOf, { playerId = null } = {}) {
   const got = new Set();
   const finished = pool
-    .filter(m => m.status === 'finished' && playerSideInMatch(playerId, m))
+    .filter(m => m.status === 'finished' && sideOf(m))
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   if (!finished.length) return got;
   got.add('first_match');
@@ -3549,18 +3585,22 @@ function computePlayerAchievements(playerId, pool = matches) {
   let bestStreak = 0;
   let doubles = 0;
   const partners = {};
+  const beaten = new Set();
   const weeks = new Set();
   finished.forEach(m => {
-    const side = playerSideInMatch(playerId, m);
-    const winners = getWinningTeamIds(m);
-    const won = !!winners?.some(id => planPlayerIdEq(id, playerId));
+    const side = sideOf(m);
+    const res = ensureMatchResultFields(m).result;
+    const won = res !== 'draw' && (side === 'A' ? m.scoreA > m.scoreB : m.scoreB > m.scoreA);
     if (won) { wins += 1; streak += 1; } else streak = 0;
     bestStreak = Math.max(bestStreak, streak);
+    if (won) beaten.add([...(side === 'A' ? m.teamB : m.teamA)].sort((x, y) => x - y).join('-'));
     if (isDoublesMatch(m)) {
       doubles += 1;
-      (side === 'A' ? m.teamA : m.teamB).forEach(id => {
-        if (id !== playerId) partners[id] = (partners[id] || 0) + 1;
-      });
+      if (playerId != null) {
+        (side === 'A' ? m.teamA : m.teamB).forEach(id => {
+          if (id !== playerId) partners[id] = (partners[id] || 0) + 1;
+        });
+      }
     }
     if (m.createdAt) weeks.add(achievementWeekIndex(m.createdAt));
     const sets = (m.sets || []).filter(x => x.status === 'finished').sort((a, b) => (a.n || 0) - (b.n || 0));
@@ -3571,9 +3611,15 @@ function computePlayerAchievements(playerId, pool = matches) {
       if (mine > opp) {
         setsWon += 1;
         if (isSetOnAdvantage(x.scoreA, x.scoreB, getMatchSetPoints(m))) got.add('deuce_win');
+        if (mine - opp >= 10) got.add('big_win');
       } else if (mine < opp) {
         lost += 1;
         if (i === 0 && won) got.add('comeback');
+      }
+      const r = analyzeSetLog(m, x, side);
+      if (r) {
+        if (r.streak >= 7) got.add('pt_streak_7');
+        if (r.comeback >= 5) got.add('comeback_5');
       }
     });
     if (won && sets.length >= 2 && lost === 0) got.add('clean_sweep');
@@ -3586,15 +3632,52 @@ function computePlayerAchievements(playerId, pool = matches) {
   if (setsWon >= 50) got.add('sets_50');
   if (setsWon >= 100) got.add('sets_100');
   if (Object.values(partners).some(c => c >= 10)) got.add('partner_10');
+  if (beaten.size >= 5) got.add('rivals_5');
   const wk = [...weeks].sort((a, b) => a - b);
   let run = 0;
   wk.forEach((w, i) => { run = i && w === wk[i - 1] + 1 ? run + 1 : 1; if (run >= 4) got.add('weeks_4'); });
-  if (isPlayerRankLeader(playerId, pool)) got.add('rank_1');
   return got;
 }
 
-function getAchievement(id) {
-  return ACHIEVEMENTS.find(a => a.id === id) || null;
+/** Zbiór id zdobytych osiągnięć zawodnika (z całej historii lub z podanej puli meczów). */
+function computePlayerAchievements(playerId, pool = matches) {
+  const got = computeSideAchievements(pool, m => playerSideInMatch(playerId, m), { playerId });
+  if (got.size && isPlayerRankLeader(playerId, pool)) got.add('rank_1');
+  ['rivals_5'].forEach(id => got.delete(id));
+  return got;
+}
+
+function computeTeamAchievements(teamId, pool = matches) {
+  const got = computeSideAchievements(pool, m => teamSideInMatch(teamId, m));
+  const allowed = new Set(TEAM_ACHIEVEMENTS.map(a => a.id));
+  [...got].forEach(id => { if (!allowed.has(id)) got.delete(id); });
+  return got;
+}
+
+function renderAchievementsCard(list, got) {
+  if (!got.size) return '';
+  return `
+    <div class="profile-card achievements-card">
+      <h3 class="profile-card__title">Osiągnięcia <span class="achievements-card__count">${got.size} / ${list.length}</span></h3>
+      <div class="achievements-grid">
+        ${list.map(a => {
+          const on = got.has(a.id);
+          return `<div class="achievement${on ? ' achievement--on' : ''}" title="${escAttr(a.desc)}">
+            <span class="achievement__icon" aria-hidden="true">${a.icon}</span>
+            <span class="achievement__title">${escAttr(a.title)}</span>
+            <span class="achievement__desc">${escAttr(a.desc)}</span>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+function renderTeamAchievementsCard(teamId) {
+  return renderAchievementsCard(TEAM_ACHIEVEMENTS, computeTeamAchievements(teamId));
+}
+
+function getAchievement(id, team = false) {
+  return (team ? TEAM_ACHIEVEMENTS : ACHIEVEMENTS).find(a => a.id === id) || null;
 }
 
 /** Po zakończeniu meczu: nowe odznaki dla uczestników (porównanie z historią bez tego meczu). */
@@ -3614,25 +3697,25 @@ function notifyAchievements(m) {
       });
     });
   });
+  // v361: osiągnięcia drużyn → obaj członkowie
+  teams.forEach(team => {
+    if (!teamSideInMatch(team.id, m)) return;
+    const prev = computeTeamAchievements(team.id, before);
+    const now = computeTeamAchievements(team.id, matches);
+    TEAM_ACHIEVEMENTS.filter(a => now.has(a.id) && !prev.has(a.id)).forEach(a => {
+      queueLeagueNotification({
+        playerIds: getNotifiablePlayerIds(team.playerIds),
+        type: 'achievement',
+        matchId: m.id,
+        dedupeKey: `ach-team-${team.id}-${a.id}`,
+        meta: { achId: a.id, teamId: team.id },
+      });
+    });
+  });
 }
 
 function renderPlayerAchievementsCard(playerId) {
-  const got = computePlayerAchievements(playerId);
-  if (!got.size) return '';
-  return `
-    <div class="profile-card achievements-card">
-      <h3 class="profile-card__title">Osiągnięcia <span class="achievements-card__count">${got.size} / ${ACHIEVEMENTS.length}</span></h3>
-      <div class="achievements-grid">
-        ${ACHIEVEMENTS.map(a => {
-          const on = got.has(a.id);
-          return `<div class="achievement${on ? ' achievement--on' : ''}" title="${escAttr(a.desc)}">
-            <span class="achievement__icon" aria-hidden="true">${a.icon}</span>
-            <span class="achievement__title">${escAttr(a.title)}</span>
-            <span class="achievement__desc">${escAttr(a.desc)}</span>
-          </div>`;
-        }).join('')}
-      </div>
-    </div>`;
+  return renderAchievementsCard(ACHIEVEMENTS, computePlayerAchievements(playerId));
 }
 
 function notifyWinStreaks(m) {
@@ -3850,11 +3933,13 @@ function getPlanNotificationCopy(n) {
     };
   }
   if (n.type === 'achievement') {
-    const a = getAchievement(n.meta?.achId);
+    const team = n.meta?.teamId ? getTeam(n.meta.teamId) : null;
+    const a = getAchievement(n.meta?.achId, !!n.meta?.teamId);
+    const teamName = team ? getTeamDisplayLines(team).title : '';
     return {
-      title: 'Nowe osiągnięcie!',
-      body: a ? `${a.icon} ${a.title} — ${a.desc}` : 'Zdobyto nową odznakę',
-      bannerHtml: a ? `${a.icon} <strong>${escAttr(a.title)}</strong> — ${escAttr(a.desc)}` : 'Nowa odznaka!',
+      title: team ? 'Osiągnięcie drużyny!' : 'Nowe osiągnięcie!',
+      body: a ? `${teamName ? `${teamName}: ` : ''}${a.icon} ${a.title} — ${a.desc}` : 'Zdobyto nową odznakę',
+      bannerHtml: a ? `${teamName ? `${escAttr(teamName)}: ` : ''}${a.icon} <strong>${escAttr(a.title)}</strong> — ${escAttr(a.desc)}` : 'Nowa odznaka!',
     };
   }
   if (n.type === 'win_streak') {
@@ -7160,6 +7245,147 @@ function computeTeamWins() {
   return wins;
 }
 
+// ===== v361: punkt po punkcie =====
+/** Ważny zapis tylko gdy: set liczony plusami od 0:0, zgodny z wynikiem i bez „dojeżdżania” szybkim klikaniem. */
+function getSetPointLog(m, s) {
+  if (!s || s.status !== 'finished' || typeof s.pts !== 'string' || !Array.isArray(s.ptt)) return null;
+  if (isManualArchiveMatch(m)) return null;
+  const pts = s.pts;
+  const n = pts.length;
+  if (n < 6 || n !== (s.scoreA || 0) + (s.scoreB || 0) || s.ptt.length !== n) return null;
+  let a = 0;
+  for (const ch of pts) if (ch === 'A') a += 1;
+  if (a !== s.scoreA || n - a !== s.scoreB) return null;
+  let fast = 0;
+  for (let i = 0; i < n; i += 1) {
+    const diff = s.ptt[i] - (i ? s.ptt[i - 1] : 0);
+    if (diff < 15) fast += 1; // < 1,5 s
+  }
+  const avgSec = s.ptt[n - 1] / 10 / n;
+  if (avgSec < 3 || fast / n > 0.35) return null;
+  return { pts, ptt: s.ptt };
+}
+
+function analyzeSetLog(m, s, side) {
+  const log = getSetPointLog(m, s);
+  if (!log) return null;
+  const target = getMatchSetPoints(m);
+  let a = 0;
+  let b = 0;
+  let server = getSetFirstServer(m, s) || null;
+  const r = {
+    points: log.pts.length, streak: 0, deficit: 0, servePlayed: 0, serveWon: 0, recvPlayed: 0, recvWon: 0,
+    setPoints: 0, setPointsSaved: 0, won: false, comeback: 0, bigWin: 0,
+  };
+  let run = 0;
+  for (const ch of log.pts) {
+    const mineNext = side === 'A' ? [a + 1, b] : [a, b + 1];
+    const oppNext = side === 'A' ? [a, b + 1] : [a + 1, b];
+    if (isSetComplete(mineNext[0], mineNext[1], target)) r.setPoints += 1;
+    if (isSetComplete(oppNext[0], oppNext[1], target) && ch === side) r.setPointsSaved += 1;
+    if (server) {
+      if (server === side) { r.servePlayed += 1; if (ch === side) r.serveWon += 1; }
+      else { r.recvPlayed += 1; if (ch === side) r.recvWon += 1; }
+    }
+    if (ch === 'A') a += 1; else b += 1;
+    server = ch;
+    run = ch === side ? run + 1 : 0;
+    r.streak = Math.max(r.streak, run);
+    const mine = side === 'A' ? a : b;
+    const opp = side === 'A' ? b : a;
+    r.deficit = Math.max(r.deficit, opp - mine);
+  }
+  const mine = side === 'A' ? a : b;
+  const opp = side === 'A' ? b : a;
+  r.won = mine > opp;
+  r.comeback = r.won ? r.deficit : 0;
+  r.bigWin = r.won ? mine - opp : 0;
+  r.playSec = getSetPlayDurationSec(m, s) || 0;
+  return r;
+}
+
+function hasPointLog(m) {
+  return (m.sets || []).some(s => getSetPointLog(m, s));
+}
+
+/** Zbiorczo dla strony meczu — do panelu statystyk meczu. */
+function computeMatchPbpSide(m, side) {
+  const raw = createParticipantStatsShell();
+  accumulatePbpForSide(raw, m, side);
+  return finalizeParticipantStats(raw);
+}
+
+function accumulatePbpForSide(raw, m, side) {
+  (m.sets || []).forEach(s => {
+    const r = analyzeSetLog(m, s, side);
+    if (!r) return;
+    raw.pbpSets += 1;
+    raw.pbpPoints += r.points;
+    raw.pbpPlaySec += r.playSec;
+    raw.pbpBestStreak = Math.max(raw.pbpBestStreak, r.streak);
+    raw.pbpBestComeback = Math.max(raw.pbpBestComeback, r.comeback);
+    raw.pbpServePlayed += r.servePlayed;
+    raw.pbpServeWon += r.serveWon;
+    raw.pbpRecvPlayed += r.recvPlayed;
+    raw.pbpRecvWon += r.recvWon;
+    raw.pbpSetPoints += r.setPoints;
+    raw.pbpSetPointsSaved += r.setPointsSaved;
+  });
+}
+
+function pbpStatRows(st, team = false) {
+  if (!st?.pbpSets) return [];
+  const rows = [
+    ['Najdłuższa seria punktów', st.pbpBestStreak],
+  ];
+  if (st.pbpBestComeback > 0) rows.push(['Odrobiona strata', `${st.pbpBestComeback} pkt`]);
+  if (st.pbpServeRate != null) rows.push(['Punkty przy swoim serwisie', `${st.pbpServeRate}%`]);
+  if (st.pbpRecvRate != null) rows.push([team ? 'Punkty przy serwisie rywali' : 'Punkty przy serwisie rywala', `${st.pbpRecvRate}%`]);
+  rows.push(['Lotki setowe', st.pbpSetPoints]);
+  rows.push(['Obronione lotki setowe', st.pbpSetPointsSaved]);
+  if (st.pbpAvgPointSec) rows.push(['Średni czas punktu', `${st.pbpAvgPointSec} s`]);
+  return rows;
+}
+
+function pbpSectionNote(nSets) {
+  return `Z ${nSets} ${nSets === 1 ? 'seta liczonego' : 'setów liczonych'} na żywo`;
+}
+
+function renderMatchPbpBlock(m) {
+  if (!hasPointLog(m)) return '';
+  const a = computeMatchPbpSide(m, 'A');
+  const b = computeMatchPbpSide(m, 'B');
+  const team = isDoublesMatch(m);
+  const rowsA = pbpStatRows(a, team);
+  const rowsB = pbpStatRows(b, team);
+  const AVG = 'Średni czas punktu';
+  const labels = [...new Set([...rowsA, ...rowsB].map(r => r[0]))].filter(l => l !== AVG);
+  const val = (rows, l) => rows.find(r => r[0] === l)?.[1] ?? '—';
+  const avg = val(rowsA, AVG);
+  return `
+        <div class="info-divider"></div>
+        <p class="section-label">Punkt po punkcie</p>
+        <p class="info-note">${pbpSectionNote(a.pbpSets)}</p>
+        <div class="info-stats">
+          ${labels.map(l => renderInfoStatRow(l, val(rowsA, l), val(rowsB, l), null, 'match-side')).join('')}
+        </div>
+        ${avg !== '—' ? `<div class="info-match-rows"><div class="info-match-row info-match-row--help">
+          <span class="info-match-row__label">${AVG}${renderStatHelp('pbp-avg-match', STAT_HELP_TEXTS[AVG], AVG)}</span>
+          <strong class="info-match-row__val">${avg}</strong></div></div>` : ''}`;
+}
+
+function renderSetPbpRows(m, set) {
+  const a = analyzeSetLog(m, set, 'A');
+  const b = analyzeSetLog(m, set, 'B');
+  if (!a || !b) return '';
+  return `<div class="info-stats set-detail__bars">
+    ${renderInfoStatRow('Najdłuższa seria punktów', a.streak, b.streak)}
+    ${renderInfoStatRow('Lotki setowe', a.setPoints, b.setPoints)}
+    ${renderInfoStatRow('Obronione lotki setowe', a.setPointsSaved, b.setPointsSaved)}
+  </div>
+  ${a.playSec ? `<div class="info-match-rows"><div class="info-match-row"><span>Średni czas punktu</span><strong class="info-match-row__val">${Math.round(a.playSec / a.points)} s</strong></div></div>` : ''}`;
+}
+
 function createParticipantStatsShell() {
   return {
     matchesPlayed: 0,
@@ -7176,6 +7402,17 @@ function createParticipantStatsShell() {
     maxMargin: 0,
     serveWins: 0,
     serveWinsNoShuttle: 0,
+    pbpSets: 0,
+    pbpPoints: 0,
+    pbpPlaySec: 0,
+    pbpBestStreak: 0,
+    pbpBestComeback: 0,
+    pbpServePlayed: 0,
+    pbpServeWon: 0,
+    pbpRecvPlayed: 0,
+    pbpRecvWon: 0,
+    pbpSetPoints: 0,
+    pbpSetPointsSaved: 0,
   };
 }
 
@@ -7192,6 +7429,9 @@ function finalizeParticipantStats(raw) {
   s.avgMargin = s.marginCount > 0 ? Math.round((s.marginSum / s.marginCount) * 10) / 10 : null;
   const playMin = s.totalPlaySec / 60;
   s.tempo = playMin > 0 ? Math.round((s.totalPoints / playMin) * 10) / 10 : 0;
+  s.pbpServeRate = s.pbpServePlayed > 0 ? Math.round((s.pbpServeWon / s.pbpServePlayed) * 100) : null;
+  s.pbpRecvRate = s.pbpRecvPlayed > 0 ? Math.round((s.pbpRecvWon / s.pbpRecvPlayed) * 100) : null;
+  s.pbpAvgPointSec = s.pbpPoints > 0 && s.pbpPlaySec > 0 ? Math.round(s.pbpPlaySec / s.pbpPoints) : null;
   return s;
 }
 
@@ -7231,6 +7471,7 @@ function createParticipantStatsBuckets() {
 
 function accumulateMatchForSide(raw, m, side, { participantId, isTeam = false } = {}) {
   const sets = (m.sets || []).filter(s => s.status === 'finished');
+  accumulatePbpForSide(raw, m, side);
   if (m.status === 'finished') raw.matchesPlayed++;
   sets.forEach(s => {
     raw.setsPlayed++;
@@ -10509,13 +10750,22 @@ function buildMatchTimelineSegments(m) {
 }
 
 const STAT_HELP_TEXTS = {
+  'Najdłuższa seria punktów': 'Najwięcej punktów zdobytych z rzędu w jednym secie. Liczone tylko z setów, w których punkty dodawano na bieżąco przyciskiem +.',
+  'Odrobiona strata': 'Największa strata punktowa w secie, który mimo to udało się wygrać.',
+  'Punkty przy swoim serwisie': 'Ile procent wymian wygranych, gdy ta strona serwowała. W badmintonie serwuje ten, kto wygrał poprzednią wymianę.',
+  'Punkty przy serwisie rywala': 'Ile procent wymian wygranych przy serwisie przeciwnika — czyli jak często udało się odebrać serwis.',
+  'Lotki setowe': 'Ile razy brakowało jednego punktu do wygrania seta.',
+  'Obronione lotki setowe': 'Ile razy przeciwnikowi brakowało jednego punktu do seta, a ta strona wygrała tę wymianę.',
+  'Średni czas punktu': 'Średni czas jednej wymiany razem z przerwą do następnego serwisu (czas gry seta podzielony przez liczbę punktów).',
   'Skuteczność meczów': 'Ile procent meczów wygrane. Np. 6 wygranych z 10 = 60%.',
   'Skuteczność setów': 'Ile procent setów wygrane. Np. 9 wygranych z 15 = 60%.',
   'Tempo (pkt/min)': 'Ile punktów pada średnio na minutę gry. Przerwy i pauzy się nie liczą. Więcej = szybsze wymiany.',
   'Sety na przewagi': 'Sety, w których było 14:14 i grało się do 2 punktów różnicy, np. 17:15.',
   'Wygrane na przewagi': 'Sety wygrane po grze na przewagi (od 14:14), np. 17:15.',
-  'Wygrane przy swoim serwisie': 'Sety wygrane, gdy ta strona zaczynała set serwisem. Porównaj z serwisem rywala, żeby sprawdzić, czy start z serwisem pomaga.',
+  'Wygrane przy swoim serwisie': 'Sety wygrane, gdy ta strona zaczynała set serwisem. Porównaj z wygranymi przy serwisie przeciwnika, żeby sprawdzić, czy start z serwisem pomaga.',
   'Wygrane przy serwisie rywala': 'Sety wygrane, gdy set zaczynał serwisem przeciwnik.',
+  'Wygrane przy serwisie rywali': 'Sety wygrane, gdy set zaczynali przeciwnicy.',
+  'Punkty przy serwisie rywali': 'Ile procent wymian wygranych przy serwisie przeciwników — czyli jak często udało się odebrać serwis.',
   'Przewaga': 'Różnica punktów w tym secie.',
 };
 
@@ -11812,7 +12062,7 @@ function renderInfoStatRow(label, valA, valB, help = null, scope = null) {
 }
 
 /** v329: statystyki stron w meczu — bez dubli ze „Statystykami meczu” (tempo i średnia na set są tam). */
-function renderSideStatsBlock(side, scope = 'match-side', { compact = false } = {}) {
+function renderSideStatsBlock(side, scope = 'match-side', { compact = false, team = false } = {}) {
   return `
     <div class="info-stats${compact ? ' info-stats--compact' : ''}">
       ${renderInfoStatRow('Punkty łącznie', side.a.points, side.b.points)}
@@ -11820,7 +12070,7 @@ function renderSideStatsBlock(side, scope = 'match-side', { compact = false } = 
       ${renderInfoStatRow('Średnia przewaga', side.a.avgMargin ?? '—', side.b.avgMargin ?? '—')}
       ${renderInfoStatRow('Wygrane na przewagi', side.a.marginSets, side.b.marginSets, null, scope)}
       ${renderInfoStatRow('Wygrane przy swoim serwisie', side.a.serveWins, side.b.serveWins, null, scope)}
-      ${renderInfoStatRow('Wygrane przy serwisie rywala', side.a.serveWinsNoShuttle, side.b.serveWinsNoShuttle, null, scope)}
+      ${renderInfoStatRow(team ? 'Wygrane przy serwisie rywali' : 'Wygrane przy serwisie rywala', side.a.serveWinsNoShuttle, side.b.serveWinsNoShuttle, null, scope)}
     </div>`;
 }
 
@@ -11845,7 +12095,8 @@ function renderSetSummaryRows(m, set) {
   const sideTempo = pts => (pts / (playSec / 60)).toFixed(1);
   const bars = tempo
     ? `<div class="info-stats set-detail__bars">${renderInfoStatRow('Punkty na minutę', sideTempo(set.scoreA), sideTempo(set.scoreB))}</div>` : '';
-  return rows.length ? `${bars}<div class="info-match-rows">${rows.join('')}</div>` : '';
+  const pbp = renderSetPbpRows(m, set);
+  return rows.length || pbp ? `${bars}<div class="info-match-rows">${rows.join('')}</div>${pbp}` : '';
 }
 
 function renderMatchInfoPanel(m) {
@@ -11867,7 +12118,8 @@ function renderMatchInfoPanel(m) {
           <div class="match-info-glass__body">
         ${hasFinishedSets(m) ? `
         <p class="section-label">Statystyki stron</p>
-        ${renderSideStatsBlock(side, 'match-side')}
+        ${renderSideStatsBlock(side, 'match-side', { team: isDoublesMatch(m) })}
+        ${renderMatchPbpBlock(m)}
 
         <div class="info-divider"></div>
 ` : '<p class="info-empty">Brak rozegranych setów — statystyki pojawią się po pierwszym secie.</p>'}
@@ -12381,6 +12633,11 @@ function commitLiveSet(m, auto = false, opts = {}) {
     firstServer: ls.firstServer || undefined,
   };
   if (ls.n === 1 && (ls.serveSec || 0) > 0) setData.serveSec = ls.serveSec;
+  const prevRow = m.sets.find(s => s.n === ls.n);
+  if (prevRow && typeof prevRow.pts === 'string' && !prevRow.pbpBad) {
+    setData.pts = prevRow.pts;
+    setData.ptt = prevRow.ptt;
+  }
   const idx = m.sets.findIndex(s => s.n === ls.n);
   if (idx >= 0) m.sets[idx] = setData;
   else m.sets.push(setData);
@@ -12479,12 +12736,36 @@ function tryAutoFinishLiveSetIfComplete(m) {
   return true;
 }
 
+/** v361: kolejność punktów z przycisków +/− (pts = „ABBA…”, ptt = czas zegarem ściennym w 0,1 s od startu seta). */
+function recordLivePoint(m, row, side, delta, before) {
+  if (!row || row.pbpBad) return;
+  if (delta > 0) {
+    if (typeof row.pts !== 'string') {
+      if (before.a + before.b !== 0) { row.pbpBad = true; return; }
+      row.pts = '';
+      row.ptt = [];
+      row.pt0 = Date.now() - liveSetElapsedMs(m);
+    }
+    row.pts += side;
+    row.ptt.push(Math.max(0, Math.round((Date.now() - row.pt0) / 100)));
+  } else if (delta < 0 && typeof row.pts === 'string') {
+    if (row.pts.endsWith(side)) {
+      row.pts = row.pts.slice(0, -1);
+      row.ptt.pop();
+    } else {
+      row.pbpBad = true;
+    }
+  }
+}
+
 function adjustLiveScore(m, side, delta) {
   if (!m.liveSet) return;
   const key = side === 'A' ? 'scoreA' : 'scoreB';
+  const before = { a: m.liveSet.scoreA || 0, b: m.liveSet.scoreB || 0 };
   m.liveSet[key] = Math.max(0, (m.liveSet[key] || 0) + delta);
   const liveRow = m.sets?.find(s => s.n === m.liveSet.n);
   if (liveRow) {
+    if (m.liveSet[key] !== (side === 'A' ? before.a : before.b)) recordLivePoint(m, liveRow, side, delta, before);
     liveRow.scoreA = m.liveSet.scoreA;
     liveRow.scoreB = m.liveSet.scoreB;
   }
@@ -12666,6 +12947,7 @@ function softUpdatePlayerDetail(playerId) {
     'Średnia przewaga': stats.avgMargin,
     'Wygrane przy swoim serwisie': stats.serveWins,
     'Wygrane przy serwisie rywala': stats.serveWinsNoShuttle,
+    'Wygrane przy serwisie rywali': stats.serveWinsNoShuttle,
     'Łączny czas gry': formatDuration(stats.totalPlaySec),
     'Czas w singlu': formatDuration(stats.totalPlaySec),
     'Czas w deblu': formatDuration(stats.totalPlaySec),
@@ -14914,7 +15196,8 @@ function statsFormatEmptyMessage(formatView) {
   return `Brak rozegranych meczów${suffix}.`;
 }
 
-function renderParticipantStatsRows(stats, { extended = true, formatView = 'combined' } = {}) {
+function renderParticipantStatsRows(stats, { extended = true, formatView = 'combined', team = false } = {}) {
+  const rivals = team || formatView === 'doubles';
   if (!playerHasVisibleStats(stats)) {
     return `<p class="match-detail__empty">${statsFormatEmptyMessage(formatView)}</p>`;
   }
@@ -14959,7 +15242,7 @@ function renderParticipantStatsRows(stats, { extended = true, formatView = 'comb
       title: 'Serwis na start seta',
       rows: [
         ['Wygrane przy swoim serwisie', stats.serveWins],
-        ['Wygrane przy serwisie rywala', stats.serveWinsNoShuttle],
+        [rivals ? 'Wygrane przy serwisie rywali' : 'Wygrane przy serwisie rywala', stats.serveWinsNoShuttle],
       ],
     });
 
@@ -14967,6 +15250,10 @@ function renderParticipantStatsRows(stats, { extended = true, formatView = 'comb
       title: 'Czas',
       rows: [[timeLabel, formatDuration(stats.totalPlaySec)]],
     });
+
+    if (stats.pbpSets > 0) {
+      sections.push({ title: 'Punkt po punkcie', note: pbpSectionNote(stats.pbpSets), rows: pbpStatRows(stats, rivals) });
+    }
   } else {
     sections.push({
       title: 'Czas i tempo',
@@ -14979,6 +15266,7 @@ function renderParticipantStatsRows(stats, { extended = true, formatView = 'comb
   return sections.map(section => `
     <div class="participant-stats-group">
       <p class="participant-stats-group__label">${section.title}</p>
+      ${section.note ? `<p class="participant-stats-group__note">${section.note}</p>` : ''}
       ${section.rows.map(([label, value]) => renderPlayerStatRow(label, value, 'participant')).join('')}
     </div>
   `).join('');
@@ -15008,6 +15296,7 @@ function h2hPlayTimeCaption(a) {
 }
 
 function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
+  const rivals = scope === 'h2h-team' || pointsLabel === 'Punkty w deblu';
   const marginRows = [];
   if (a.maxMargin > 0 || b.maxMargin > 0) {
     marginRows.push(['Najwyższa przewaga', a.maxMargin || 0, b.maxMargin || 0]);
@@ -15054,13 +15343,25 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
       title: 'Serwis na start seta',
       rows: [
         ['Wygrane przy swoim serwisie', a.serveWins, b.serveWins],
-        ['Wygrane przy serwisie rywala', a.serveWinsNoShuttle, b.serveWinsNoShuttle],
+        [rivals ? 'Wygrane przy serwisie rywali' : 'Wygrane przy serwisie rywala', a.serveWinsNoShuttle, b.serveWinsNoShuttle],
       ],
     },
   );
+  if (a.pbpSets > 0 || b.pbpSets > 0) {
+    const rowsA = pbpStatRows(a, rivals);
+    const rowsB = pbpStatRows(b, rivals);
+    const labels = [...new Set([...rowsA, ...rowsB].map(r => r[0]))].filter(l => l !== 'Średni czas punktu');
+    const val = (rows, l) => rows.find(r => r[0] === l)?.[1] ?? '—';
+    sections.push({
+      title: 'Punkt po punkcie',
+      note: pbpSectionNote(Math.max(a.pbpSets, b.pbpSets)),
+      rows: labels.map(l => [l, val(rowsA, l), val(rowsB, l)]),
+    });
+  }
   return `<div class="h2h-result__stats">${sections.map(section => `
     <div class="info-stats-group">
       <p class="info-stats-group__label">${section.title}</p>
+      ${section.note ? `<p class="info-note">${section.note}</p>` : ''}
       <div class="info-stats info-stats--compact">
         ${section.rows.map(([label, valA, valB]) => renderInfoStatRow(label, valA, valB, null, scope)).join('')}
       </div>
@@ -16127,7 +16428,7 @@ function renderTeamDetailStatsCard(teamId) {
       <div class="profile-card player-detail__stats" id="team-detail-stats">
         <h3 class="profile-card__title">Statystyki</h3>
         <p class="profile-card__desc">${statsSeasonLabel()} · mecze deblowe z tą parą.</p>
-        ${renderParticipantStatsRows(stats)}
+        ${renderParticipantStatsRows(stats, { team: true })}
       </div>`;
 }
 
@@ -16189,6 +16490,8 @@ function renderTeamDetail(teamId) {
       <p class="section-label team-detail__roster-label">Skład</p>
       <div class="player-grid team-detail__roster">${team.playerIds.map(renderMemberCard).join('')}</div>
 
+      ${renderTeamAchievementsCard(teamId)}
+
       ${renderSeasonBar()}
       ${renderTeamDetailStatsCard(teamId)}
 
@@ -16240,11 +16543,11 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
         </button>
       ` : ''}
 
+      ${renderPlayerAchievementsCard(playerId)}
+
       ${renderSeasonBar()}
       ${renderStatsFormatToggle(statsFormatView)}
       ${renderPlayerDetailStatsBlock(playerId)}
-
-      ${renderPlayerAchievementsCard(playerId)}
 
       ${renderEntityMatchHistorySection({
         historyKey: `player:${playerId}`,
@@ -22029,6 +22332,7 @@ async function bootstrap() {
       const cloudResult = await BadmintonCloud.init({
         getState: exportPersistedState,
         getLeagueState: exportLeagueState,
+        getRefereeGuestPush: getRefereeGuestPushPayload,
         getUserState: exportUserState,
         applyState: applyPersistedState,
         applyLeagueState,

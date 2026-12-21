@@ -128,6 +128,11 @@
     try {
       const url = `${c.supabaseUrl}/functions/v1/send-push`;
       const headers = pushHeaders();
+      // v361: wysyłka push tylko z kontem — funkcja sprawdza token logowania
+      const token = typeof BadmintonCloud !== 'undefined' && BadmintonCloud.getAccessToken
+        ? await BadmintonCloud.getAccessToken() : null;
+      if (!token) return { sent: 0, error: 'not_logged_in' };
+      headers.Authorization = `Bearer ${token}`;
       let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(bodyJson) });
       let json = await res.json().catch(() => ({}));
       if (json.error === 'no_subscriptions' && playerIds?.length) {

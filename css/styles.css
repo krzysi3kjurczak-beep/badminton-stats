@@ -11116,3 +11116,6 @@ body {
   font-size: 0.82rem; font-weight: 500; color: var(--text-secondary);
 }
 .slot-tile__empty-avatar svg { display: block; }
+
+/* v361: punkt po punkcie */
+.participant-stats-group__note, .info-note { margin: -2px 0 8px; font-size: 0.74rem; color: var(--text-secondary); }

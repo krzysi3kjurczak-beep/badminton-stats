@@ -960,9 +960,54 @@
     } catch (_) {}
   }
 
+  /** v361: sędzia-gość bez konta zapisuje tylko swój mecz (funkcja w bazie sprawdza kod z linku). */
+  async function pushRefereeGuestMatch() {
+    const sb = getClient();
+    if (!sb || !hooks?.getRefereeGuestPush) return;
+    if (!navigator.onLine) {
+      setStatus('offline');
+      return;
+    }
+    setStatus('syncing');
+    try {
+      await mergeLeagueFromCloud();
+      const ref = hooks.getRefereeGuestPush();
+      if (!ref) {
+        setStatus('synced');
+        return;
+      }
+      const { data, error } = await sb.rpc('referee_save_match', {
+        p_match: ref.match,
+        p_token: ref.token,
+        p_notifications: ref.notifications || [],
+      });
+      if (error) throw error;
+      setSyncMeta({ lastLeaguePushedAt: Date.now(), leagueCloudUpdatedAt: data || null });
+      setStatus('synced');
+    } catch (err) {
+      setStatus('error', err.message || 'Błąd zapisu meczu');
+    }
+  }
+
+  async function getAccessToken() {
+    const sb = getClient();
+    if (!sb || !currentUser) return null;
+    try {
+      const { data } = await sb.auth.getSession();
+      return data?.session?.access_token || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function flushLeaguePush(opts = {}) {
     if (!hooks?.getLeagueState && !hooks?.getState) return;
     if (!isConfigured() || applyingRemoteLeague) return;
+    // v361: bez konta nie wysyłamy całej ligi (baza i tak by odrzuciła)
+    if (!currentUser) {
+      await pushRefereeGuestMatch();
+      return;
+    }
     if (!navigator.onLine) {
       setStatus('offline');
       return;
@@ -1044,6 +1089,7 @@
     schedulePush,
     flushPush,
     flushLeaguePush,
+    getAccessToken,
     touchLocalSave,
     forgetPin,
     pushLeagueQuiet,

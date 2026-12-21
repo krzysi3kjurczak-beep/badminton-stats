@@ -55,6 +55,21 @@ Deno.serve(async (req) => {
     });
   }
 
+  // v361: tylko zalogowany użytkownik (token z Supabase Auth), nie sam klucz publiczny
+  const authHeader = req.headers.get("Authorization") ?? "";
+  const jwt = authHeader.replace(/^Bearer\s+/i, "");
+  const authClient = createClient(
+    Deno.env.get("SUPABASE_URL") ?? "",
+    Deno.env.get("SUPABASE_ANON_KEY") ?? "",
+  );
+  const { data: authData } = jwt ? await authClient.auth.getUser(jwt) : { data: { user: null } };
+  if (!authData?.user) {
+    return new Response(JSON.stringify({ error: "unauthorized", sent: 0 }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
   try {
     const { subscriptions, playerIds, leagueId = "default", title, body, data } = await req.json();
     let subs = (Array.isArray(subscriptions) ? subscriptions : []).filter(isValidSub);
