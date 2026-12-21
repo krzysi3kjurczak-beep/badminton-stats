@@ -107,6 +107,23 @@ function isMatchCreator(m) {
   return hasAuthAccount() && Number(m.createdByPlayerId) === Number(pid);
 }
 
+/** v340: usuwanie meczu — tylko admin i twórca meczu (uczestnicy mogą poprawiać, nie usuwać). */
+function canDeleteMatch(m) {
+  if (!m) return false;
+  if (isSpectatorReadOnly() || isMatchRefereeMode(m)) return false;
+  if (!matchPermissionsActive()) return true;
+  if (isAppAdmin()) return true;
+  return isMatchCreator(m);
+}
+
+function requireMatchDelete(m) {
+  if (!canDeleteMatch(m)) {
+    showToast('Mecz może usunąć tylko admin albo osoba, która go założyła', 'warn');
+    return false;
+  }
+  return true;
+}
+
 function canEditMatch(m) {
   if (!m) return false;
   if (isSpectatorReadOnly()) return false;
@@ -6446,9 +6463,10 @@ function stopMatchClock(m) {
 }
 
 function updateMatchClockDOM(m) {
-  const wrap = document.querySelector('.match-board__clock--display');
+  const clockWrap = document.querySelector('.match-board__clock--display');
+  const wrap = document.querySelector('.match-hero__subclocks') || clockWrap;
+  clockWrap?.classList.toggle('match-board__clock--frozen', matchClockFrozen(m));
   if (wrap) {
-    wrap.classList.toggle('match-board__clock--frozen', matchClockFrozen(m));
     const showWarmup = shouldShowPreMatchSubClock(m);
     const showBreak = shouldShowBreakSubClock(m);
     let warmupEl = document.getElementById('match-warmup-clock');
@@ -6492,6 +6510,10 @@ function updateLiveScoresDOM(m) {
   const b = root?.querySelector('#set-score-b') ?? document.getElementById('set-score-b');
   if (a && document.activeElement !== a) a.value = ls.scoreA ?? 0;
   if (b && document.activeElement !== b) b.value = ls.scoreB ?? 0;
+  document.querySelectorAll('[data-hero-pts]').forEach(el => {
+    el.textContent = (el.dataset.heroPts === 'A' ? ls.scoreA : ls.scoreB) ?? 0;
+    el.classList.remove('match-hero__pts--off');
+  });
   document.querySelectorAll(`.set-row--live[data-set-n="${ls.n}"]`).forEach(row => {
     const ptsA = row.querySelector('.set-row__score-side--a .set-row__pts');
     const ptsB = row.querySelector('.set-row__score-side--b .set-row__pts');
@@ -6798,7 +6820,7 @@ function renderCtxActions(type, matchId, setN = null) {
     ? m.status === 'finished'
     : (m.status === 'active' || reopenMatchEdit);
   const canDelete = type === 'match'
-    ? (m.status === 'finished' || isMatchLiveActive(m))
+    ? (m.status === 'finished' || isMatchLiveActive(m)) && canDeleteMatch(m)
     : (m.status === 'active' || reopenMatchEdit);
   return `
     <div class="ctx-actions">
@@ -6951,8 +6973,24 @@ function renderMatchStatusBadge(m, small = false) {
   if (phase === 'break') return renderBreakBadge(small);
   if (phase === 'warmup') return renderWarmupBadge(small);
   if (phase === 'serve_duel') return renderWarmupBadge(small); // v322: wybór serwisu = jeszcze przed setem
-  if (phase === 'live') return renderLiveBadge(small, { matchLevel: true });
+  if (phase === 'live') {
+    if (m.liveSet?.status === 'paused') {
+      return `<span class="live-badge live-badge--break${small ? ' live-badge--sm' : ''}"><span class="live-dot live-dot--break"></span> Pauza w secie</span>`;
+    }
+    return renderLiveBadge(small, { matchLevel: true });
+  }
   return '';
+}
+
+/** v340: faza do kolorowania karty wyniku. */
+function getMatchHeroPhase(m) {
+  if (isMatchEditMode(m)) return 'edit';
+  if (m.status === 'finished') return 'finished';
+  if (!isMatchLiveActive(m)) return 'idle';
+  const phase = getMatchPhase(m);
+  if (phase === 'live' && m.liveSet?.status === 'paused') return 'paused';
+  if (phase === 'serve_duel') return 'warmup';
+  return phase || 'idle';
 }
 
 function renderEntityLiveLink(m, { profile = false } = {}) {
@@ -10336,6 +10374,7 @@ const FINISH_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none"
 
 const EDIT_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`;
 
+const FINISH_FLAG_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 21V3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 4h14v10H5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path fill="currentColor" d="M5 4h3.5v2.5H5zM12 4h3.5v2.5H12zM8.5 6.5H12V9H8.5zM15.5 6.5H19V9h-3.5zM5 9h3.5v2.5H5zM12 9h3.5v2.5H12zM8.5 11.5H12V14H8.5zM15.5 11.5H19V14h-3.5z"/></svg>`;
 const TRASH_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>`;
 const ARCHIVE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M6 7V5h12v2M5 7l1 13h12l1-13"/><path d="M9 11v5M15 11v5"/></svg>`;
 const CANCEL_SET_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10h7a4 4 0 014 4v0a4 4 0 01-4 4H5"/><path d="M7 6L3 10l4 4"/></svg>`;
@@ -10453,6 +10492,62 @@ function renderMatchFace(m, { large = false, card = false, showClock = true, edi
   `;
 }
 
+/**
+ * v340: karta wyniku w widoku meczu.
+ * Pion: status (z małym zegarem w kolorze statusu) → duży zegar gry → dwa wiersze drużyn z wynikiem.
+ * Poziom: te same wiersze obok siebie (CSS), duży zegar i punkty.
+ */
+function renderMatchHero(m, { editableTeams = false, linkPlayers = false } = {}) {
+  const live = isMatchLiveActive(m) && !isMatchEditMode(m);
+  const finished = m.status === 'finished' && !isMatchEditMode(m);
+  const heroPhase = getMatchHeroPhase(m);
+  const ls = live && hasActiveLiveSet(m) && m.liveSet ? m.liveSet : null;
+  const showClock = matchClockVisible(m);
+  const frozen = matchClockFrozen(m);
+  const winSide = finished && m.scoreA !== m.scoreB ? (m.scoreA > m.scoreB ? 'A' : 'B') : null;
+  const statusHtml = finished
+    ? renderFinishedBadge(true)
+    : (live ? renderMatchStatusBadge(m, true) : '');
+  const subClocks = `${shouldShowPreMatchSubClock(m) ? `<span class="match-board__clock-sub match-board__clock-sub--warmup" id="match-warmup-clock">${formatSportClock(getPreMatchElapsed(m))}</span>` : ''}${shouldShowBreakSubClock(m) ? `<span class="match-board__clock-sub match-board__clock-sub--break" id="match-break-clock">${formatSportClock(getInterBreakElapsed(m))}</span>` : ''}`;
+  const row = side => {
+    const ids = side === 'A' ? m.teamA : m.teamB;
+    const meta = getTeamMeta(m, side);
+    const name = formatTeam(ids, meta, m);
+    const nameHtml = linkPlayers && ids.length === 1
+      ? renderMatchPlayerLink(ids[0], name, 'match-player-link--name')
+      : escAttr(name);
+    const canEditSide = editableTeams && ids.length > 1 && canEditMatchTeamSide(m, side);
+    const sets = side === 'A' ? m.scoreA : m.scoreB;
+    const pts = ls ? (side === 'A' ? ls.scoreA : ls.scoreB) : '';
+    const cls = winSide === side ? ' match-hero__row--win' : (winSide ? ' match-hero__row--lose' : '');
+    return `
+      <div class="match-board__side match-board__side--${side.toLowerCase()} match-hero__row${cls}">
+        <div class="match-hero__who">
+          ${renderSideAvatars(m, side, 'avatar-sm', { linkPlayers })}
+          <span class="match-hero__name">${nameHtml}${canEditSide ? `<button class="match-hero__edit" data-action="edit-match-team" data-side="${side}" type="button" aria-label="Edytuj drużynę">${EDIT_ICON}</button>` : ''}</span>
+        </div>
+        <span class="match-hero__pts${ls ? '' : ' match-hero__pts--off'}" data-hero-pts="${side}">${pts}</span>
+        <span class="match-hero__sets" data-hero-sets="${side}">${winSide === side ? TROPHY_ICON : ''}${sets}</span>
+      </div>`;
+  };
+  return `
+    <div class="match-board match-board--lg match-hero${m.teamA.length < 2 ? ' match-board--singles' : ''}" data-phase="${heroPhase}">
+      ${statusHtml || subClocks ? `
+      <div class="match-hero__status">
+        <div class="match-detail__live${finished ? ' match-detail__live--finished' : ''}">${statusHtml}</div>
+        <span class="match-hero__subclocks">${subClocks}</span>
+      </div>` : ''}
+      ${showClock ? `
+      <div class="match-board__clock match-board__clock--display match-hero__clock${frozen ? ' match-board__clock--frozen' : ''}">
+        <span class="match-board__clock-time" id="match-clock-display">${formatSportClock(getMatchClockElapsed(m))}</span>
+      </div>` : ''}
+      <div class="match-hero__teams">
+        ${row('A')}
+        ${row('B')}
+      </div>
+    </div>`;
+}
+
 function renderMatchResult(m) {
   if (isMatchLiveActive(m) && !isMatchEditMode(m)) {
     const phase = getMatchPhase(m);
@@ -10542,14 +10637,18 @@ function renderSetRow(m, set) {
   const durSec = showDur ? getSetDisplayDuration(m, set) : null;
   const canCtx = canEditSetScores(m);
   const ctxOpen = canCtx && ctxTarget?.type === 'set' && ctxTarget.matchId === m.id && ctxTarget.setN === set.n;
-  const setBadge = isLive && m.liveSet
-    ? (m.liveSet.status === 'paused' ? renderBreakBadge(true) : renderLiveBadge(true))
-    : '';
-  const subLine = setBadge
-    ? `<span class="set-row__sub">${setBadge}</span>`
-    : (durSec != null ? `<span class="set-row__dur">${formatSportClock(durSec)}</span>` : '');
+  // v340: kafelek — w trakcie: zielona kropka + czas seta (żółta „Pauza”, gdy set zatrzymany); po secie: czas trwania
+  let subLine = '';
+  if (isLive && m.liveSet) {
+    const liveSec = getLiveSetElapsed(m) + (m.liveSet.serveSec || 0);
+    subLine = m.liveSet.status === 'paused'
+      ? `<span class="set-row__state set-row__state--paused"><span class="live-dot live-dot--break"></span>${formatSportClock(liveSec)}</span>`
+      : `<span class="set-row__state"><span class="live-dot"></span><span class="set-row__live-time">${formatSportClock(liveSec)}</span></span>`;
+  } else if (durSec != null) {
+    subLine = `<span class="set-row__dur">${formatSportClock(durSec)}</span>`;
+  }
   return `
-    <div class="set-row${isLive ? ' set-row--live' : ''}${ctxOpen ? ' set-row--ctx' : ''}" data-set-n="${set.n}" data-action="open-set">
+    <div class="set-row${isLive ? ' set-row--live' : ''}${isLive && m.liveSet?.status === 'paused' ? ' set-row--paused' : ''}${ctxOpen ? ' set-row--ctx' : ''}" data-set-n="${set.n}" data-action="open-set">
       ${ctxOpen ? renderCtxActions('set', m.id, set.n) : ''}
       <div class="set-row__score-side set-row__score-side--a">
         ${firstServer === 'A' ? `<span class="set-row__serve">${renderSetRowShuttle(isLive)}</span>` : ''}
@@ -10686,7 +10785,7 @@ function getSelectedMatches() {
 
 function canDeleteSelectedMatches() {
   const selected = getSelectedMatches();
-  return selected.length > 0 && selected.every(m => canEditMatch(m));
+  return selected.length > 0 && selected.every(m => canDeleteMatch(m));
 }
 
 function canLinkSelectedMatchesIntoSeries() {
@@ -10741,8 +10840,8 @@ async function deleteMatchesByIds(ids) {
   const uniqueIds = [...new Set(ids.map(id => Number(id)).filter(Number.isFinite))];
   const ms = uniqueIds.map(id => matches.find(x => x.id === id)).filter(Boolean);
   if (!ms.length) return;
-  if (!ms.every(m => canEditMatch(m))) {
-    showToast('Brak uprawnień do usunięcia niektórych meczów', 'warn');
+  if (!ms.every(m => canDeleteMatch(m))) {
+    showToast('Mecze może usuwać tylko admin albo osoba, która je założyła', 'warn');
     return;
   }
   const title = ms.length === 1 ? 'Usunąć mecz?' : `Usunąć ${ms.length} mecze?`;
@@ -11743,6 +11842,14 @@ function renderSetClockControls(m, readonly = false) {
 function updateMatchDetailLiveBadge(m) {
   const hero = document.querySelector('.match-detail__hero');
   if (!hero) return;
+  const card = hero.querySelector('.match-hero');
+  if (card) {
+    // zmiana fazy (rozgrzewka → set → przerwa → koniec) = nowa karta: status, mały zegar i kolor w jednym miejscu
+    if (card.dataset.phase !== getMatchHeroPhase(m)) {
+      card.outerHTML = renderMatchHero(m, { editableTeams: canEditMatch(m) && m.teamA.length > 1, linkPlayers: isSpectatorReadOnly() && openMatchId === m.id });
+    }
+    return;
+  }
   let el = hero.querySelector('.match-detail__live');
   const finished = m.status === 'finished' && !reopenMatchEdit;
   if (finished) {
@@ -11784,6 +11891,27 @@ function updateMatchDetailWinner(m) {
 }
 
 function updateMatchBoardFromModel(m) {
+  const hero = document.querySelector('.match-detail__hero .match-hero');
+  if (hero) {
+    const live = isMatchLiveActive(m) && !isMatchEditMode(m);
+    const ls = live && hasActiveLiveSet(m) && m.liveSet ? m.liveSet : null;
+    const finished = m.status === 'finished' && !isMatchEditMode(m);
+    const winSide = finished && m.scoreA !== m.scoreB ? (m.scoreA > m.scoreB ? 'A' : 'B') : null;
+    ['A', 'B'].forEach(side => {
+      const setsEl = hero.querySelector(`[data-hero-sets="${side}"]`);
+      if (setsEl) setsEl.innerHTML = `${winSide === side ? TROPHY_ICON : ''}${side === 'A' ? m.scoreA : m.scoreB}`;
+      const ptsEl = hero.querySelector(`[data-hero-pts="${side}"]`);
+      if (ptsEl) {
+        ptsEl.textContent = ls ? (side === 'A' ? ls.scoreA : ls.scoreB) ?? 0 : '';
+        ptsEl.classList.toggle('match-hero__pts--off', !ls);
+      }
+      const rowEl = hero.querySelector(`.match-board__side--${side.toLowerCase()}`);
+      rowEl?.classList.toggle('match-hero__row--win', winSide === side);
+      rowEl?.classList.toggle('match-hero__row--lose', !!winSide && winSide !== side);
+    });
+    hero.dataset.phase = getMatchHeroPhase(m);
+    return;
+  }
   const scoreEl = document.querySelector('.match-board--lg .match-board__score');
   if (!scoreEl) return;
   const live = isMatchLiveActive(m) && !isMatchEditMode(m);
@@ -12160,25 +12288,28 @@ function renderMatchActionsHtml(m) {
   const canPlaySet = (editable || refereeCtl) && (active || editing) && !hasOngoingSet && !duelActive;
   const duelBlocksPlay = (editable || refereeCtl) && (active || editing) && !hasOngoingSet && duelActive;
   const canEnd = (editable || refereeCtl) && canEndMatch(m);
-  const playSetLabel = reopenMatchEdit ? 'Dodaj set' : 'Rozegraj set';
+  const nextSetN = Math.max(0, ...(m.sets || []).map(s => s.n || 0)) + 1;
+  const playSetLabel = reopenMatchEdit ? 'Dodaj set' : `Rozpocznij set ${nextSetN}`;
+  const endLabel = archive || editing ? 'Zapisz mecz' : 'Zakończ mecz';
+  const endBtn = cls => `<button class="btn ${cls} match-actions__end${canEnd ? '' : ' btn--disabled'}" data-action="end-match" type="button"${canEnd ? '' : ' disabled'}>${archive || editing ? '' : FINISH_FLAG_ICON}<span>${endLabel}</span></button>`;
+  const rotation = renderRosterRotationBtn(m);
+  const pair = cls => `<div class="match-actions__pair${rotation ? '' : ' match-actions__pair--single'}">${rotation}${endBtn(cls)}</div>`;
 
   if ((active || editing) && editable) {
     return `
               <div class="match-actions">
-                ${canPlaySet ? `<button class="btn btn--primary btn--full" data-action="play-set" type="button">${playSetLabel}</button>` : ''}
-                ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled" type="button" disabled>${playSetLabel}</button>` : ''}
-                <button class="btn btn--accent btn--full match-actions__end${canEnd ? '' : ' btn--disabled'}" data-action="end-match" type="button"${canEnd ? '' : ' disabled'}>${archive || editing ? 'Zapisz mecz' : 'Zakończ mecz'}</button>
-                ${renderRosterRotationBtn(m)}
+                ${canPlaySet ? `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${playSetLabel}</button>` : ''}
+                ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled match-actions__main" type="button" disabled>${playSetLabel}</button>` : ''}
+                ${pair('btn--end-match')}
                 ${editing ? `<button class="set-play__cancel" data-action="cancel-match-edit" type="button" aria-label="Anuluj zmiany">${CANCEL_SET_ICON} Anuluj zmiany</button>` : ''}
               </div>`;
   }
   if ((active || editing) && refereeCtl && !editable) {
     return `
               <div class="match-actions match-actions--referee">
-                ${canPlaySet ? `<button class="btn btn--primary btn--full" data-action="play-set" type="button">${playSetLabel}</button>` : ''}
-                ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled" type="button" disabled>${playSetLabel}</button>` : ''}
-                <button class="btn btn--referee btn--full match-actions__end${canEnd ? '' : ' btn--disabled'}" data-action="end-match" type="button"${canEnd ? '' : ' disabled'}>Zakończ mecz</button>
-                ${renderRosterRotationBtn(m)}
+                ${canPlaySet ? `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${playSetLabel}</button>` : ''}
+                ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled match-actions__main" type="button" disabled>${playSetLabel}</button>` : ''}
+                ${pair('btn--end-match')}
               </div>`;
   }
   if (active && !editable && duelActive) {
@@ -13400,7 +13531,7 @@ async function deleteSetFromMatch(m, setN) {
 
 async function deleteMatchById(id) {
   const m = matches.find(x => x.id === id);
-  if (!m || !requireMatchEdit(m)) return;
+  if (!m || !requireMatchDelete(m)) return;
   const orphanGuests = getRemovableCreatedGuests(m);
   let msg = 'Usunąć ten mecz? Tej operacji nie można cofnąć.';
   if (m.status === 'active' && orphanGuests.length) {
@@ -13450,10 +13581,10 @@ function renderMatchDetailPage(rawM) {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>
             Mecze
           </button>`}
-          ${editable ? `
+          ${editable && (finished || canDeleteMatch(m)) ? `
           <div class="match-page__toolbar">
             ${finished ? `<button class="icon-btn" data-action="edit-match" type="button" aria-label="Edytuj mecz">${EDIT_ICON}</button>` : ''}
-            <button class="icon-btn icon-btn--danger" data-action="delete-match" type="button" aria-label="Usuń mecz">${TRASH_ICON}</button>
+            ${canDeleteMatch(m) ? `<button class="icon-btn icon-btn--danger" data-action="delete-match" type="button" aria-label="Usuń mecz">${TRASH_ICON}</button>` : ''}
           </div>` : ''}
         </div>
 
@@ -13464,12 +13595,9 @@ function renderMatchDetailPage(rawM) {
           <div class="match-detail__hero">
             ${m.planMeta?.scheduledAt && m.planMeta?.placeId ? renderMatchPlanMeta(m) : `<div class="match-detail__date">${formatDateLong(m.date)}</div>`}
             ${getMatchSetPoints(m) === 21 ? '<div class="match-detail__scoring">Sety do 21 (dawne zasady)</div>' : ''}
-            ${finished && !editing
-    ? `<div class="match-detail__live match-detail__live--finished">${renderFinishedBadge(true)}</div>`
-    : live ? `<div class="match-detail__live">${renderMatchStatusBadge(m, true)}</div>` : ''}
             ${archive && active ? '<div class="match-detail__archive-tag">Mecz archiwalny</div>' : ''}
             ${renderMatchRefereeChip(m)}
-            ${renderMatchFace(m, { large: true, editableTeams: editable && m.teamA.length > 1, linkPlayers: isSpectatorReadOnly() && openMatchId === m.id })}
+            ${renderMatchHero(m, { editableTeams: editable && m.teamA.length > 1, linkPlayers: isSpectatorReadOnly() && openMatchId === m.id })}
           </div>
 
           <div class="match-page__aside">
@@ -18695,7 +18823,7 @@ content?.addEventListener('click', async e => {
     const btn = e.target.closest('[data-action="ctx-delete"]');
     const matchId = parseInt(btn.dataset.matchId, 10);
     const m = matches.find(x => x.id === matchId);
-    if (!requireMatchEdit(m)) return;
+    if (btn.dataset.ctxType === 'match' ? !requireMatchDelete(m) : !requireMatchEdit(m)) return;
     ctxTarget = null;
     if (btn.dataset.ctxType === 'match') {
       deleteMatchById(matchId);
@@ -19651,7 +19779,7 @@ content?.addEventListener('click', async e => {
   if (e.target.closest('[data-action="delete-match"]')) {
     if (openMatchId) {
       const m = matches.find(x => x.id === openMatchId);
-      if (m && requireMatchEdit(m)) deleteMatchById(openMatchId);
+      if (m && requireMatchDelete(m)) deleteMatchById(openMatchId);
     }
     return;
   }
