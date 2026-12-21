@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v322 — sety do 15 (BWF 2027), losowanie serwisu, „Rozpocznij kolejny set” |
-| **Cache PWA** | `sw.js` → `badminton-stats-v322`; `index.html` → `APP_CACHE_VER = '322'` |
-| **Skrypty** | `js/app.js?v=322`, `js/cloud.js?v=322`, `js/push.js?v=322`, `css/styles.css?v=322` |
+| **Ostatni push** | v323 — szybkie losowanie serwisu, płynne rozwinięcie w widok seta |
+| **Cache PWA** | `sw.js` → `badminton-stats-v323`; `index.html` → `APP_CACHE_VER = '323'` |
+| **Skrypty** | `js/app.js?v=323`, `js/cloud.js?v=323`, `js/push.js?v=323`, `css/styles.css?v=323` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -673,6 +673,7 @@ matchSeriesExpanded: Set<seriesId>
 | v313 | **Sync claim do chmury:** push po przejęciu gościa nie blokowany jako „regresja”; merge graczy preferuje konto nad gościem; force push po claim / logowaniu |
 | v314 | **Zaznaczanie meczów:** fix `healOrphanUiState` kasującego tryb wyboru; `user-select: none` w apce (inputy bez zmian); long press bez zaznaczania tekstu |
 | v315 | **UI zaznaczania:** znacznik na pełnej karcie meczu przy dacie (nie na wysokości avatarów); większy lewy padding |
+| v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
 | v320 | **Systemowe „wstecz” (Android):** wcześniej zamykało PWA (apka nie używa historii). Teraz `syncNavGuards()` trzyma w `history` po jednym wpisie `{bmBack:n}` na otwarte okno i podekran (`getBackDepth`), `popstate` klika widoczny przycisk z `BACK_OVERLAY_ACTIONS`, a potem `BACK_SCREEN_ACTIONS`. Strzałka w apce zdejmuje nadmiarowe wpisy (`history.go(-n)` + `navPopSuppress`). Na ekranie głównym „wstecz” zamyka apkę jak dawniej |
@@ -706,7 +707,8 @@ matchSeriesExpanded: Set<seriesId>
 19. **Usunięcie zawodnika z kontem** — sam tombstone nie wystarczy; konto w `auth.users` odtworzy zawodnika (`ensurePlayerForAuthUser`) przy logowaniu. Admin woła `admin_delete_user`
 20. **Limit egress Supabase (Free: 5 GB/mies.)** — liga to jeden JSON ~620 kB; każdy upsert jest rozsyłany przez Realtime do wszystkich urządzeń. Nie dodawaj pełnych pobrań ani pushy w pętlach; korzystaj z `pullFromLeague()` (cache + `updated_at`). Nowe pola tykające co sekundę dopisz do `VOLATILE_LEAGUE_KEYS` w `cloud.js`
 22. **Nowe okno / podekran ze strzałką lub „Zamknij”** — dopisz jego `data-action` do `BACK_OVERLAY_ACTIONS` (okna) lub `BACK_SCREEN_ACTIONS` (ekrany), inaczej systemowe „wstecz” go pominie
-23. **Punktacja seta** — zawsze przez isSetComplete(a, b, getMatchSetPoints(m)) / isSetOnAdvantage(..., getMatchSetPoints(m)); nie wpisuj na sztywno 21 ani 15
+23. **Punktacja seta** — zawsze przez `isSetComplete(a, b, getMatchSetPoints(m))` / `isSetOnAdvantage(..., getMatchSetPoints(m))`; nie wpisuj na sztywno 21 ani 15
+24. **Animacja „Kto serwuje?” → set** — rozmiar okna sterowany z JS (`lockServeShellSize` → `measureServeShellFinalSize` mierzy finalny układ na zwykłej warstwie → `clearServeExpandInlineSize` przy morph). Nie dodawaj CSS-owych przejść `max-width`/`min-height` na `.serve-expand-shell`; zmiany układu widoku seta na żywo pomiar uwzględni sam
 21. **Zdjęcia nigdy jako data URL w danych ligi** — zawsze przez `prepareAvatarFromFile` (Storage). Pliki w `avatars` są niezmienne (nazwa = hash); nie nadpisuj ich pod tą samą nazwą
 
 ---

@@ -10619,6 +10619,7 @@ function patchServePickerExpand(m) {
   const layer = document.querySelector('.serve-picker-layer');
   const shell = layer?.querySelector('.serve-expand-shell');
   if (!layer || !shell) return false;
+  lockServeShellSize(shell); // v323: zapamiętaj rozmiar przed jakąkolwiek zmianą układu (bez skoku na starcie)
   layer.classList.remove('serve-picker-layer--confirm');
   layer.classList.add('serve-picker-layer--expand');
   layer.querySelector('[data-action="cancel-serve-picker-backdrop"]')?.remove();
@@ -10630,34 +10631,98 @@ function patchServePickerExpand(m) {
     shell.insertAdjacentHTML('beforeend', `<div class="serve-expand-stage serve-expand-stage--set" aria-hidden="true">${setBody}</div>`);
   }
 
-  void shell.offsetWidth;
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      shell.classList.remove('serve-expand-shell--compact');
-      shell.classList.add('serve-expand-shell--expanded');
-    });
-  });
+  runServeExpandAnimation(shell);
   syncMatchPageChrome();
   return true;
 }
 
-function scheduleFinalizeAfterExpand(matchId, side) {
-  const shell = document.querySelector('.serve-expand-shell');
-  let done = false;
-  const finish = () => {
-    if (done) return;
-    done = true;
-    shell?.removeEventListener('transitionend', onEnd);
-    finalizeServeSide(matchId, side);
-  };
-  const onEnd = (e) => {
-    if (e.target !== shell) return;
-    if (e.propertyName === 'max-width' || e.propertyName === 'transform' || e.propertyName === 'min-height') finish();
-  };
-  if (shell?.classList.contains('serve-expand-shell--expanded')) {
-    shell.addEventListener('transitionend', onEnd);
+/*
+ * v323: płynne rozwinięcie kafelka „Kto serwuje?” w widok seta — trzy kroki, bez nakładania napisów:
+ * 1) wybór gaśnie, 2) okno rośnie (FLIP: zmierzony rozmiar startowy → docelowy), 3) pojawia się widok seta.
+ * Wcześniej treść seta była widoczna, gdy okno jeszcze rosło, i na chwilę wychodziła na ramkę.
+ */
+const SERVE_FADE_OUT_MS = 200;
+const SERVE_RESIZE_MS = 680;
+
+function lockServeShellSize(shell) {
+  if (shell.dataset.sizeLocked) return;
+  const r = shell.getBoundingClientRect();
+  shell.dataset.sizeLocked = '1';
+  // bez animacji: samo „przypięcie” rozmiaru nie może niczego przesunąć
+  shell.classList.add('serve-expand-shell--measuring');
+  shell.style.minWidth = '0'; // inaczej flex nie pozwala zwęzić okna poniżej szerokości treści seta
+  shell.style.maxWidth = 'none';
+  shell.style.width = `${r.width}px`;
+  shell.style.height = `${r.height}px`;
+  void shell.offsetWidth;
+  shell.classList.remove('serve-expand-shell--measuring');
+}
+
+/** Rozmiar, jaki okno będzie miało jako widok seta na żywo (ten sam układ co po morph). */
+function measureServeShellFinalSize(shell) {
+  const keep = { w: shell.style.width, h: shell.style.height, mw: shell.style.maxWidth };
+  // Widok na żywo leży na zwykłej warstwie (rozciąga okno na wysokość ekranu) — mierzymy w tym samym układzie.
+  const layer = shell.closest('.overlay-layer');
+  const layerCls = layer ? layer.className : null;
+  if (layer) {
+    layer.style.transition = 'none';
+    layer.classList.remove('serve-picker-layer', 'serve-picker-layer--confirm', 'serve-picker-layer--expand');
   }
-  serveExpandFinalizeTimer = setTimeout(finish, SERVE_EXPAND_MS + 180);
+  shell.classList.add('serve-expand-shell--measuring', 'serve-expand-shell--live', 'set-play-glass');
+  shell.classList.remove('serve-expand-shell--compact');
+  shell.style.removeProperty('width');
+  shell.style.removeProperty('height');
+  shell.style.removeProperty('max-width');
+  const r = shell.getBoundingClientRect();
+  shell.classList.remove('serve-expand-shell--live', 'set-play-glass');
+  if (layer) {
+    layer.className = layerCls;
+    layer.style.removeProperty('transition');
+  }
+  shell.style.width = keep.w;
+  shell.style.height = keep.h;
+  shell.style.maxWidth = keep.mw;
+  return { width: r.width, height: r.height };
+}
+
+function runServeExpandAnimation(shell) {
+  if (shell.dataset.expandRunning) return;
+  shell.dataset.expandRunning = '1';
+  lockServeShellSize(shell);
+  shell.classList.add('serve-expand-shell--fading');
+  setTimeout(() => {
+    if (!shell.isConnected) return;
+    const to = measureServeShellFinalSize(shell);
+    shell.classList.add('serve-expand-shell--expanded');
+    void shell.offsetWidth;
+    shell.classList.remove('serve-expand-shell--measuring');
+    requestAnimationFrame(() => {
+      shell.style.width = `${to.width}px`;
+      shell.style.height = `${to.height}px`;
+    });
+    setTimeout(() => {
+      if (shell.isConnected) shell.classList.add('serve-expand-shell--revealed');
+    }, SERVE_RESIZE_MS);
+  }, SERVE_FADE_OUT_MS);
+}
+
+function clearServeExpandInlineSize(shell) {
+  if (!shell) return;
+  // bez animacji — rozmiar docelowy i naturalny są te same, nic nie ma prawa „dojechać”
+  shell.classList.add('serve-expand-shell--measuring');
+  shell.style.removeProperty('width');
+  shell.style.removeProperty('height');
+  shell.style.removeProperty('max-width');
+  shell.style.removeProperty('min-width');
+  delete shell.dataset.expandRunning;
+  delete shell.dataset.sizeLocked;
+  shell.classList.remove('serve-expand-shell--fading', 'serve-expand-shell--revealed');
+  requestAnimationFrame(() => requestAnimationFrame(() => shell.classList.remove('serve-expand-shell--measuring')));
+}
+
+function scheduleFinalizeAfterExpand(matchId, side) {
+  // v323: kończymy dopiero po pełnej sekwencji (gaśnięcie → wzrost → pojawienie się seta)
+  serveExpandFinalizeTimer = setTimeout(() => finalizeServeSide(matchId, side), SERVE_EXPAND_MS + 180);
 }
 
 function patchServePickerOverlay(m) {
@@ -10695,6 +10760,7 @@ function mountSetPlayOverlayInPlace(m) {
 function morphServePickerToLiveSetView(m) {
   const shell = document.querySelector('.serve-expand-shell');
   if (!shell || openMatchId !== m.id) return false;
+  clearServeExpandInlineSize(shell);
   shell.classList.remove('serve-expand-shell--compact', 'serve-expand-shell--expanded', 'serve-expand-shell--confirm');
   shell.classList.add('serve-expand-shell--live', 'set-play-glass');
   shell.querySelector('.serve-expand-stage--picker')?.remove();
@@ -10802,15 +10868,25 @@ function drawServeSide(m) {
   serveDrawRunning = true;
   layer.querySelector('.serve-picker__draw')?.setAttribute('disabled', '');
   choices.forEach(btn => btn.setAttribute('disabled', ''));
-  // 7–8 przeskoków z coraz dłuższą przerwą; ostatni ląduje na wylosowanej stronie
-  const steps = 7 + (side === 'B' ? 1 : 0);
+  // v323: bardzo szybkie przeskoki, losowa strona startowa i losowa liczba (ok. 2–3 s),
+  // z lekkim zwolnieniem na końcu; ostatni przeskok ląduje na wylosowanej stronie.
+  // Przebieg animacji nic nie zdradza — wynik i tak jest ustalony wyżej (50/50).
+  const other = side === 'A' ? 'B' : 'A';
+  const start = Math.random() < 0.5 ? side : other;
+  let steps = 20 + Math.floor(Math.random() * 9); // 20–29 przeskoków ≈ 2,3–3 s
+  // strona przy ostatnim przeskoku = start, jeśli liczba przeskoków nieparzysta
+  if ((steps % 2 === 1) !== (start === side)) steps++;
+  const delayFor = i => {
+    const t = i / steps;
+    return 45 + Math.round(t * t * t * 190); // 45 ms → ~235 ms pod koniec
+  };
   let i = 0;
   const tick = () => {
-    const current = i % 2 === 0 ? 'A' : 'B';
+    const current = i % 2 === 0 ? start : (start === 'A' ? 'B' : 'A');
     choices.forEach(btn => btn.classList.toggle('serve-picker__choice--drawing', btn.dataset.side === current));
     i++;
     if (i < steps) {
-      setTimeout(tick, 70 + i * 22);
+      setTimeout(tick, delayFor(i));
       return;
     }
     setTimeout(() => {
