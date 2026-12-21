@@ -5414,6 +5414,15 @@ body {
   margin-bottom: 16px;
 }
 
+/* v322: stare mecze grane do 21 */
+.match-detail__scoring {
+  text-align: center;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  opacity: 0.8;
+  margin: -12px 0 14px;
+}
+
 .match-detail__plan-meta {
   text-align: left;
   margin-bottom: 14px;
@@ -6620,6 +6629,11 @@ body {
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
+}
+
+/* v322: start kolejnego seta prosto z podsumowania */
+.set-detail__next-set {
+  margin-top: 14px;
 }
 
 .set-detail__stats .section-label {
@@ -9437,6 +9451,25 @@ body {
 }
 
 .serve-picker__choice--confirm {
+  pointer-events: none;
+}
+
+/* v322: losowanie serwującego */
+.serve-picker__choice--drawing {
+  border-color: rgba(61, 214, 140, 0.85);
+  background: rgba(61, 214, 140, 0.16);
+  box-shadow: 0 0 0 2px rgba(61, 214, 140, 0.25);
+  transform: scale(1.02);
+}
+
+.serve-picker__draw {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.serve-expand-shell--confirm .serve-picker__draw,
+.serve-picker-layer--expand .serve-picker__draw {
+  opacity: 0;
   pointer-events: none;
 }
 

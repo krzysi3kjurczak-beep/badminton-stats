@@ -526,6 +526,7 @@ let servePickerPhase = null;
 let servePickerChosenSide = null;
 let servePickerConfirmTimer = null;
 let serveExpandFinalizeTimer = null;
+let serveDrawRunning = false; // v322: trwa animacja losowania serwującego
 const timelineBarFilters = { warmup: true, serve: true };
 let timelineTipPinned = false;
 let timelineTipActiveSeg = null;
@@ -2822,6 +2823,7 @@ function startPlannedSlot(session, slotId, { skipPartialConfirm = false } = {}) 
       scheduledAt: session.scheduledAt,
       placeId: session.placeId,
     },
+    setPoints: DEFAULT_SET_POINTS,
   };
   resolveMatchGuests(match);
   matches.unshift(match);
@@ -5950,14 +5952,40 @@ function clearConflictingOtherTeam(draft, side) {
   }
 }
 
-function isSetComplete(scoreA, scoreB) {
+/*
+ * v322 — system punktacji seta.
+ * 15 (BWF od 4.01.2027): do 15, od 14:14 przewaga 2 pkt, przy 20:20 decyduje kolejny punkt (max 21:20).
+ * 21 (dawny): do 21, od 20:20 przewaga 2 pkt, max 30.
+ * Mecz pamięta system w `m.setPoints`; stare mecze bez tego pola — wykrywane z wyników.
+ */
+const DEFAULT_SET_POINTS = 15;
+
+function inferSetPointsFromSets(m) {
+  for (const s of m?.sets || []) {
+    if (s.status === 'live') continue;
+    const max = Math.max(s.scoreA || 0, s.scoreB || 0);
+    const min = Math.min(s.scoreA || 0, s.scoreB || 0);
+    // 21:20 jest możliwe tylko w systemie do 15; wynik 21+ z przewagą 2 lub więcej → do 21
+    if (max >= 22 || (max === 21 && min <= 19)) return 21;
+  }
+  return null;
+}
+
+function getMatchSetPoints(m) {
+  if (m?.setPoints === 15 || m?.setPoints === 21) return m.setPoints;
+  return inferSetPointsFromSets(m) || DEFAULT_SET_POINTS;
+}
+
+function getSetPointsCap(target) {
+  return target === 21 ? 30 : 21;
+}
+
+function isSetComplete(scoreA, scoreB, target = DEFAULT_SET_POINTS) {
   const max = Math.max(scoreA, scoreB);
   const min = Math.min(scoreA, scoreB);
   const margin = max - min;
-  if (max >= 30) return true;
-  if (max === 21 && margin >= 2) return true;
-  if (max >= 22 && max <= 29 && margin === 2) return true;
-  return false;
+  if (max >= getSetPointsCap(target)) return true;
+  return max >= target && margin >= 2;
 }
 
 function recalcMatchScores(m) {
@@ -6326,13 +6354,9 @@ function setsPlayDuration(m) {
     .reduce((sum, s) => sum + s.durationSec, 0);
 }
 
-function getServeDuelElapsed(m) {
-  if (!m.serveDuel) return 0;
-  let sec = m.serveDuel.serveSec || 0;
-  if (m.serveDuel.serveTickAt) {
-    sec += Math.floor((Date.now() - m.serveDuel.serveTickAt) / 1000);
-  }
-  return sec;
+/** v322: walka o serwis zniesiona — czas wyboru serwującego nie jest już liczony osobno. */
+function getServeDuelElapsed() {
+  return 0;
 }
 
 function getLivePlayDuration(m) {
@@ -6553,7 +6577,7 @@ function accumulateMatchForSide(raw, m, side, { participantId, isTeam = false } 
       raw.maxMargin = Math.max(raw.maxMargin, diff);
       raw.marginSum += diff;
       raw.marginCount++;
-      if (isSetOnAdvantage(s.scoreA, s.scoreB)) raw.marginSets++;
+      if (isSetOnAdvantage(s.scoreA, s.scoreB, getMatchSetPoints(m))) raw.marginSets++;
     }
     if ((s.durationSec || 0) > 0) raw.totalPlaySec += s.durationSec;
     const server = getSetFirstServer(m, s);
@@ -6613,17 +6637,9 @@ function clearSetTimer() {
   }
 }
 
+/** v322: czas wyboru serwującego liczy się jako rozgrzewka — odświeżamy tylko zegar na ekranie. */
 function tickServeDuel(m) {
-  if (!m.serveDuel?.serveTickAt) return;
-  const now = Date.now();
-  const delta = Math.floor((now - m.serveDuel.serveTickAt) / 1000);
-  if (delta > 0) {
-    m.serveDuel.serveSec = (m.serveDuel.serveSec || 0) + delta;
-    m.serveDuel.serveTickAt += delta * 1000; // v318: bez gubienia ułamków
-    saveState({ skipCloudPush: true });
-    if (matchInfoOpen) updateLiveTimingDOM(m);
-    if (openMatchId === m.id) updateMatchDetailLiveBadge(m);
-  }
+  if (matchInfoOpen) updateLiveTimingDOM(m);
 }
 
 function ensureLivePhaseTimer(m) {
@@ -6744,16 +6760,12 @@ function renderWarmupBadge(small = false) {
   return `<span class="live-badge live-badge--warmup${small ? ' live-badge--sm' : ''}"><span class="live-dot live-dot--warmup"></span> Rozgrzewka</span>`;
 }
 
-function renderServeDuelBadge(small = false) {
-  return `<span class="live-badge live-badge--serve${small ? ' live-badge--sm' : ''}"><span class="live-dot live-dot--serve"></span> Walka o serwis</span>`;
-}
-
 function renderMatchStatusBadge(m, small = false) {
   if (!isMatchLiveActive(m) || isMatchEditMode(m)) return '';
   const phase = getMatchPhase(m);
   if (phase === 'break') return renderBreakBadge(small);
   if (phase === 'warmup') return renderWarmupBadge(small);
-  if (phase === 'serve_duel') return renderServeDuelBadge(small);
+  if (phase === 'serve_duel') return renderWarmupBadge(small); // v322: wybór serwisu = jeszcze przed setem
   if (phase === 'live') return renderLiveBadge(small, { matchLevel: true });
   return '';
 }
@@ -7097,6 +7109,7 @@ function createMatchFromRotationDraft() {
     matchClock: { elapsedSec: 0, status: 'idle', lastTickAt: null, startedAt: null },
     warmupStartedAt: Date.now(),
     matchTiming: { restSec: 0, breakPeriods: [], phase: 'warmup', phaseStartedAt: Date.now() },
+    setPoints: DEFAULT_SET_POINTS,
   };
   resolveMatchGuests(match);
   match.teamMeta = {};
@@ -8380,7 +8393,7 @@ function accumulateGlobalForMatch(bucket, m) {
   bucket.totalSets += sets.length;
   sets.forEach(s => {
     bucket.totalPoints += s.scoreA + s.scoreB;
-    if (isSetOnAdvantage(s.scoreA, s.scoreB)) bucket.deuceSets++;
+    if (isSetOnAdvantage(s.scoreA, s.scoreB, getMatchSetPoints(m))) bucket.deuceSets++;
   });
   if (!isManualArchiveMatch(m)) {
     const timing = computeTimingStats(m);
@@ -9135,12 +9148,8 @@ function computeWarmupSec(m) {
   return 0;
 }
 
-function computeServeDuelSec(m) {
-  if (isManualArchiveMatch(m)) return 0;
-  if (isServeDuelActive(m)) return getServeDuelElapsed(m);
-  if (m.liveSet?.n === 1 && (m.liveSet.serveSec || 0) > 0) return m.liveSet.serveSec;
-  const set1 = (m.sets || []).find(s => s.n === 1 && s.status !== 'live');
-  if (set1?.serveSec > 0) return set1.serveSec;
+/** v322: statystyka walki o serwis usunięta (także w starych meczach — czas wliczony w set 1). */
+function computeServeDuelSec() {
   return 0;
 }
 
@@ -9204,7 +9213,7 @@ const STAT_HELP_TEXTS = {
   'Skuteczność meczów': 'Stosunek wygranych meczów do rozegranych.',
   'Skuteczność setów': 'Stosunek wygranych setów do rozegranych.',
   'Tempo (pkt/min)': 'Punkty na minutę realnej gry.',
-  'Sety na przewadze': 'Sety wygrane po przekroczeniu 21 pkt (np. 22:20).',
+  'Sety na przewadze': 'Sety rozstrzygnięte na przewagi — od 14:14 (np. 16:14, 21:20); w starych meczach do 21 — od 20:20.',
   'Wygrane z lotką': 'Sety wygrane, gdy strona zaczynała set przy serwisie.',
   'Wygrane bez lotki': 'Sety wygrane, gdy przeciwnik zaczynał set przy serwisie.',
 };
@@ -9371,7 +9380,6 @@ function renderMatchTimeline(m) {
   if (!tl.segments.length) return '';
   const bar = paintMatchTimelineBar(tl.segments);
   const warmupChecked = timelineBarFilters.warmup ? ' checked' : '';
-  const serveChecked = timelineBarFilters.serve ? ' checked' : '';
   return `
     <div class="match-timeline-block">
       <p class="section-label">Oś czasu meczu</p>
@@ -9389,20 +9397,16 @@ function renderMatchTimeline(m) {
           <input type="checkbox" class="match-timeline__filter-cb" data-action="timeline-filter" data-timeline-kind="warmup"${warmupChecked}>
           <i class="match-timeline__swatch match-timeline__swatch--warmup"></i>Rozgrzewka
         </label>
-        <label class="match-timeline__legend-item match-timeline__legend-item--check">
-          <input type="checkbox" class="match-timeline__filter-cb" data-action="timeline-filter" data-timeline-kind="serve"${serveChecked}>
-          <i class="match-timeline__swatch match-timeline__swatch--serve"></i>Walka o serwis
-        </label>
         <span class="match-timeline__legend-item"><i class="match-timeline__swatch match-timeline__swatch--play"></i>Realna gra</span>
         <span class="match-timeline__legend-item"><i class="match-timeline__swatch match-timeline__swatch--rest"></i>Przerwy między setami</span>
       </div>
     </div>`;
 }
 
-function isSetOnAdvantage(scoreA, scoreB) {
-  const max = Math.max(scoreA, scoreB);
+/** Set rozstrzygnięty na przewagi (od 14:14 w systemie do 15, od 20:20 w systemie do 21). */
+function isSetOnAdvantage(scoreA, scoreB, target = DEFAULT_SET_POINTS) {
   const min = Math.min(scoreA, scoreB);
-  return max > 21 || (min >= 20 && max - min === 2);
+  return min >= target - 1;
 }
 
 function computeFirstServeOutcomes(m) {
@@ -9439,12 +9443,12 @@ function computeSideStats(m) {
     stats.b.points += s.scoreB;
     const diff = Math.abs(s.scoreA - s.scoreB);
     if (s.scoreA > s.scoreB) {
-      if (isSetOnAdvantage(s.scoreA, s.scoreB)) stats.a.marginSets++;
+      if (isSetOnAdvantage(s.scoreA, s.scoreB, getMatchSetPoints(m))) stats.a.marginSets++;
       stats.a.maxMargin = Math.max(stats.a.maxMargin, diff);
       stats.a.marginSum += diff;
       stats.a.marginCount++;
     } else if (s.scoreB > s.scoreA) {
-      if (isSetOnAdvantage(s.scoreA, s.scoreB)) stats.b.marginSets++;
+      if (isSetOnAdvantage(s.scoreA, s.scoreB, getMatchSetPoints(m))) stats.b.marginSets++;
       stats.b.maxMargin = Math.max(stats.b.maxMargin, diff);
       stats.b.marginSum += diff;
       stats.b.marginCount++;
@@ -9480,7 +9484,7 @@ function computeMatchStats(m) {
   const avgPtsPerSet = finishedSets.length
     ? ((finishedSets.reduce((s, x) => s + x.scoreA + x.scoreB, 0)) / finishedSets.length).toFixed(1)
     : '0';
-  const deuceSets = finishedSets.filter(s => isSetOnAdvantage(s.scoreA, s.scoreB)).length;
+  const deuceSets = finishedSets.filter(s => isSetOnAdvantage(s.scoreA, s.scoreB, getMatchSetPoints(m))).length;
   const longestSet = skipTiming ? null : finishedSets.reduce((best, s) => ((s.durationSec || 0) > (best?.durationSec || 0) ? s : best), null);
   const shortestSet = skipTiming ? null : finishedSets.filter(s => (s.durationSec || 0) > 0).reduce((best, s) => {
     if (!best || (s.durationSec || 0) < (best.durationSec || 0)) return s;
@@ -9508,18 +9512,13 @@ function getSetPlayDurationSec(m, set) {
   return dur;
 }
 
-function getSetServeDuelSec(m, set) {
-  if (isManualArchiveMatch(m) || set.n !== 1) return null;
-  return set.serveSec || 0;
-}
-
 function computeSetSideStats(m, set) {
   const ptsA = set.scoreA;
   const ptsB = set.scoreB;
   const diff = Math.abs(ptsA - ptsB);
   const aWon = ptsA > ptsB;
   const bWon = ptsB > ptsA;
-  const onAdv = isSetOnAdvantage(ptsA, ptsB);
+  const onAdv = isSetOnAdvantage(ptsA, ptsB, getMatchSetPoints(m));
   const server = getSetFirstServer(m, set);
   const winner = aWon ? 'A' : bWon ? 'B' : null;
   let serveWinsA = 0;
@@ -9783,7 +9782,7 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
         <span class="set-play__side-name">${name}</span>
       </div>
       <div class="set-play__score-row">
-        <input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="30" value="${score ?? ''}" placeholder="0" inputmode="numeric" aria-label="Punkty — ${name}"${readOnlyAttr}>
+        <input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="${getSetPointsCap(getMatchSetPoints(m))}" value="${score ?? ''}" placeholder="0" inputmode="numeric" aria-label="Punkty — ${name}"${readOnlyAttr}>
         ${plusBtn}
       </div>
     </div>`;
@@ -9924,8 +9923,7 @@ function renderMatchResult(m) {
   if (isMatchLiveActive(m) && !isMatchEditMode(m)) {
     const phase = getMatchPhase(m);
     const cls = phase === 'break' ? ' match-card__result--break'
-      : phase === 'warmup' ? ' match-card__result--warmup'
-        : phase === 'serve_duel' ? ' match-card__result--serve' : '';
+      : (phase === 'warmup' || phase === 'serve_duel') ? ' match-card__result--warmup' : '';
     return `<div class="match-card__result match-card__result--live${cls}">${renderMatchStatusBadge(m, true)}</div>`;
   }
   if (isMatchActive(m) && isMatchArchive(m)) {
@@ -10791,6 +10789,39 @@ function confirmServeSide(m, side) {
   }, SERVE_CONFIRM_MS);
 }
 
+/** v322: losowanie strony serwującej — krótkie „przeskakiwanie” podświetlenia, potem zwykłe potwierdzenie. */
+function drawServeSide(m) {
+  if (!m?.serveDuel || servePickerPhase || serveDrawRunning) return;
+  const side = Math.random() < 0.5 ? 'A' : 'B';
+  const layer = document.querySelector('.serve-picker-layer');
+  const choices = layer ? [...layer.querySelectorAll('.serve-picker__choice')] : [];
+  if (choices.length !== 2) {
+    confirmServeSide(m, side);
+    return;
+  }
+  serveDrawRunning = true;
+  layer.querySelector('.serve-picker__draw')?.setAttribute('disabled', '');
+  choices.forEach(btn => btn.setAttribute('disabled', ''));
+  // 7–8 przeskoków z coraz dłuższą przerwą; ostatni ląduje na wylosowanej stronie
+  const steps = 7 + (side === 'B' ? 1 : 0);
+  let i = 0;
+  const tick = () => {
+    const current = i % 2 === 0 ? 'A' : 'B';
+    choices.forEach(btn => btn.classList.toggle('serve-picker__choice--drawing', btn.dataset.side === current));
+    i++;
+    if (i < steps) {
+      setTimeout(tick, 70 + i * 22);
+      return;
+    }
+    setTimeout(() => {
+      choices.forEach(btn => btn.classList.remove('serve-picker__choice--drawing'));
+      serveDrawRunning = false;
+      confirmServeSide(m, side);
+    }, 260);
+  };
+  tick();
+}
+
 function cancelServePicker(m) {
   if (!m?.serveDuel) return;
   clearServePickerTransition();
@@ -10887,7 +10918,7 @@ async function finishLiveSet(m) {
     return;
   }
   const setN = ls.n;
-  if (isSetComplete(ls.scoreA, ls.scoreB)) {
+  if (isSetComplete(ls.scoreA, ls.scoreB, getMatchSetPoints(m))) {
     if (commitLiveSet(m, true)) {
       openFinishedSetDetail(setN, m);
       render();
@@ -10937,7 +10968,7 @@ function syncScoresFromSetForm(m) {
 function tryAutoFinishLiveSetIfComplete(m) {
   if (!m?.liveSet) return false;
   const { scoreA, scoreB } = m.liveSet;
-  if (scoreA === scoreB || !isSetComplete(scoreA, scoreB)) return false;
+  if (scoreA === scoreB || !isSetComplete(scoreA, scoreB, getMatchSetPoints(m))) return false;
   const setN = m.liveSet.n;
   if (!commitLiveSet(m, true)) return false;
   openFinishedSetDetail(setN, m);
@@ -11351,6 +11382,19 @@ function renderMatchResumeBtn(m) {
     return `<button class="btn btn--secondary btn--full match-actions__resume" data-action="resume-set-play" type="button">Oglądaj set na żywo</button>`;
   }
   return '';
+}
+
+/**
+ * v322: w podsumowaniu ostatniego zakończonego seta — przycisk „Rozpocznij set N+1”,
+ * żeby nie trzeba było wracać do meczu i szukać „Rozegraj set”.
+ */
+function canStartNextSetFromDetail(m, set) {
+  if (!m || !set || set.status === 'live') return false;
+  if (!isMatchActive(m) || isMatchArchive(m) || isMatchEditMode(m) || reopenMatchEdit) return false;
+  if (!(canEditMatch(m) || canRefereeControlMatch(m))) return false;
+  if (hasActiveLiveSet(m) || isServeDuelActive(m)) return false;
+  const lastN = Math.max(0, ...(m.sets || []).filter(s => s.status !== 'live').map(s => s.n));
+  return set.n === lastN;
 }
 
 function renderMatchActionsHtml(m) {
@@ -12212,11 +12256,12 @@ function renderServePickerOverlay(m) {
       <div class="overlay-glass overlay-glass--static serve-expand-shell serve-expand-shell--compact${confirming ? ' serve-expand-shell--confirm' : ''}${referee ? ' serve-expand-shell--referee' : ''}">
         <div class="serve-expand-stage serve-expand-stage--picker">
           <h3 class="serve-picker__title">Kto serwuje?</h3>
-          <p class="serve-picker__hint">Po grze o serwis wybierz stronę, która zaczyna serwować w pierwszym secie.</p>
+          <p class="serve-picker__hint">Wylosuj albo wybierz stronę, która zaczyna serwować w pierwszym secie.</p>
           <div class="serve-picker__choices">
             ${renderServePickerChoice(m, 'A')}
             ${renderServePickerChoice(m, 'B')}
           </div>
+          <button class="btn btn--primary serve-picker__draw" data-action="draw-server" type="button"${servePickerPhase || serveDrawRunning ? ' disabled' : ''}>Losuj</button>
         </div>
         ${setStage}
       </div>
@@ -12344,7 +12389,6 @@ function renderSetDetailOverlay(m, setN) {
     return `<div class="set-detail__avatar-stack">${mark}${renderTeamAvatarsForMatch(m, side, 'avatar-sm')}</div>`;
   };
   const sideStats = computeSetSideStats(m, set);
-  const serveDuelSec = getSetServeDuelSec(m, set);
   const setHighlights = getSetHighlightLabels(m, set);
   return `
     <div class="overlay-layer overlay-layer--set-detail">
@@ -12373,11 +12417,8 @@ function renderSetDetailOverlay(m, setN) {
           <span class="set-detail__meta-label">Czas seta</span>
           <span class="set-detail__meta-time">${formatSportClock(durSec)}</span>
         </div>` : ''}
-        ${serveDuelSec != null ? `
-        <div class="set-detail__meta set-detail__meta--serve">
-          <span class="set-detail__meta-label">Walka o serwis</span>
-          <span class="set-detail__meta-time set-detail__meta-time--clock">${formatSportClock(serveDuelSec)}</span>
-        </div>` : ''}
+        ${canStartNextSetFromDetail(m, set) ? `
+        <button class="btn btn--primary btn--full set-detail__next-set" data-action="play-set" type="button">Rozpocznij set ${set.n + 1}</button>` : ''}
         <div class="set-detail__stats">
           <p class="section-label">Statystyki stron</p>
           ${renderSideStatsBlock(sideStats, `set-${set.n}`, { compact: true })}
@@ -12549,6 +12590,7 @@ function renderMatchDetailPage(rawM) {
         <div class="match-page__body">
           <div class="match-detail__hero">
             ${m.planMeta?.scheduledAt && m.planMeta?.placeId ? renderMatchPlanMeta(m) : `<div class="match-detail__date">${formatDateLong(m.date)}</div>`}
+            ${getMatchSetPoints(m) === 21 ? '<div class="match-detail__scoring">Sety do 21 (dawne zasady)</div>' : ''}
             ${finished && !editing
     ? `<div class="match-detail__live match-detail__live--finished">${renderFinishedBadge(true)}</div>`
     : live ? `<div class="match-detail__live">${renderMatchStatusBadge(m, true)}</div>` : ''}
@@ -13922,6 +13964,7 @@ function createMatchFromDraft() {
     match.matchClock = { elapsedSec: 0, status: 'idle', lastTickAt: null, startedAt: null };
     match.warmupStartedAt = now;
     match.matchTiming = { restSec: 0, breakPeriods: [], phase: 'warmup', phaseStartedAt: now };
+    match.setPoints = DEFAULT_SET_POINTS;
   }
   resolveMatchGuests(match);
   const createdGuestIds = (draft.provisionalGuestIds || []).filter(id => allIds.includes(id));
@@ -16564,8 +16607,17 @@ function handleGlobalModalClick(e) {
     dismissAppConfirm(true);
     return;
   }
+  if (action === 'draw-server') {
+    if (servePickerPhase || serveDrawRunning) return;
+    const m = matches.find(x => x.id === openMatchId);
+    if (m && requireLiveMatchControl(m) && isServeDuelStarter(m)) {
+      e.preventDefault();
+      drawServeSide(m);
+    }
+    return;
+  }
   if (action === 'pick-server') {
-    if (servePickerPhase) return;
+    if (servePickerPhase || serveDrawRunning) return;
     const m = matches.find(x => x.id === openMatchId);
     if (m && requireLiveMatchControl(m) && isServeDuelStarter(m)) {
       e.preventDefault();

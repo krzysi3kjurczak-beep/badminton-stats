@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v321 — wyjście z apki dopiero po drugim „wstecz” |
-| **Cache PWA** | `sw.js` → `badminton-stats-v321`; `index.html` → `APP_CACHE_VER = '321'` |
-| **Skrypty** | `js/app.js?v=321`, `js/cloud.js?v=321`, `js/push.js?v=321`, `css/styles.css?v=321` |
+| **Ostatni push** | v322 — sety do 15 (BWF 2027), losowanie serwisu, „Rozpocznij kolejny set” |
+| **Cache PWA** | `sw.js` → `badminton-stats-v322`; `index.html` → `APP_CACHE_VER = '322'` |
+| **Skrypty** | `js/app.js?v=322`, `js/cloud.js?v=322`, `js/push.js?v=322`, `css/styles.css?v=322` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -673,6 +673,7 @@ matchSeriesExpanded: Set<seriesId>
 | v313 | **Sync claim do chmury:** push po przejęciu gościa nie blokowany jako „regresja”; merge graczy preferuje konto nad gościem; force push po claim / logowaniu |
 | v314 | **Zaznaczanie meczów:** fix `healOrphanUiState` kasującego tryb wyboru; `user-select: none` w apce (inputy bez zmian); long press bez zaznaczania tekstu |
 | v315 | **UI zaznaczania:** znacznik na pełnej karcie meczu przy dacie (nie na wysokości avatarów); większy lewy padding |
+| v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
 | v320 | **Systemowe „wstecz” (Android):** wcześniej zamykało PWA (apka nie używa historii). Teraz `syncNavGuards()` trzyma w `history` po jednym wpisie `{bmBack:n}` na otwarte okno i podekran (`getBackDepth`), `popstate` klika widoczny przycisk z `BACK_OVERLAY_ACTIONS`, a potem `BACK_SCREEN_ACTIONS`. Strzałka w apce zdejmuje nadmiarowe wpisy (`history.go(-n)` + `navPopSuppress`). Na ekranie głównym „wstecz” zamyka apkę jak dawniej |
 | v319 | **Zdjęcia w Supabase Storage:** bucket `avatars` (`supabase/avatars_storage.sql`, publiczny odczyt, zapis tylko `authenticated`, 1 MB, jpeg/png/webp). Nowe zdjęcia: `prepareAvatarFromFile` → `BadmintonCloud.uploadAvatarDataUrl` (nazwa = SHA-256, `cacheControl` 1 rok, sprawdzenie HEAD) → w danych tylko URL; bez sesji/sieci fallback na data URL. `migrateInlineAvatarsToStorage()` (po starcie i po syncu ligi) przenosi istniejące data URL z zawodników, drużyn i `teamMeta` zakończonych meczów. `sw.js`: cache-first dla avatarów w osobnej pamięci `badminton-avatars-v1` (przetrwa aktualizacje). Przed migracją zdjęcia = ~557 z 618 kB ligi (5 unikalnych, 22 kopie w meczach) |
@@ -705,6 +706,7 @@ matchSeriesExpanded: Set<seriesId>
 19. **Usunięcie zawodnika z kontem** — sam tombstone nie wystarczy; konto w `auth.users` odtworzy zawodnika (`ensurePlayerForAuthUser`) przy logowaniu. Admin woła `admin_delete_user`
 20. **Limit egress Supabase (Free: 5 GB/mies.)** — liga to jeden JSON ~620 kB; każdy upsert jest rozsyłany przez Realtime do wszystkich urządzeń. Nie dodawaj pełnych pobrań ani pushy w pętlach; korzystaj z `pullFromLeague()` (cache + `updated_at`). Nowe pola tykające co sekundę dopisz do `VOLATILE_LEAGUE_KEYS` w `cloud.js`
 22. **Nowe okno / podekran ze strzałką lub „Zamknij”** — dopisz jego `data-action` do `BACK_OVERLAY_ACTIONS` (okna) lub `BACK_SCREEN_ACTIONS` (ekrany), inaczej systemowe „wstecz” go pominie
+23. **Punktacja seta** — zawsze przez isSetComplete(a, b, getMatchSetPoints(m)) / isSetOnAdvantage(..., getMatchSetPoints(m)); nie wpisuj na sztywno 21 ani 15
 21. **Zdjęcia nigdy jako data URL w danych ligi** — zawsze przez `prepareAvatarFromFile` (Storage). Pliki w `avatars` są niezmienne (nazwa = hash); nie nadpisuj ich pod tą samą nazwą
 
 ---
