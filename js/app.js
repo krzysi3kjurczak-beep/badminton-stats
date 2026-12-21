@@ -5577,6 +5577,14 @@ function renderTilePickerGrid(draft, slot) {
   return html;
 }
 
+// v343: „poszedł / poszła” zgadywane z imienia (brak płci w danych): imię na -a = kobieta, z wyjątkami
+const MALE_NAMES_ENDING_A = new Set(['kuba', 'barnaba', 'kosma', 'bonawentura', 'jarema', 'zawisza', 'sasza', 'misza', 'nikita', 'luca', 'andrea', 'jonasza', 'kostka']);
+function guessPolishLeftVerb(name) {
+  const first = String(name || '').trim().split(/[\s._-]+/)[0].toLowerCase().replace(/[^a-ząćęłńóśźż]/g, '');
+  const female = first.length > 1 && first.endsWith('a') && !MALE_NAMES_ENDING_A.has(first);
+  return female ? 'poszła' : 'poszedł';
+}
+
 function renderSlotTileButton(draft, slot, extraCls = '') {
   const pid = draft.slots[slot];
   const p = pid ? getPlayer(pid) : null;
@@ -5589,7 +5597,7 @@ function renderSlotTileButton(draft, slot, extraCls = '') {
       ${p ? renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm') : '<span class="slot-tile__empty-avatar">+</span>'}
       <span class="slot-tile__name">${display ? escAttr(display.name) : 'Wybierz'}</span>
       ${display?.meta ? `<span class="slot-tile__meta">${display.meta}</span>` : ''}
-      ${leftName ? `<span class="slot-tile__meta slot-tile__left-note">${escAttr(leftName)} wyszedł(a) z hali</span>` : ''}
+      ${leftName ? `<span class="slot-tile__meta slot-tile__left-note">${escAttr(leftName)} ${guessPolishLeftVerb(leftName)}</span>` : ''}
     </button>`;
 }
 
@@ -9840,16 +9848,16 @@ function buildMatchTimelineSegments(m) {
 }
 
 const STAT_HELP_TEXTS = {
-  'Skuteczność meczów': 'Stosunek wygranych meczów do rozegranych.',
-  'Skuteczność setów': 'Stosunek wygranych setów do rozegranych.',
-  'Zdobyte punkty': 'Procent wszystkich punktów rozegranych w setach, które zdobyła ta strona. Porównywalne między setami do 15 i dawnymi do 21.',
-  'Tempo (pkt/min)': 'Punkty na minutę realnej gry.',
-  'Sety na przewagi': 'Sety rozstrzygnięte na przewagi (obie strony) — od 14:14 (np. 16:14, 21:20); w starych meczach do 21 — od 20:20.',
-  'Wygrane na przewagi': 'Sety wygrane przez tę stronę na przewagi — od 14:14 (np. 16:14, 21:20); w starych meczach do 21 — od 20:20.',
-  'Wygrane przy swoim serwisie': 'Sety wygrane, gdy ta strona serwowała na start seta.',
-  'Wygrane przy serwisie rywala': 'Sety wygrane, gdy na start seta serwował przeciwnik.',
+  'Skuteczność meczów': 'Ile procent meczów wygrane. Np. 6 wygranych z 10 = 60%.',
+  'Skuteczność setów': 'Ile procent setów wygrane. Np. 9 wygranych z 15 = 60%.',
+  'Zdobyte punkty': 'Ile procent wszystkich punktów zdobyła ta strona. 50% to równa gra, powyżej 50% — przewaga.',
+  'Tempo (pkt/min)': 'Ile punktów pada średnio na minutę gry. Przerwy i pauzy się nie liczą. Więcej = szybsze wymiany.',
+  'Sety na przewagi': 'Sety, w których było 14:14 i grało się do 2 punktów różnicy, np. 17:15.',
+  'Wygrane na przewagi': 'Sety wygrane po grze na przewagi (od 14:14), np. 17:15.',
+  'Wygrane przy swoim serwisie': 'Sety wygrane, gdy ta strona zaczynała set serwisem. Porównaj z serwisem rywala, żeby sprawdzić, czy start z serwisem pomaga.',
+  'Wygrane przy serwisie rywala': 'Sety wygrane, gdy set zaczynał serwisem przeciwnik.',
   'Przewaga': 'Różnica punktów w tym secie.',
-  'Remisy': 'Mecze zakończone remisem w setach (np. 1:1).',
+  'Remisy': 'Mecze zakończone równą liczbą setów, np. 1:1.',
 };
 
 function statHelpSlug(label) {
@@ -9863,14 +9871,14 @@ function statHelpSlug(label) {
 function getStatHelp(label, scope = 'stats') {
   const text = STAT_HELP_TEXTS[label];
   if (!text) return null;
-  return { id: `${scope}-${statHelpSlug(label)}`, text };
+  return { id: `${scope}-${statHelpSlug(label)}`, text, title: label };
 }
 
-function renderStatHelp(helpId, text) {
+function renderStatHelp(helpId, text, title = '') {
+  // v343: znak zapytania otwiera okno (jak „Kto jest na hali?”), zamiast dymka pod spodem
   return `
     <span class="stat-help">
-      <button type="button" class="stat-help__btn" data-action="toggle-stat-help" data-help-id="${helpId}" aria-label="Wyjaśnienie statystyki">?</button>
-      <span class="stat-help__bubble" id="stat-help-${helpId}" hidden>${text}</span>
+      <button type="button" class="stat-help__btn" data-action="toggle-stat-help" data-help-id="${helpId}" data-help-title="${escAttr(title)}" data-help-text="${escAttr(text)}" aria-label="Wyjaśnienie statystyki">?</button>
     </span>`;
 }
 
@@ -11134,7 +11142,7 @@ function parseInfoStatPair(valA, valB) {
 function renderInfoStatRow(label, valA, valB, help = null, scope = null) {
   const helpObj = help || (scope ? getStatHelp(label, scope) : null);
   const { pctA, pctB, hasFill } = parseInfoStatPair(valA, valB);
-  const helpHtml = helpObj ? renderStatHelp(helpObj.id, helpObj.text) : '';
+  const helpHtml = helpObj ? renderStatHelp(helpObj.id, helpObj.text, helpObj.title) : '';
   return `
     <div class="info-stat">
       <div class="info-stat__head">
@@ -11177,7 +11185,7 @@ function renderSetSummaryRows(m, set) {
   if (leader) rows.push(`<div class="info-match-row"><span>Przewaga</span><strong class="info-match-row__val">${leaderName} +${diff}</strong></div>`);
   if (tempo) {
     rows.push(`<div class="info-match-row info-match-row--help">
-            <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp(`tempo-set-${set.n}`, 'Suma punktów obu stron na minutę gry w tym secie.')}</span>
+            <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp(`tempo-set-${set.n}`, 'Ile punktów (obu stron razem) padało na minutę gry w tym secie. Więcej = szybsze wymiany.', 'Tempo (pkt/min)')}</span>
             <strong class="info-match-row__val">${tempo}</strong>
           </div>`);
   }
@@ -11218,12 +11226,12 @@ function renderMatchInfoPanel(m) {
           ${showTiming ? `<div class="info-match-row"><span>Średni czas seta</span><strong class="info-match-row__val">${formatSportClock(match.avgDur)}</strong></div>` : ''}
           ${showTiming ? `<div class="info-match-row"><span>Średni czas przerwy</span><strong class="info-match-row__val" id="info-stat-avg-break">${match.avgBreakDur ? formatSportClock(match.avgBreakDur) : '—'}</strong></div>` : ''}
           ${hasFinishedSets(m) ? `<div class="info-match-row info-match-row--help">
-            <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp('tempo-match', 'Suma punktów obu stron na minutę realnej gry.')}</span>
+            <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp('tempo-match', 'Ile punktów (obu stron razem) padało na minutę gry. Przerwy i pauzy się nie liczą.', 'Tempo (pkt/min)')}</span>
             <strong class="info-match-row__val">${match.tempo}</strong>
           </div>
           <div class="info-match-row"><span>Średnia punktów w secie</span><strong class="info-match-row__val">${match.avgPtsPerSet}</strong></div>
           <div class="info-match-row info-match-row--help">
-            <span class="info-match-row__label">Sety na przewagi${renderStatHelp('deuce-match', STAT_HELP_TEXTS['Sety na przewagi'])}</span>
+            <span class="info-match-row__label">Sety na przewagi${renderStatHelp('deuce-match', STAT_HELP_TEXTS['Sety na przewagi'], 'Sety na przewagi')}</span>
             <strong class="info-match-row__val">${match.deuceSets}</strong>
           </div>` : ''}
           ${match.shortestSet ? `<div class="info-match-row"><span>Najkrótszy set</span><strong class="info-match-row__val">Set ${match.shortestSet.n} · ${formatSportClock(match.shortestSet.durationSec)}</strong></div>` : ''}
@@ -15315,7 +15323,7 @@ function renderPlayers() {
 
 function renderPlayerStatRow(label, value, scope = 'participant') {
   const help = getStatHelp(label, scope);
-  const helpHtml = help ? renderStatHelp(help.id, help.text) : '';
+  const helpHtml = help ? renderStatHelp(help.id, help.text, help.title) : '';
   return `<div class="player-stat-row"><span class="player-stat-row__label"><span class="player-stat-row__label-text">${label}</span>${helpHtml}</span><strong class="player-stat-row__value">${value}</strong></div>`;
 }
 
@@ -19831,13 +19839,8 @@ content?.addEventListener('click', async e => {
 
   if (e.target.closest('[data-action="toggle-stat-help"]')) {
     const btn = e.target.closest('[data-action="toggle-stat-help"]');
-    const id = btn.dataset.helpId;
-    const bubble = document.getElementById(`stat-help-${id}`);
-    if (!bubble) return;
-    const willOpen = bubble.hidden;
-    document.querySelectorAll('.stat-help__bubble').forEach(b => { b.hidden = true; });
     hideTimelineSegmentTip();
-    bubble.hidden = !willOpen;
+    appAlert(btn.dataset.helpText || '', 'info', btn.dataset.helpTitle || 'Wyjaśnienie');
     return;
   }
 
