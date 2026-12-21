@@ -10614,3 +10614,15 @@ body {
 .app--match-landscape .match-hero__row.match-board__side { padding: 6px 10px; }
 .app--match-landscape .match-hero__sets { font-size: clamp(2rem, 11vh, 3.4rem); }
 .app--match-landscape .match-hero__pts { font-size: clamp(1.4rem, 8vh, 2.4rem); min-width: 58px; padding: 2px 8px; }
+/* v342: miejsce po osobie, która wyszła z hali */
+.slot-tile--left {
+  border-color: rgba(230, 200, 74, 0.7) !important;
+  background: rgba(230, 200, 74, 0.08);
+  animation: slotLeftBlink 0.9s ease-in-out 3;
+}
+.slot-tile--left .slot-tile__empty-avatar { border-color: rgba(230, 200, 74, 0.7); color: #e6c84a; }
+.slot-tile__left-note { color: #e6c84a !important; font-size: 0.75rem; }
+@keyframes slotLeftBlink {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(230, 200, 74, 0); }
+  50% { box-shadow: 0 0 0 4px rgba(230, 200, 74, 0.35); }
+}

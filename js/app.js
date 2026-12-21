@@ -5582,10 +5582,14 @@ function renderSlotTileButton(draft, slot, extraCls = '') {
   const p = pid ? getPlayer(pid) : null;
   const display = getPlayerSlotDisplay(draft, slot);
   const open = draft.openPlayerPickerSlot === slot;
-  return `<button type="button" class="slot-tile${display ? ' slot-tile--filled' : ''}${open ? ' slot-tile--open' : ''}${extraCls}" data-action="toggle-player-picker" data-slot="${slot}" aria-expanded="${open ? 'true' : 'false'}">
+  // v342: miejsce zwolnione przez odznaczenie z hali — żółte wyróżnienie z podpisem
+  const leftId = !display && draft.leftSlots ? draft.leftSlots[slot] : null;
+  const leftName = leftId ? getPlayerName(leftId) : '';
+  return `<button type="button" class="slot-tile${display ? ' slot-tile--filled' : ''}${open ? ' slot-tile--open' : ''}${leftName ? ' slot-tile--left' : ''}${extraCls}" data-action="toggle-player-picker" data-slot="${slot}" aria-expanded="${open ? 'true' : 'false'}">
       ${p ? renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm') : '<span class="slot-tile__empty-avatar">+</span>'}
       <span class="slot-tile__name">${display ? escAttr(display.name) : 'Wybierz'}</span>
       ${display?.meta ? `<span class="slot-tile__meta">${display.meta}</span>` : ''}
+      ${leftName ? `<span class="slot-tile__meta slot-tile__left-note">${escAttr(leftName)} wyszedł(a) z hali</span>` : ''}
     </button>`;
 }
 
@@ -20216,15 +20220,22 @@ content?.addEventListener('click', async e => {
     const cur = normalizePresentIds(draft.presentIds);
     const removing = cur.includes(id);
     draft.presentIds = removing ? cur.filter(x => x !== id) : [...cur, id];
+    if (!removing && draft.leftSlots) {
+      Object.keys(draft.leftSlots).forEach(sl => { if (Number(draft.leftSlots[sl]) === id) delete draft.leftSlots[sl]; });
+    }
     if (removing) {
       // v341: kto wyszedł z hali, wypada też ze składu — miejsce zostaje puste
       const freed = Object.keys(draft.slots || {}).filter(sl => Number(draft.slots[sl]) === id);
       freed.forEach(sl => {
         draft.slots[sl] = null;
+        draft.leftSlots = { ...(draft.leftSlots || {}), [sl]: id };
         const side = draftSlotSide(sl);
         if (side) syncDraftSideTeam(draft, side);
       });
       if (freed.length) showToast(`${getPlayerName(id)} wypada ze składu — wybierz kogoś na to miejsce`, 'warn');
+      refreshMatchFormPlayersDOM();
+      if (freed.length) scrollFormToSlot(freed[0]);
+      return;
     }
     refreshMatchFormPlayersDOM();
     return;
