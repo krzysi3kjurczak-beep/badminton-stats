@@ -1193,19 +1193,19 @@ body {
 .match-series__title {
   font-size: 0.9rem;
   font-weight: 600;
-  color: #e2c45a;
+  color: var(--text-primary);
   flex-shrink: 0;
 }
 
 .match-series__icon {
   display: inline-flex;
   flex-shrink: 0;
-  color: #d4ae3a;
+  color: var(--text-secondary);
 }
 
-/* v331: seria wyraźnie inna niż dzień — złoty pasek z lewej (kolor „Połącz w serię”) */
+/* v332: seria neutralna — szary pasek z lewej (złoto = tylko zwycięstwa, zieleń = rozwinięty dzień) */
 .match-series {
-  border-left: 3px solid #d4ae3a;
+  border-left: 3px solid rgba(160, 172, 186, 0.55);
 }
 
 .match-series__meta {
@@ -1379,9 +1379,6 @@ body {
   padding-bottom: 88px;
 }
 
-.match-card--compact.match-card--my-win {
-  border-color: rgba(61, 214, 140, 0.35);
-}
 
 .match-card {
   padding: 16px;
@@ -10139,4 +10136,22 @@ body {
   font-size: 0.76rem;
   line-height: 1.4;
   color: var(--text-muted);
+}
+
+/* v332: obwódki kart — szara: mecz bez Ciebie, zielona: grałeś, złota: wygrałeś (także w serii) */
+.match-card.match-card--mine,
+.match-series__body .match-card.match-card--compact.match-card--mine {
+  border: 1.5px solid rgba(61, 214, 140, 0.55);
+}
+
+.match-card.match-card--my-win,
+.match-series__body .match-card.match-card--compact.match-card--my-win {
+  border: 2px solid rgba(245, 200, 66, 0.9);
+  background: rgba(245, 200, 66, 0.07);
+  box-shadow: 0 0 0 1px rgba(245, 200, 66, 0.18), 0 0 14px rgba(245, 200, 66, 0.12);
+}
+
+.match-card.match-card--active,
+.match-series__body .match-card.match-card--compact.match-card--active {
+  border: 2px solid rgba(61, 214, 140, 0.7);
 }

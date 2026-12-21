@@ -558,6 +558,8 @@ let rosterRotationOpen = false;
 let rosterRotationDraft = null;
 let rosterRotationSourceMatchId = null;
 let matchSeriesExpanded = new Set();
+/** v332: serie rozwinięte domyślnie (jedyna seria w dniu), które użytkownik zwinął ręcznie */
+let matchSeriesCollapsed = new Set();
 /** v326: ręczne rozwinięcia/zwinięcia dni na liście meczów (data ISO → true/false) i rozwinięte stare sezony. */
 let matchDayOpenOverrides = new Map();
 let matchSeasonExpanded = new Set();
@@ -10666,8 +10668,14 @@ async function deletePlannedSessionsByIds(ids) {
 
 const SERIES_STACK_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>`;
 
-function renderMatchSeriesGroup({ seriesId, matches: members }, { inDay = false } = {}) {
-  const expanded = matchSeriesExpanded.has(Number(seriesId));
+function isMatchSeriesExpanded(seriesId, autoOpen = false) {
+  const id = Number(seriesId);
+  if (matchSeriesExpanded.has(id)) return true;
+  return autoOpen && !matchSeriesCollapsed.has(id);
+}
+
+function renderMatchSeriesGroup({ seriesId, matches: members }, { inDay = false, autoOpen = false } = {}) {
+  const expanded = isMatchSeriesExpanded(seriesId, autoOpen);
   const seriesCtxOpen = ctxTarget?.type === 'series' && Number(ctxTarget.seriesId) === Number(seriesId);
   const date = formatDate(members[0]?.date || todayIso());
   const n = members.length;
@@ -10676,7 +10684,7 @@ function renderMatchSeriesGroup({ seriesId, matches: members }, { inDay = false 
     <div class="match-series${expanded ? ' match-series--expanded' : ''}${seriesCtxOpen ? ' match-series--ctx' : ''}" data-series-id="${seriesId}">
       <div class="match-series__head-row">
         ${seriesCtxOpen ? renderSeriesCtxActions(seriesId) : ''}
-        <button class="match-series__head" data-action="toggle-match-series" data-series-id="${seriesId}" type="button" aria-expanded="${expanded ? 'true' : 'false'}">
+        <button class="match-series__head" data-action="toggle-match-series" data-series-id="${seriesId}" data-auto-open="${autoOpen ? '1' : '0'}" type="button" aria-expanded="${expanded ? 'true' : 'false'}">
           <span class="match-series__icon">${SERIES_STACK_ICON}</span>
           <span class="match-series__title">Seria</span>
           <span class="match-series__meta">${countLabel}${inDay ? '' : ` · ${date}`}</span>
@@ -10690,8 +10698,11 @@ function renderMatchSeriesGroup({ seriesId, matches: members }, { inDay = false 
 }
 
 function renderMatchItemsFlat(list, opts = {}) {
-  return partitionMatchesForList(list).map(item => {
-    if (item.type === 'series') return renderMatchSeriesGroup(item, opts);
+  const items = partitionMatchesForList(list);
+  // v332: jedyna seria w rozwiniętym dniu rozwija się od razu razem z dniem
+  const autoOpen = !!opts.inDay && items.filter(it => it.type === 'series').length === 1;
+  return items.map(item => {
+    if (item.type === 'series') return renderMatchSeriesGroup(item, { ...opts, autoOpen });
     return renderMatchCard(item.match);
   }).join('');
 }
@@ -10801,7 +10812,7 @@ function renderMatchCard(m, { compact = false } = {}) {
     ? `<span class="match-card__select-mark${selected ? ' match-card__select-mark--on' : ''}" aria-hidden="true">${selected ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>' : ''}</span>`
     : '';
   return `
-    <div class="match-card match-card--clickable${compactCls}${myWin ? ' match-card--my-win' : ''}${activeCls}${selectCls}${selectedCls}${ctxOpen ? ' match-card--ctx' : ''}" data-match-id="${m.id}" role="button" tabindex="0">
+    <div class="match-card match-card--clickable${compactCls}${myWin ? ' match-card--my-win' : (isMatchParticipant(m) ? ' match-card--mine' : '')}${activeCls}${selectCls}${selectedCls}${ctxOpen ? ' match-card--ctx' : ''}" data-match-id="${m.id}" role="button" tabindex="0">
       ${selectMark}
       ${ctxOpen ? renderCtxActions('match', m.id) : ''}
       ${compact ? '' : `<div class="match-card__date">${formatDate(m.date)}</div>`}
@@ -18461,8 +18472,14 @@ content?.addEventListener('click', async e => {
     const btn = e.target.closest('[data-action="toggle-match-series"]');
     const id = parseInt(btn.dataset.seriesId, 10);
     if (Number.isNaN(id)) return;
-    if (matchSeriesExpanded.has(id)) matchSeriesExpanded.delete(id);
-    else matchSeriesExpanded.add(id);
+    const autoOpen = btn.dataset.autoOpen === '1';
+    if (isMatchSeriesExpanded(id, autoOpen)) {
+      matchSeriesExpanded.delete(id);
+      matchSeriesCollapsed.add(id);
+    } else {
+      matchSeriesExpanded.add(id);
+      matchSeriesCollapsed.delete(id);
+    }
     softUpdateMatchList();
     return;
   }
