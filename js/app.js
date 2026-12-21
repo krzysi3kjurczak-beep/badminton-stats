@@ -7138,8 +7138,8 @@ function rosterRotationDraftFromMatch(m) {
     const name = meta?.name?.trim() || '';
     return name && name !== formatTeamLabel(ids) ? name : '';
   };
-  applyPairToDraftSide(draft, 'A', [...(m.teamA || [])], autoName(m.teamA, m.teamMeta?.A));
-  applyPairToDraftSide(draft, 'B', [...(m.teamB || [])], autoName(m.teamB, m.teamMeta?.B));
+  // v341: zmiana składów zaczyna od pustych miejsc — najpierw „Kto jest na hali?”, potem Losuj / Ułóż ręcznie
+  void autoName;
   draft.presentIds = getSeriesPresentIds(m);
   return draft;
 }
@@ -7224,7 +7224,6 @@ function renderRosterRotationForm(m) {
         <div class="new-match-glass" id="roster-rotation-glass">
           <button class="match-info-glass__close" data-action="close-roster-rotation" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <h2 class="new-match__title">Zmiana składów</h2>
-          <p class="new-match__archive-note">Data: ${formatDateLong(m.date)} · debel · obecny mecz zakończy się dopiero po „Rozpocznij mecz”</p>
           <div id="roster-rotation-players">${renderNewMatchPlayersSection(draft)}</div>
           <button class="btn btn--primary btn--full new-match__submit" data-action="create-roster-rotation" type="button">Rozpocznij mecz</button>
         </div>
@@ -7305,7 +7304,7 @@ function createMatchFromRotationDraft() {
   const teamA = [draft.slots.a1, draft.slots.a2];
   const teamB = [draft.slots.b1, draft.slots.b2];
   if (teamA.some(id => !id) || teamB.some(id => !id)) {
-    appAlert('Wybierz wszystkich zawodników');
+    appAlert('Skład jest niepełny — uzupełnij wszystkie miejsca w drużynach.', 'warn', 'Niepełny skład');
     return;
   }
   const allIds = [...teamA, ...teamB];
@@ -7677,6 +7676,7 @@ function runDoublesLineupDraw() {
     return;
   }
   draft.lineupDrawing = true;
+  draft.lineupOpen = true;
   refreshMatchFormPlayersDOM();
   scrollFormToEl('.team-card');
   const frames = 9 + Math.floor(Math.random() * 3);
@@ -7764,7 +7764,7 @@ function renderPresentPicker(draft) {
              <button class="btn btn--primary present-picker__draw" data-action="draw-doubles-lineup" type="button"${draft.lineupDrawing ? ' disabled' : ''}>${DICE_ICON} Losuj składy</button>
              <button class="btn btn--rotation present-picker__manual" data-action="present-manual" type="button">Ułóż ręcznie</button>
            </div>`
-        : `<p class="present-picker__hint">Zaznacz co najmniej 4 osoby — wtedy pojawi się „Losuj składy”.</p>`}
+        : `<p class="present-picker__hint">Zaznacz co najmniej 4 osoby.</p>`}
     </div>`;
 }
 
@@ -7795,7 +7795,8 @@ function confirmPresentGuest() {
 function renderNewMatchPlayersSection(draft) {
   const isDoubles = draft.type === 'doubles';
   if (isDoubles) {
-    return `${renderPresentPicker(draft)}${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}`;
+    const showTeams = draft.lineupOpen || Object.values(draft.slots || {}).some(Boolean);
+    return `${renderPresentPicker(draft)}${showTeams ? `${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}` : ''}`;
   }
   const openSlot = ['a1', 'b1'].includes(draft.openPlayerPickerSlot) ? draft.openPlayerPickerSlot : null;
   const guestSlot = ['a1', 'b1'].includes(draft.guestSlot) ? draft.guestSlot : null;
@@ -15136,7 +15137,7 @@ function createMatchFromDraft() {
   const teamA = isDoubles ? [draft.slots.a1, draft.slots.a2] : [draft.slots.a1];
   const teamB = isDoubles ? [draft.slots.b1, draft.slots.b2] : [draft.slots.b1];
   if (teamA.some(id => !id) || teamB.some(id => !id)) {
-    appAlert('Wybierz wszystkich zawodników');
+    appAlert('Skład jest niepełny — uzupełnij wszystkie miejsca w drużynach.', 'warn', 'Niepełny skład');
     return;
   }
   const allIds = [...teamA, ...teamB];
@@ -20144,6 +20145,17 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="present-help"]')) {
+    if (rosterRotationOpen) {
+      appAlert(
+        'Zaznaczone są osoby, które grają dziś w tej serii.\n\n'
+        + 'Ktoś doszedł? Zaznacz go albo dodaj „+ Nowy gość”.\n'
+        + 'Ktoś poszedł do domu? Odznacz go — nie będzie losowany, a jeśli był w składzie, jego miejsce zostanie puste.\n\n'
+        + 'Losowanie: najpierw grają ci, którzy grali dziś najmniej; pary łączone tak, by nie powtarzać poprzednich.',
+        'info',
+        'Kto jest na hali?'
+      );
+      return;
+    }
     appAlert(
       'Zaznacz osoby, które dziś grają — także te, które czekają na zmianę.\n\n'
       + 'Z tej listy losujesz składy i wybierasz zawodników przy każdej „Zmianie składów” w serii. Gdy ktoś wychodzi albo dochodzi, odznacz go lub zaznacz w oknie zmiany składów.\n\n'
@@ -20162,6 +20174,7 @@ content?.addEventListener('click', async e => {
     const draft = getDoublesMatchDraft();
     if (!draft) return;
     syncActiveMatchDraftFromDom();
+    draft.lineupOpen = true;
     const firstEmpty = ['a1', 'a2', 'b1', 'b2'].find(sl => !draft.slots[sl]);
     draft.openPlayerPickerSlot = firstEmpty || null;
     refreshMatchFormPlayersDOM();
@@ -20201,7 +20214,18 @@ content?.addEventListener('click', async e => {
     if (!draft || draft.lineupDrawing) return;
     const id = Number(e.target.closest('[data-action="toggle-present-player"]').dataset.playerId);
     const cur = normalizePresentIds(draft.presentIds);
-    draft.presentIds = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+    const removing = cur.includes(id);
+    draft.presentIds = removing ? cur.filter(x => x !== id) : [...cur, id];
+    if (removing) {
+      // v341: kto wyszedł z hali, wypada też ze składu — miejsce zostaje puste
+      const freed = Object.keys(draft.slots || {}).filter(sl => Number(draft.slots[sl]) === id);
+      freed.forEach(sl => {
+        draft.slots[sl] = null;
+        const side = draftSlotSide(sl);
+        if (side) syncDraftSideTeam(draft, side);
+      });
+      if (freed.length) showToast(`${getPlayerName(id)} wypada ze składu — wybierz kogoś na to miejsce`, 'warn');
+    }
     refreshMatchFormPlayersDOM();
     return;
   }
