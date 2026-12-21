@@ -4012,12 +4012,16 @@ function renderNotifCenterPanel() {
     <div class="notif-center-backdrop" data-action="close-notif-center"></div>
     <div class="notif-center-panel${notifListSelectMode ? ' notif-center-panel--select-mode' : ''}" role="dialog" aria-label="Powiadomienia">
       <div class="notif-center-panel__head">
-        <h2 class="notif-center-panel__title">Powiadomienia${unread ? ` <span class="notif-center-panel__count">${unread}</span>` : ''}</h2>
+        <h2 class="notif-center-panel__title">Powiadomienia</h2>
         <div class="notif-center-panel__actions">
-          ${unread && !notifListSelectMode ? '<button type="button" class="notif-center-panel__mark" data-action="mark-all-notifications-read">Oznacz jako przeczytane</button>' : ''}
           <button type="button" class="icon-btn" data-action="close-notif-center" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>
       </div>
+      ${unread && !notifListSelectMode ? `
+      <div class="notif-center-panel__bar">
+        <span class="notif-center-panel__count">${unread} ${plCountLabel(unread, { one: 'nieprzeczytane', few: 'nieprzeczytane', many: 'nieprzeczytanych' })}</span>
+        <button type="button" class="notif-center-panel__mark" data-action="mark-all-notifications-read">Oznacz jako przeczytane</button>
+      </div>` : ''}
       <div class="notif-center-panel__list">${listHtml}</div>
     </div>
     ${notifListSelectMode ? renderNotifListSelectBar() : ''}`;
@@ -6088,6 +6092,11 @@ function isMatchOnBreak(m) {
   return isMatchLiveActive(m) && getMatchPhase(m) === 'break';
 }
 
+/** v349: kolejna gra serii (po zmianie składów) — bez rozgrzewki. */
+function isSeriesFollowUp(m) {
+  return m?.rotationFromMatchId != null;
+}
+
 function isMatchWarmup(m) {
   return isMatchLiveActive(m) && getMatchPhase(m) === 'warmup';
 }
@@ -6160,7 +6169,7 @@ function getInterBreakElapsed(m) {
 }
 
 function shouldShowPreMatchSubClock(m) {
-  return isMatchLiveActive(m) && !isMatchEditMode(m) && !hasMatchClockStarted(m);
+  return isMatchLiveActive(m) && !isMatchEditMode(m) && !hasMatchClockStarted(m) && !isSeriesFollowUp(m);
 }
 
 function shouldShowBreakSubClock(m) {
@@ -7160,14 +7169,15 @@ function renderFinishedBadge(small = false) {
   return `<span class="match-status-badge match-status-badge--finished${small ? ' match-status-badge--sm' : ''}">Zakończony</span>`;
 }
 
-function renderWarmupBadge(small = false) {
-  return `<span class="live-badge live-badge--warmup${small ? ' live-badge--sm' : ''}"><span class="live-dot live-dot--warmup"></span> Rozgrzewka</span>`;
+function renderWarmupBadge(small = false, label = 'Rozgrzewka') {
+  return `<span class="live-badge live-badge--warmup${small ? ' live-badge--sm' : ''}"><span class="live-dot live-dot--warmup"></span> ${label}</span>`;
 }
 
 function renderMatchStatusBadge(m, small = false) {
   if (!isMatchLiveActive(m) || isMatchEditMode(m)) return '';
   const phase = getMatchPhase(m);
   if (phase === 'break') return renderBreakBadge(small);
+  if ((phase === 'warmup' || phase === 'serve_duel') && isSeriesFollowUp(m)) return renderWarmupBadge(small, 'Kolejna gra');
   if (phase === 'warmup') return renderWarmupBadge(small);
   if (phase === 'serve_duel') return renderWarmupBadge(small); // v322: wybór serwisu = jeszcze przed setem
   if (phase === 'live') {
@@ -7610,7 +7620,11 @@ function createMatchFromRotationDraft() {
     primeRefereeEntry(match.id);
   }
   openMatch(nextId);
-  showToast('Rozpoczęto mecz po zmianie składów', 'success');
+  // v349: seria gra dalej — od razu wybór serwisu i pierwszy set
+  if (!isMatchRefereeMode(match)) {
+    startServeDuel(match);
+    render();
+  }
 }
 
 function newMatchDefault() {
@@ -8022,11 +8036,25 @@ function syncMatchSubmitVisibility() {
   if (rr && rosterRotationDraft) rr.hidden = !draftShowsLineup(rosterRotationDraft);
 }
 
+/** v349: kto z obecnych na hali siada — widoczne, gdy cały skład jest ustawiony. */
+function renderLineupRest(draft) {
+  if (draft.lineupDrawing) return '';
+  const playing = Object.values(draft.slots || {}).map(Number);
+  if (playing.length < 4 || playing.some(id => !id)) return '';
+  const rest = getDrawPool(draft).filter(id => !playing.includes(id));
+  if (!rest.length) return '';
+  return `
+    <div class="lineup-rest" role="status">
+      <span class="lineup-rest__label">${rest.length > 1 ? 'Odpoczywają' : 'Odpoczywa'}:</span>
+      ${rest.map(id => `<span class="lineup-rest__who">${renderAvatarHtml(getPlayerName(id), getPlayerAvatarUrl(id), 'avatar-xs')}<strong>${escAttr(getPlayerName(id))}</strong></span>`).join('')}
+    </div>`;
+}
+
 function renderNewMatchPlayersSection(draft) {
   const isDoubles = draft.type === 'doubles';
   if (isDoubles) {
     const showTeams = draftShowsLineup(draft);
-    return `${renderPresentPicker(draft)}${showTeams ? `${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}` : ''}`;
+    return `${renderPresentPicker(draft)}${showTeams ? `${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}${renderLineupRest(draft)}` : ''}`;
   }
   const openSlot = ['a1', 'b1'].includes(draft.openPlayerPickerSlot) ? draft.openPlayerPickerSlot : null;
   const guestSlot = ['a1', 'b1'].includes(draft.guestSlot) ? draft.guestSlot : null;
@@ -9996,7 +10024,7 @@ function getInterSetRestSec(m) {
 }
 
 function computeWarmupSec(m) {
-  if (isManualArchiveMatch(m)) return 0;
+  if (isManualArchiveMatch(m) || isSeriesFollowUp(m)) return 0;
   if (m.warmupStartedAt && m.firstSetStartedAt) {
     return Math.max(0, Math.floor((m.firstSetStartedAt - m.warmupStartedAt) / 1000));
   }
@@ -10058,6 +10086,7 @@ function buildMatchTimelineSegments(m) {
   const gap = total - segSum;
   if (gap > 0) {
     if (segments.length && segments[0].kind === 'warmup') segments[0].sec += gap;
+    else if (isSeriesFollowUp(m)) segments.unshift({ kind: 'rest', sec: gap, label: 'Przerwa' });
     else segments.unshift({ kind: 'warmup', sec: gap, label: 'Rozgrzewka' });
   }
 
@@ -10257,10 +10286,10 @@ function renderMatchTimeline(m) {
       <p class="match-timeline__summary">Realna gra ${tl.playPct}% · Przerwy ${tl.restPct}%</p>
       <button type="button" class="match-timeline__legend-toggle" data-action="toggle-timeline-legend">Legenda kolorów</button>
       <div class="match-timeline__legend" id="match-timeline-legend" hidden>
-        <label class="match-timeline__legend-item match-timeline__legend-item--check">
+        ${isSeriesFollowUp(m) ? '' : `<label class="match-timeline__legend-item match-timeline__legend-item--check">
           <input type="checkbox" class="match-timeline__filter-cb" data-action="timeline-filter" data-timeline-kind="warmup"${warmupChecked}>
           <i class="match-timeline__swatch match-timeline__swatch--warmup"></i>Rozgrzewka
-        </label>
+        </label>`}
         <span class="match-timeline__legend-item"><i class="match-timeline__swatch match-timeline__swatch--play"></i>Realna gra</span>
         <span class="match-timeline__legend-item"><i class="match-timeline__swatch match-timeline__swatch--rest"></i>Przerwy między setami</span>
       </div>
@@ -10496,9 +10525,7 @@ function saveMatchTeamEdit(m, side) {
 function renderMatchTeamEditSaveTeamRow(m, side, meta) {
   const ids = side === 'A' ? m.teamA : m.teamB;
   if (ids.length < 2) return '';
-  if (meta.teamId) {
-    return '<p class="team-card__new-label">Drużyna zapisana w lidze</p>';
-  }
+  if (meta.teamId) return '';
   return '<p class="team-card__new-label">Po zapisaniu drużyna trafi na listę drużyn.</p>';
 }
 
@@ -11388,7 +11415,7 @@ function renderSideStatsBlock(side, scope = 'match-side', { compact = false } = 
     </div>`;
 }
 
-/** v331: jeden set — bez „stron” (procent i tempo strony to tylko inaczej zapisany wynik). */
+/** v349: jeden set — pasek punktów na minutę każdej strony (od minuty gry) + wiersze zbiorcze. */
 function renderSetSummaryRows(m, set) {
   const diff = Math.abs(set.scoreA - set.scoreB);
   const playSec = getSetPlayDurationSec(m, set);
@@ -11406,7 +11433,10 @@ function renderSetSummaryRows(m, set) {
           </div>`);
   }
   if (deuce) rows.push('<div class="info-match-row"><span>Na przewagi</span><strong class="info-match-row__val">Tak</strong></div>');
-  return rows.length ? `<div class="info-match-rows">${rows.join('')}</div>` : '';
+  const sideTempo = pts => (pts / (playSec / 60)).toFixed(1);
+  const bars = tempo
+    ? `<div class="info-stats set-detail__bars">${renderInfoStatRow('Punkty na minutę', sideTempo(set.scoreA), sideTempo(set.scoreB))}</div>` : '';
+  return rows.length ? `${bars}<div class="info-match-rows">${rows.join('')}</div>` : '';
 }
 
 function renderMatchInfoPanel(m) {
@@ -12170,7 +12200,7 @@ function updateSetListFromModel(m) {
   const displaySets = getMatchSetListRows(m);
   list.innerHTML = displaySets.length
     ? displaySets.map(s => renderSetRow(m, s)).join('')
-    : '<p class="match-detail__empty">Brak rozegranych setów</p>';
+    : renderEmptySetList(m);
 }
 
 function refreshMatchFaceAvatars(m) {
@@ -13584,8 +13614,8 @@ function renderSetDetailOverlay(m, setN) {
   const clsB = draw ? 'match-card__score-part--draw' : (set.scoreB > set.scoreA ? 'match-card__score-part--win' : 'match-card__score-part--lose');
   const serveStack = side => {
     const mark = firstServer === side
-      ? `<span class="set-detail__serve">${renderSetRowShuttle(false)}</span>` : '';
-    return `<div class="set-detail__avatar-stack">${mark}${renderTeamAvatarsForMatch(m, side, 'avatar-sm')}</div>`;
+      ? `<span class="set-play__serve-mark">${renderShuttleIcon(22, 'shuttle-icon set-play__shuttle')}</span>` : '';
+    return `<div class="set-detail__avatar-stack">${renderTeamAvatarsForMatch(m, side, 'avatar-sm')}${mark}</div>`;
   };
   const setHighlights = getSetHighlightLabels(m, set);
   return `
@@ -13755,6 +13785,36 @@ async function deleteMatchById(id) {
   else render();
 }
 
+/** v349: pasek serii nad tablicą — numer gry i pozostałe gry (najnowsza pierwsza). */
+function renderMatchSeriesStrip(m) {
+  const series = [...getSeriesMatches(m)].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  if (series.length < 2) return '';
+  const pos = series.findIndex(x => x.id === m.id) + 1;
+  const row = (x, side) => {
+    const own = side === 'A' ? x.scoreA : x.scoreB;
+    const other = side === 'A' ? x.scoreB : x.scoreA;
+    const name = formatTeam(side === 'A' ? x.teamA : x.teamB, getTeamMeta(x, side), x);
+    return `<span class="series-strip__row${own > other ? ' series-strip__row--win' : ''}"><span class="series-strip__name">${escAttr(name)}</span><strong>${own}</strong></span>`;
+  };
+  const tile = (x, i) => {
+    if (x.id === m.id) return '';
+    const points = (x.sets || []).filter(s => s.status !== 'live').map(s => `${s.scoreA}:${s.scoreB}`).join(', ');
+    return `<button class="series-strip__tile" data-action="open-series-match" data-match-id="${x.id}" type="button">
+        <span class="series-strip__head"><span>Gra ${i + 1}</span><span class="series-strip__points">${isMatchLiveActive(x) ? 'trwa' : points}</span></span>
+        ${row(x, 'A')}${row(x, 'B')}
+      </button>`;
+  };
+  return `
+    <div class="series-strip">
+      <p class="series-strip__title"><strong>Seria</strong> · gra ${pos}${pos < series.length ? ` z ${series.length}` : ''}</p>
+      <div class="series-strip__list">${series.map(tile).reverse().join('')}</div>
+    </div>`;
+}
+
+function renderEmptySetList(m) {
+  return isSeriesFollowUp(m) ? '' : '<p class="match-detail__empty">Brak rozegranych setów</p>';
+}
+
 function renderMatchDetailPage(rawM) {
   const m = persistScrubbedMatch(rawM);
   const editing = isMatchEditMode(m);
@@ -13797,14 +13857,13 @@ function renderMatchDetailPage(rawM) {
             ${getMatchSetPoints(m) === 21 ? '<div class="match-detail__scoring">Sety do 21 (dawne zasady)</div>' : ''}
             ${archive && active ? '<div class="match-detail__archive-tag">Mecz archiwalny</div>' : ''}
             ${renderMatchRefereeChip(m)}
+            ${renderMatchSeriesStrip(m)}
             ${renderMatchHero(m, { editableTeams: editable && m.teamA.length > 1, linkPlayers: isSpectatorReadOnly() && openMatchId === m.id })}
           </div>
 
           <div class="match-page__aside">
-            <p class="section-label">Sety</p>
-            <div class="set-list">
-              ${finishedSets.length ? finishedSets.map(s => renderSetRow(m, s)).join('') : '<p class="match-detail__empty">Brak rozegranych setów</p>'}
-            </div>
+            <p class="section-label match-page__sets-label">Sety</p>
+            <div class="set-list">${finishedSets.length ? finishedSets.map(s => renderSetRow(m, s)).join('') : renderEmptySetList(m)}</div>
 
             ${renderMatchResumeBtn(m)}
 
@@ -19835,6 +19894,15 @@ content?.addEventListener('click', async e => {
       profileAuthError = formatAuthError(err);
       render();
     });
+    return;
+  }
+
+  const seriesTile = e.target.closest('[data-action="open-series-match"]');
+  if (seriesTile) {
+    if (!isRefereeUiLocked()) {
+      openMatch(parseInt(seriesTile.dataset.matchId, 10));
+      window.scrollTo(0, 0);
+    }
     return;
   }
 
