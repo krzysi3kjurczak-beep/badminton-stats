@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v349 — ciągłość serii po zmianie składów, kto odpoczywa, lotka i aparat w kółku |
-| **Cache PWA** | `sw.js` → `badminton-stats-v349`; `index.html` → `APP_CACHE_VER = '349'` |
-| **Skrypty** | `js/app.js?v=349`, `js/cloud.js?v=349`, `js/push.js?v=349`, `css/styles.css?v=349` |
+| **Ostatni push** | v350 — naprawa znikającego PIN-u (start aplikacji), gry serii po kolei, pomarańczowa przerwa |
+| **Cache PWA** | `sw.js` → `badminton-stats-v350`; `index.html` → `APP_CACHE_VER = '350'` |
+| **Skrypty** | `js/app.js?v=350`, `js/cloud.js?v=350`, `js/push.js?v=350`, `css/styles.css?v=350` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -699,6 +699,7 @@ matchSeriesExpanded: Set<seriesId>
 | v347 | Ranking: szara kolumna „Wygrane mecze”; identyczny wynik (w tym wszyscy bez wygranego seta) = to samo miejsce (`compareRankingStats`). |
 | v348 | Ranking: przy pełnym remisie decyduje część zdobytych punktów (bez kolumny); osoby bez wygranego seta nadal ex aequo na końcu. |
 | v349 | Seria: „Gramy!” otwiera od razu wybór serwisu, kolejna gra bez rozgrzewki (`isSeriesFollowUp`), pasek serii nad tablicą (`renderMatchSeriesStrip`). „Odpoczywa: …” pod składami (`renderLineupRest`). Widok seta: lotka w kółku, pasek punktów na minutę. Aparat/krzyżyk w stylu lotki. Powiadomienia: licznik w osobnym pasku. |
+| v350 | **PIN:** od v322 `loadState()` biegł przed definicją `DEFAULT_SET_POINTS` → wyjątek → skasowany `localStorage` przy każdym starcie. Rozruch przeniesiony na koniec `app.js`, `catch` nie kasuje danych, `cloud.js` nie nadpisuje PIN-u pustym (`cloudPin`, `adoptCloudPin`, `forgetPin`). Pasek serii chronologicznie z zaznaczoną bieżącą grą. Lotka w kafelku seta pod wynikiem serwującego. Przerwa/pauza/odpoczynek: `--break` (#ff9248), złoto tylko dla zwycięzcy. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |

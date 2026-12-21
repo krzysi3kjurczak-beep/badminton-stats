@@ -797,22 +797,6 @@ const fab = document.getElementById('fab');
 
 const SERVE_PICKER_KEY = 'badminton-serve-picker-match';
 
-parseWatchFromUrl();
-parseRefereeFromUrl();
-resolvePendingWatchOnBoot();
-resolvePendingRefereeOnBoot();
-loadState();
-parseClaimFromUrl();
-parseJoinFromUrl();
-parsePlanFromUrl();
-ensureGuestClaimAuthRoute();
-parseMatchFromUrl();
-resolvePendingPlanOnBoot();
-resolvePendingMatchOnBoot();
-ensureSessionRoleForLoggedInUser();
-reconcilePinKey();
-forceClearModals();
-
 function normalizeMatch(m) {
   const created = m.createdAt || Date.parse((m.date || todayIso()) + 'T12:00:00') || 0;
   return {
@@ -1620,8 +1604,13 @@ function loadState() {
       plannedSessions = [];
       planNotifications = [];
     }
-  } catch (_) {
-    localStorage.removeItem(STORAGE_KEY);
+  } catch (err) {
+    // v350: błąd wczytywania nie kasuje już danych — liga wróci z chmury, a sesja z PIN-em zostaje
+    console.error('loadState failed', err);
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')?.userSession;
+      if (saved) userSession = { ...userSession, ...saved };
+    } catch (_) {}
     players = [];
     teams = [];
     matches = [];
@@ -10895,6 +10884,7 @@ function renderSetRow(m, set) {
   const draw = scoreA === scoreB;
   const clsA = draw ? 'set-row__pts--draw' : (scoreA > scoreB ? 'set-row__pts--win' : 'set-row__pts--lose');
   const clsB = draw ? 'set-row__pts--draw' : (scoreB > scoreA ? 'set-row__pts--win' : 'set-row__pts--lose');
+  const serve = side => (firstServer === side ? `<span class="set-row__serve">${renderSetRowShuttle(isLive)}</span>` : '');
   const showDur = shouldShowSetDuration(m, set);
   const durSec = showDur ? getSetDisplayDuration(m, set) : null;
   const canCtx = canEditSetScores(m);
@@ -10913,14 +10903,14 @@ function renderSetRow(m, set) {
     <div class="set-row${isLive ? ' set-row--live' : ''}${isLive && m.liveSet?.status === 'paused' ? ' set-row--paused' : ''}${ctxOpen ? ' set-row--ctx' : ''}" data-set-n="${set.n}" data-action="open-set">
       ${ctxOpen ? renderCtxActions('set', m.id, set.n) : ''}
       <div class="set-row__score-side set-row__score-side--a">
-        <span class="set-row__pts ${clsA}">${scoreA}</span>
+        <span class="set-row__pts ${clsA}">${scoreA}</span>${serve('A')}
       </div>
       <div class="set-row__center">
-        <span class="set-row__n">${firstServer ? `<span class="set-row__serve set-row__serve--${firstServer.toLowerCase()}">${renderSetRowShuttle(isLive)}</span>` : ''}Set ${set.n}</span>
+        <span class="set-row__n">Set ${set.n}</span>
         ${subLine}
       </div>
       <div class="set-row__score-side set-row__score-side--b">
-        <span class="set-row__pts ${clsB}">${scoreB}</span>
+        <span class="set-row__pts ${clsB}">${scoreB}</span>${serve('B')}
       </div>
     </div>
   `;
@@ -13785,7 +13775,17 @@ async function deleteMatchById(id) {
   else render();
 }
 
-/** v349: pasek serii nad tablicą — numer gry i pozostałe gry (najnowsza pierwsza). */
+/** v350: pokaż w pasku serii tę grę (wyśrodkowaną) i jej sąsiadów. */
+function centerSeriesStrip() {
+  const list = document.querySelector('.series-strip__list');
+  const here = list?.querySelector('.series-strip__tile--here');
+  if (!here) return;
+  const l = list.getBoundingClientRect();
+  const h = here.getBoundingClientRect();
+  list.scrollLeft += h.left - l.left - (l.width - h.width) / 2;
+}
+
+/** v350: pasek serii nad tablicą — gry po kolei, bieżąca zaznaczona. */
 function renderMatchSeriesStrip(m) {
   const series = [...getSeriesMatches(m)].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   if (series.length < 2) return '';
@@ -13797,7 +13797,9 @@ function renderMatchSeriesStrip(m) {
     return `<span class="series-strip__row${own > other ? ' series-strip__row--win' : ''}"><span class="series-strip__name">${escAttr(name)}</span><strong>${own}</strong></span>`;
   };
   const tile = (x, i) => {
-    if (x.id === m.id) return '';
+    if (x.id === m.id) {
+      return `<span class="series-strip__tile series-strip__tile--here" aria-current="true"><span>Gra ${i + 1}</span><small>ta gra</small></span>`;
+    }
     const points = (x.sets || []).filter(s => s.status !== 'live').map(s => `${s.scoreA}:${s.scoreB}`).join(', ');
     return `<button class="series-strip__tile" data-action="open-series-match" data-match-id="${x.id}" type="button">
         <span class="series-strip__head"><span>Gra ${i + 1}</span><span class="series-strip__points">${isMatchLiveActive(x) ? 'trwa' : points}</span></span>
@@ -13807,7 +13809,7 @@ function renderMatchSeriesStrip(m) {
   return `
     <div class="series-strip">
       <p class="series-strip__title"><strong>Seria</strong> · gra ${pos}${pos < series.length ? ` z ${series.length}` : ''}</p>
-      <div class="series-strip__list">${series.map(tile).reverse().join('')}</div>
+      <div class="series-strip__list">${series.map(tile).join('')}</div>
     </div>`;
 }
 
@@ -13851,13 +13853,13 @@ function renderMatchDetailPage(rawM) {
         ${renderRefereeRequestBanner(m)}
         ${!editable && !refereeMode ? '<p class="match-detail__readonly-hint">Podgląd — edycja tylko dla uczestników meczu</p>' : ''}
 
+        ${renderMatchSeriesStrip(m)}
         <div class="match-page__body">
           <div class="match-detail__hero">
             ${m.planMeta?.scheduledAt && m.planMeta?.placeId ? renderMatchPlanMeta(m) : `<div class="match-detail__date">${formatDateLong(m.date)}</div>`}
             ${getMatchSetPoints(m) === 21 ? '<div class="match-detail__scoring">Sety do 21 (dawne zasady)</div>' : ''}
             ${archive && active ? '<div class="match-detail__archive-tag">Mecz archiwalny</div>' : ''}
             ${renderMatchRefereeChip(m)}
-            ${renderMatchSeriesStrip(m)}
             ${renderMatchHero(m, { editableTeams: editable && m.teamA.length > 1, linkPlayers: isSpectatorReadOnly() && openMatchId === m.id })}
           </div>
 
@@ -16622,6 +16624,7 @@ async function setUserPin(pin) {
 }
 
 async function clearUserPin() {
+  if (typeof BadmintonCloud !== 'undefined') BadmintonCloud.forgetPin?.();
   userSession.pinHash = null;
   userSession.pinKey = null;
 }
@@ -18118,6 +18121,7 @@ function render() {
   mountNotifCenterPanel();
   mountWatchNamePrompt();
   mountRefereeNamePrompt();
+  centerSeriesStrip();
   requestAnimationFrame(() => {
     updateArchiveSetSaveButton();
     updateTeamSaveButton();
@@ -21149,6 +21153,14 @@ async function bootstrap() {
         applyState: applyPersistedState,
         applyLeagueState,
         applyUserState,
+        adoptCloudPin: ({ pinHash, pinKey }) => {
+          if (userSession.pinHash || !pinHash || !pinKey) return;
+          userSession.pinHash = pinHash;
+          userSession.pinKey = pinKey;
+          reconcilePinKey();
+          if (hasPin()) pinSetupOpen = false;
+          saveState({ skipCloudPush: true });
+        },
         restoreCloudProfileAvatar,
         skipInitialSync: () => !!readPendingGoogleRelink(),
         onStateApplied: () => {
@@ -21401,6 +21413,24 @@ content?.addEventListener('submit', async e => {
     authFormHandling = false;
   }
 });
+
+// v350: start dopiero tutaj — wcześniej loadState() sięgał po stałe zdefiniowane niżej w pliku,
+// wyjątek kasował całą pamięć lokalną (w tym PIN) przy każdym uruchomieniu.
+parseWatchFromUrl();
+parseRefereeFromUrl();
+resolvePendingWatchOnBoot();
+resolvePendingRefereeOnBoot();
+loadState();
+parseClaimFromUrl();
+parseJoinFromUrl();
+parsePlanFromUrl();
+ensureGuestClaimAuthRoute();
+parseMatchFromUrl();
+resolvePendingPlanOnBoot();
+resolvePendingMatchOnBoot();
+ensureSessionRoleForLoggedInUser();
+reconcilePinKey();
+forceClearModals();
 
 bootstrap();
 bindPinInputGuards();

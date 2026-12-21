@@ -285,7 +285,19 @@
       .eq('user_id', userId)
       .maybeSingle();
     if (error) throw error;
+    rememberCloudPin(data);
     return data;
+  }
+
+  /** v350: PIN z chmury — undefined = jeszcze nie sprawdzony, null = brak. Pusty PIN urządzenia nigdy go nie nadpisuje. */
+  let cloudPin;
+  function rememberCloudPin(row) {
+    const s = row?.payload?.userSession;
+    cloudPin = s?.pinHash && s?.pinKey ? { pinHash: s.pinHash, pinKey: s.pinKey } : null;
+  }
+
+  function forgetPin() {
+    cloudPin = null;
   }
 
   async function pullFromLeagueFull() {
@@ -320,6 +332,13 @@
 
   async function pushToCloud(userId, payload) {
     const sb = getClient();
+    if (payload?.userSession && !payload.userSession.pinHash) {
+      if (cloudPin === undefined) await pullFromCloud(userId);
+      if (cloudPin && cloudPin.pinKey === userId) {
+        hooks?.adoptCloudPin?.(cloudPin);
+        payload = { ...payload, userSession: { ...payload.userSession, ...cloudPin } };
+      }
+    }
     const updatedAt = new Date().toISOString();
     const { error } = await sb.from('app_state').upsert({
       user_id: userId,
@@ -331,6 +350,7 @@
       lastUserPushedAt: Date.now(),
       userCloudUpdatedAt: updatedAt,
     });
+    rememberCloudPin({ payload });
     return updatedAt;
   }
 
@@ -1025,6 +1045,7 @@
     flushPush,
     flushLeaguePush,
     touchLocalSave,
+    forgetPin,
     pushLeagueQuiet,
     scheduleLeaguePush,
     getUser,
