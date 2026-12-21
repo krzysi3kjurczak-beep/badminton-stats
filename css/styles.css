@@ -9364,6 +9364,11 @@ body {
   transition: opacity 0.3s ease;
 }
 
+/* v324: strzałka „wróć” dochodzi po rozwinięciu — łagodnie, nie nagle */
+.serve-expand-shell--live > .set-play-glass__back {
+  animation: fadeIn 0.25s ease;
+}
+
 .serve-expand-shell > .serve-expand-stage {
   grid-area: 1 / 1;
   min-width: 0;
@@ -9379,11 +9384,13 @@ body {
   transform: scale(1) translateY(0);
 }
 
+/* v324: bez transform — transform zmienia punkt odniesienia dla absolutnie ułożonego napisu „Set N”,
+   który wtedy nachodził na zegar i przeskakiwał po podmianie na widok na żywo. Tylko przenikanie. */
 .serve-expand-stage--set {
   opacity: 0;
   z-index: 1;
   pointer-events: none;
-  transform: scale(0.94) translateY(10px);
+  transform: none;
 }
 
 .serve-expand-shell--fading .serve-expand-stage--picker,
@@ -9400,7 +9407,7 @@ body {
   opacity: 1;
   z-index: 3;
   pointer-events: auto;
-  transform: scale(1) translateY(0);
+  transform: none;
 }
 
 .serve-expand-shell--live .serve-expand-stage--set {

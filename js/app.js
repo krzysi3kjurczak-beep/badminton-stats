@@ -10574,15 +10574,17 @@ function buildServeExpandPreview(m) {
   const n = (m.sets?.filter(s => s.status !== 'live').length || 0) + 1;
   return {
     ...m,
+    // v324: podgląd = dokładnie to, co pokaże widok na żywo (set „trwa”, z przyciskiem pauzy),
+    // żeby po podmianie nic nie przeskoczyło
     liveSet: {
       n,
       scoreA: 0,
       scoreB: 0,
       elapsedSec: 0,
-      status: 'idle',
-      lastTickAt: null,
+      status: 'running',
+      lastTickAt: Date.now(),
       firstServer: servePickerChosenSide,
-      serveSec: getServeDuelElapsed(m),
+      serveSec: 0,
     },
   };
 }
