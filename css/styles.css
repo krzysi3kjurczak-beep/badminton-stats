@@ -10146,12 +10146,34 @@ body {
 
 .match-card.match-card--my-win,
 .match-series__body .match-card.match-card--compact.match-card--my-win {
-  border: 2px solid rgba(245, 200, 66, 0.9);
-  background: rgba(245, 200, 66, 0.07);
-  box-shadow: 0 0 0 1px rgba(245, 200, 66, 0.18), 0 0 14px rgba(245, 200, 66, 0.12);
+  border: 1.5px solid rgba(245, 200, 66, 0.6);
+  background: rgba(245, 200, 66, 0.04);
+  box-shadow: none;
 }
 
 .match-card.match-card--active,
 .match-series__body .match-card.match-card--compact.match-card--active {
   border: 2px solid rgba(61, 214, 140, 0.7);
+}
+
+/* v333: debel na karcie listy — zdjęcia nad nazwą, nazwa ma całą szerokość strony (bez ucinania do „Krz &..”) */
+.match-board--card:not(.match-board--singles) .match-board__side {
+  justify-content: center;
+}
+
+.match-board--card:not(.match-board--singles) .match-board__side-inner {
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.match-board--card:not(.match-board--singles) .match-board__side-inner > .match-card__avatars,
+.match-board--card:not(.match-board--singles) .match-board__side-inner > .team-avatar-edit-wrap {
+  order: -1;
+}
+
+.match-board--card:not(.match-board--singles) .match-board__side-inner > .match-board__names {
+  width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
