@@ -145,14 +145,48 @@
     return null;
   }
 
+  const TOMBSTONE_KINDS = ['matches', 'players', 'teams'];
+
+  /** v328: czy chmura zna usunięcia, których to urządzenie jeszcze nie ma. */
+  function hasUnseenCloudTombstones(localPayload, cloudPayload) {
+    const cloudTs = cloudPayload?.tombstones || {};
+    const localTs = localPayload?.tombstones || {};
+    return TOMBSTONE_KINDS.some(kind => Object.keys(cloudTs[kind] || {})
+      .some(id => (Number(cloudTs[kind][id]) || 0) > 0 && !localTs[kind]?.[id]));
+  }
+
+  /** v328: suma usunięć z obu stron (usunięcie jest trwałe — wygrywa nowszy znacznik). */
+  function mergeTombstoneMaps(a, b) {
+    const out = {};
+    TOMBSTONE_KINDS.forEach(kind => {
+      out[kind] = {};
+      [a?.[kind] || {}, b?.[kind] || {}].forEach(src => {
+        Object.entries(src).forEach(([id, ts]) => {
+          const t = Number(ts) || 0;
+          if (t > 0) out[kind][id] = Math.max(out[kind][id] || 0, t);
+        });
+      });
+    });
+    return out;
+  }
+
+  /** v328: lokalna liga po odjęciu tego, co chmura już usunęła. */
+  function withoutCloudDeleted(localPayload, cloudPayload) {
+    if (!localPayload) return localPayload;
+    return withoutLocallyDeleted(localPayload, { tombstones: cloudPayload?.tombstones || {} });
+  }
+
   /** Nie nadpisuj lokalnych zmian starszym stanem z chmury (merge=false kasuje mecze spoza payloadu). */
   function resolveLeagueApplyMode(cloudReset, localReset, cloudUpdatedAt, leagueLocalUpdatedAt, localLeague, cloudPayload) {
-    if (localLeagueRicherThanCloud(localLeague, cloudPayload)) {
+    // v328: usunięcia z chmury zawsze trafiają na urządzenie (inaczej stara kopia „bogatsza” wskrzeszała usunięte mecze)
+    const unseenDeletes = hasUnseenCloudTombstones(localLeague, cloudPayload);
+    if (!unseenDeletes && localLeagueRicherThanCloud(localLeague, cloudPayload)) {
       return { apply: false, merge: false };
     }
-    const cloudWins = cloudLeagueShouldWin(localLeague, cloudPayload);
+    const cloudWins = cloudLeagueShouldWin(withoutCloudDeleted(localLeague, cloudPayload), cloudPayload);
     if (cloudWins) return { apply: true, merge: cloudWins.merge };
     if (cloudReset > localReset) return { apply: true, merge: false };
+    if (unseenDeletes) return { apply: true, merge: true };
     if (cloudUpdatedAt > leagueLocalUpdatedAt) return { apply: true, merge: true };
     return { apply: false, merge: false };
   }
@@ -304,6 +338,12 @@
     const sb = getClient();
     const existing = await pullFromLeague();
     const cloudPayload = existing?.payload;
+
+    // v328: nigdy nie gub usunięć zapisanych już w chmurze (bezpiecznik dla każdej ścieżki zapisu)
+    if (payload && cloudPayload?.tombstones) {
+      const tombstones = mergeTombstoneMaps(payload.tombstones, cloudPayload.tombstones);
+      payload = withoutLocallyDeleted({ ...payload, tombstones }, { tombstones });
+    }
 
     if (!opts.force && cloudPayload && isLeagueRegression(payload, cloudPayload)) {
       console.warn('Blocked regression league push — chmura ma więcej danych niż lokalnie');
