@@ -1746,7 +1746,8 @@ function syncBottomNav() {
     const tab = b.dataset.tab;
     const hide = refereeLocked && tab !== 'matches';
     b.hidden = hide;
-    b.classList.toggle('bottom-nav__item--active', !hide && tab === currentTab);
+    // v358: w profilu żadna zakładka nie jest aktywna — każda wyprowadza z profilu
+    b.classList.toggle('bottom-nav__item--active', !hide && !profileOpen && tab === currentTab);
   });
   document.getElementById('app')?.classList.toggle('app--spectator', spectator);
   document.getElementById('app')?.classList.toggle('app--match-spectator', matchSpectator);
