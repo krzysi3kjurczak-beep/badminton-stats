@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v426';
+const CACHE = 'badminton-stats-v427';
 
 const ASSETS = [
   './',
@@ -8,6 +8,7 @@ const ASSETS = [
   './js/config.js',
   './js/cloud.js',
   './js/push.js',
+  './js/sounds.js',
   './js/app.js',
   './js/vendor/html-to-image.js',
   './manifest.json',

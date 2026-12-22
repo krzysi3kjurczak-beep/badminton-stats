@@ -394,6 +394,126 @@ function isRefereeUiLocked(m) {
   return isMatchActive(match) && !isMatchEditMode(match);
 }
 
+/* ===== v427: dźwięki (js/sounds.js — generowane w przeglądarce, bez plików i bez Supabase) ===== */
+let sfxSetStartKey = '';
+let sfxMatchEndAt = 0;
+
+function sfx(name) {
+  try { window.BadmintonSounds?.play(name); } catch (_) {}
+}
+
+// dźwięki konkretnych akcji; reszta guzików dostaje zwykły „pop”
+const SFX_BY_ACTION = {
+  'notif-list-clear': 'sweep', 'admin-bugs-clear': 'sweep', 'live-clear-score': 'sweep', 'score-pick-clear': 'sweep',
+  'clear-match-filters': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep',
+  'notif-list-select-delete': 'crumple', 'admin-bugs-delete': 'crumple',
+  'score-a-plus': 'point', 'score-b-plus': 'point', 'live-undo-point': 'undo', 'score-undo': 'undo',
+  'send-bug-report': 'send', 'personal-done': 'love', 'notif-list-read-all': 'tap',
+  'sound-open': 'none', 'sound-toggle': 'none',
+};
+
+document.addEventListener('click', e => {
+  const el = e.target.closest?.('button, [role="button"], .pick-tile, a.btn');
+  if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return;
+  const named = SFX_BY_ACTION[el.dataset?.action];
+  if (named === 'none') return;
+  if (named) { sfx(named); return; }
+  // pop po obsłudze kliknięcia — jeśli akcja zagrała własny dźwięk, pop się nie dubluje
+  setTimeout(() => sfx('pop'), 0);
+}, true);
+
+const SOUND_ON_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/></svg>';
+const SOUND_OFF_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></svg>';
+const SOUND_GROUPS = [
+  { key: 'ui', title: 'Kliknięcia', sub: 'Guziki, sprzątanie, usuwanie, zrzut', sample: 'sweep' },
+  { key: 'match', title: 'Mecz', sub: 'Gwizdki seta i meczu, punkty', sample: 'whistleDouble' },
+  { key: 'notif', title: 'Powiadomienia', sub: 'Dzwonek, wiwat, serduszka', sample: 'cheer' },
+];
+
+function soundsAnyOn() {
+  return !!window.BadmintonSounds?.anyOn();
+}
+
+function renderSoundBtn() {
+  if (!window.BadmintonSounds) return '';
+  const on = soundsAnyOn();
+  return `<button class="sound-btn${on ? '' : ' sound-btn--off'}" data-action="sound-open" type="button" aria-label="Dźwięki">${on ? SOUND_ON_ICON : SOUND_OFF_ICON}</button>`;
+}
+
+function renderSoundPanelHtml() {
+  const s = window.BadmintonSounds.getSettings();
+  const row = (key, title, sub, on, disabled) => `
+      <div class="sound-panel__row${disabled ? ' sound-panel__row--dim' : ''}">
+        <span class="sound-panel__text"><span class="sound-panel__title">${title}</span>${sub ? `<span class="sound-panel__sub">${sub}</span>` : ''}</span>
+        <button class="ui-switch${on ? ' ui-switch--on' : ''}" data-action="sound-toggle" data-sound-key="${key}" type="button" role="switch" aria-checked="${on}" aria-label="${title}"${disabled ? ' disabled' : ''}><span class="ui-switch__knob"></span></button>
+      </div>`;
+  return `
+    <div class="sound-panel__box" role="dialog" aria-label="Dźwięki">
+      ${row('on', 'Dźwięki', '', !!s.on, false)}
+      <div class="sound-panel__groups">
+        ${SOUND_GROUPS.map(g => row(g.key, g.title, g.sub, !!s.on && !!s[g.key], !s.on)).join('')}
+      </div>
+    </div>`;
+}
+
+function closeSoundPanel() {
+  document.getElementById('sound-panel')?.remove();
+}
+
+function openSoundPanel(btn) {
+  closeSoundPanel();
+  const r = btn.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.id = 'sound-panel';
+  el.className = 'sound-panel';
+  el.style.top = `${Math.round(r.bottom + 8)}px`;
+  el.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+  el.innerHTML = renderSoundPanelHtml();
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('sound-panel--in'));
+}
+
+function refreshSoundUi() {
+  const panel = document.getElementById('sound-panel');
+  if (panel) panel.innerHTML = renderSoundPanelHtml();
+  const on = soundsAnyOn();
+  document.querySelectorAll('.sound-btn').forEach(b => {
+    b.classList.toggle('sound-btn--off', !on);
+    b.innerHTML = on ? SOUND_ON_ICON : SOUND_OFF_ICON;
+  });
+}
+
+document.addEventListener('click', e => {
+  const open = e.target.closest?.('[data-action="sound-open"]');
+  if (open) {
+    if (document.getElementById('sound-panel')) closeSoundPanel(); else openSoundPanel(open);
+    return;
+  }
+  const tog = e.target.closest?.('[data-action="sound-toggle"]');
+  if (tog && !tog.disabled) {
+    const S = window.BadmintonSounds;
+    const key = tog.dataset.soundKey;
+    const cur = S.getSettings();
+    if (key === 'on') {
+      const next = !cur.on;
+      // włączenie przy wszystkich grupach wyłączonych = włącz wszystkie
+      S.setSettings(next && !cur.ui && !cur.match && !cur.notif ? { on: true, ui: true, match: true, notif: true } : { on: next });
+      if (next) S.play('toggleOn', { force: true });
+    } else {
+      const next = !cur[key];
+      const upd = { [key]: next };
+      // wyłączenie ostatniej grupy = wszystkie dźwięki wyłączone (przekreślony głośniczek)
+      const after = { ...cur, ...upd };
+      if (!after.ui && !after.match && !after.notif) upd.on = false;
+      S.setSettings(upd);
+      if (next) S.play(SOUND_GROUPS.find(g => g.key === key)?.sample || 'pop', { force: true });
+    }
+    refreshSoundUi();
+    return;
+  }
+  if (!e.target.closest?.('#sound-panel')) closeSoundPanel();
+});
+
 let players = [];
 let teams = [];
 let matches = [];
@@ -3875,6 +3995,7 @@ function sendPersonalReaction(notifId, kind = 'heart') {
   n.reaction = kind;
   n.reactedAt = Date.now();
   n.reactClosedAt = n.reactedAt;
+  sfx('love');
   if (!isNotifRead(n)) n.readAt = n.reactedAt;
   queueLeagueNotification({
     playerIds: [n.fromPlayerId], type: 'personal_reaction', matchId: n.matchId, fromPlayerId: userSession.playerId,
@@ -5115,6 +5236,11 @@ function showNotifFloatingBanner(notif) {
   if (!notif || !isPlanNotificationVisible(notif)) return;
   if (notifFloatShownIds.has(notif.id)) return;
   notifFloatShownIds.add(notif.id);
+  // v427: złote = wiwat, od bliskiej osoby i reakcje = serduszko, reszta = dzwonek
+  const notifSfx = GOLD_NOTIF_TYPES.includes(notif.type) ? 'cheer' : isPersonalNotifType(notif.type) ? 'love' : 'ding';
+  // po podwójnym gwizdku końca meczu wiwat chwilę później (nie nakładają się)
+  const sinceEnd = performance.now() - sfxMatchEndAt;
+  if (sinceEnd < 1000) setTimeout(() => sfx(notifSfx), 1000 - sinceEnd); else sfx(notifSfx);
   const copy = getPlanNotificationCopy(notif);
   dismissNotifFloat();
   const el = document.createElement('button');
@@ -8598,6 +8724,9 @@ function startSetTimer(m, opts = {}) {
     m.firstSetStartedAt = Date.now();
     startMatchClock(m);
   }
+  // v427: gwizdek raz na początek każdego seta (nie przy wznowieniu po pauzie)
+  const sfxKey = `${m.id}:${m.liveSet.n}`;
+  if (!(m.liveSet.elapsedSec > 0) && sfxSetStartKey !== sfxKey && !isMatchArchive(m)) { sfxSetStartKey = sfxKey; sfx('whistle'); }
   m.liveSet.status = 'running';
   m.liveSet.lastTickAt = Date.now();
   syncMatchPhase(m);
@@ -13890,6 +14019,8 @@ function commitLiveSet(m, auto = false, opts = {}) {
   updateMatchBoardFromModel(m);
   updateSetListFromModel(m);
   notifyMatchSetFinished(m, setData);
+  // v427: krótki gwizdek na koniec seta (pomijany, gdy zaraz zabrzmi podwójny na koniec meczu)
+  if (!isMatchArchive(m)) setTimeout(() => { if (performance.now() - sfxMatchEndAt > 600) sfx('whistleShort'); }, 60);
   return ls.n;
 }
 
@@ -16454,6 +16585,7 @@ function finalizeMatch(rawM, { deferNotify = false } = {}) {
     matchInfoOpen = true;
   }
   if (!m.finishedAt) m.finishedAt = Date.now();
+  if (!isMatchArchive(m)) { sfxMatchEndAt = performance.now(); sfx('whistleDouble'); } // v427: podwójny gwizdek
   touchMatchUpdated(m);
   // v411: w serii debla (zmiana składów) powiadomienia dopiero po „Zakończ grę” — jedno podsumowanie całej gry
   const seriesId = resolveMatchSeriesId(m);
@@ -18062,6 +18194,7 @@ function createMatchFromDraft() {
   const plan = draft.fromPlanId ? linkMatchToPlan(match, draft.fromPlanId) : null;
   matches.unshift(match);
   saveState();
+  if (match.status === 'active' && !isMatchArchive(match)) sfx('whistle'); // v427: gwizdek na start meczu
   if (plan) notifyPlanMatchStarted(plan, match.id, userSession.playerId);
   notifyPersonalStart(match);
   if (match.status === 'active') {
@@ -19126,6 +19259,7 @@ function showShotFloat(text, withView = true) {
 
 /** v395: błysk i miniatura lecąca do aparatu — tylko obszar nad dolnym menu (to, co trafia do zrzutu). */
 function playShotAnimation(blob) {
+  sfx('shutter'); // v427: migawka
   const bottom = shotNavHeight();
   const flash = document.createElement('div');
   flash.id = 'shot-flash';
@@ -19457,6 +19591,9 @@ function showToast(message, type = 'info') {
   }
   el.className = `toast toast--${type} toast--visible`;
   el.textContent = message;
+  // v427: dźwięk do komunikatu — usunięcie (zgniecenie) albo błąd
+  if (type === 'success' && /^usunięt|^usunięto|wyczyszczon/i.test(String(message))) sfx(/wyczyszczon/i.test(String(message)) ? 'sweep' : 'crumple');
+  else if (type === 'error') sfx('error');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('toast--visible'), 3000);
 }
@@ -21133,6 +21270,7 @@ function renderProfile() {
     <div class="profile-panel sub-screen">
       <div class="profile-top-row">
         ${renderProfileSyncBadge()}
+        ${renderSoundBtn()}
       </div>
       <div class="profile-help-row">
         <button class="profile-help-btn profile-help-btn--bug" data-action="open-bug-report" type="button">${BUG_ICON}<span>Zgłoś błąd</span></button>
@@ -22393,6 +22531,7 @@ function handleGlobalModalClick(e) {
   }
   if (action === 'app-confirm-ok') {
     e.preventDefault();
+    if (pendingConfirm?.danger) sfx('crumple'); // v427: usunięcie = zgniecenie do kosza
     dismissAppConfirm(true);
     return;
   }

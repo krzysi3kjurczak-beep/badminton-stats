@@ -6,7 +6,7 @@
 PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 
 - **Live:** https://krzysi3kjurczak-beep.github.io/badminton-stats/
-- **Cache:** `badminton-stats-v426` (`sw.js` + `APP_CACHE_VER` w `index.html`)
+- **Cache:** `badminton-stats-v427` (`sw.js` + `APP_CACHE_VER` w `index.html`)
 - **Dane:** `STATE_VERSION = 27` w `js/app.js`
 
 ## Pliki kluczowe
@@ -48,6 +48,7 @@ PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 - **Instalacja (v405):** pływający baner `#pwa-install` dla zalogowanych w przeglądarce (krzyżyk = do końca sesji) → okno `#install-sheet`; po instalacji Android otwiera aplikację (`openInstalledAppNow`). SW bez przeładowań (v404)
 - **Profil (v406):** karta Forma (`renderFormCard`) pod miejscem w rankingu (sam numer), u zawodnika i drużyny; podium rankingu (v407) = obwódka złoto/srebro/brąz, w profilu sam kolorowy numer; ex aequo = to samo miejsce
 - **v411:** wynik seta z okna `#score-pick` ściśle wg przepisów (`isValidFinalSetScore`), bez wpisywania; na żywo „Cofnij punkt”/„Wyczyść”, niepełny set tylko anulować (czas odjęty od meczu); seria debla → „Zakończ grę”, `deferNotify` + `notifySeriesFinished`; „koniec gry” bliskim sam po 15 min (`processPersonalAutoSend`); podsumowania miesiąca/roku o 20:00 (`getDueSummaryPeriods`, błękit); `bug_report` (fiolet) do `player.appAdmin`; ikony push: od v426 zawsze ikona apki + `badge-96.png`; „Wyczyść” w centrum usuwa od razu
+- **Dźwięki (v427):** `js/sounds.js` — Web Audio, bez plików i bez Supabase; `sfx(name)` w app.js, ustawienia w `localStorage` `badminton-sounds` (główny + Kliknięcia/Mecz/Powiadomienia), głośniczek `.sound-btn` w profilu → `#sound-panel`; nowy guzik bez dźwięku specjalnego dostaje pop sam, dźwięk akcji → wpis w `SFX_BY_ACTION`
 - **Pomysły odłożone:** serwis zwycięzcy seta (pytać przy propozycjach)
 
 ## Pułapki
