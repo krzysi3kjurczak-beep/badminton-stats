@@ -20128,7 +20128,7 @@ const APP_TOUR_STEPS = [
   {
     target: '#profile-btn',
     title: 'Twój profil',
-    text: 'Zdjęcie, imię, PIN i biometria. Tu też włączysz powiadomienia na telefon — warto.',
+    text: 'Zdjęcie, imię, PIN i biometria. Tu włączysz powiadomienia na telefon i powiadomienia osobiste — bliscy dowiedzą się, jak Ci poszło.',
   },
   {
     target: '.bottom-nav__item[data-tab="stats"]',
@@ -20162,7 +20162,7 @@ const APP_TOUR_STEPS = [
   {
     target: '#notif-center-btn',
     title: 'Powiadomienia',
-    text: 'Zaproszenia do gry, wyniki meczów i zdobyte osiągnięcia. Gotowe — miłej gry!',
+    text: 'Zaproszenia, wyniki meczów, osiągnięcia i awanse w rankingu. Różowe to powiadomienia od bliskich — możesz odpowiedzieć serduszkiem, brawami albo przytulasem. Gotowe — miłej gry!',
   },
 ];
 let appTourStep = -1;
