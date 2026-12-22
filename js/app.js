@@ -97,8 +97,10 @@ const PLAN_VENUES = [
     mapsQuery: 'Sport Park Przymorze',
   },
 ];
-const MAX_PLAN_COURTS = 6;
-const MAX_PLAN_COURT_LABEL_LEN = 32;
+const MAX_PLAN_COURT_LEN = 24;
+const MAX_PLAN_NOTES_LEN = 300;
+/** v365: plan znika z listy dopiero 5 h po godzinie startu — wcześniej trzeba móc z niego rozpocząć mecz. */
+const PLAN_ARCHIVE_GRACE_MS = 5 * 60 * 60 * 1000;
 
 function getAuthEmail() {
   return userSession.authEmail
@@ -447,7 +449,7 @@ let newPlannedDraft = null;
 let planEditOpen = false;
 let planEditDraft = null;
 let planAssignPicker = null;
-let planningArchivedOpen = false;
+let adminArchiveOpen = false;
 let planInviteMenuSessionId = null;
 let planInAppInviteSessionId = null;
 let planInAppInviteSelected = [];
@@ -762,6 +764,10 @@ let deferredInstallPrompt = null;
 const CALENDAR_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`;
 const CLOCK_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
 const PIN_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 21s7-4.35 7-11a7 7 0 10-14 0c0 6.65 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>`;
+const PLACE_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a8 8 0 00-8 8c0 5.2 5.3 10 7.3 11.7a1 1 0 001.4 0C14.7 20 20 15.2 20 10a8 8 0 00-8-8zm0 11a3 3 0 110-6 3 3 0 010 6z"/></svg>`;
+const COURT_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="1"/><path d="M5 12h14M5 7.5h14M5 16.5h14M12 2.5v5M12 16.5v5"/></svg>`;
+const NOTE_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"/><path d="M9 11h6M9 15h6"/></svg>`;
+const HEART_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5S3 15.2 3 9.2A4.7 4.7 0 0112 7a4.7 4.7 0 019 2.2c0 6-9 11.3-9 11.3z"/></svg>`;
 const NAV_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>`;
 const INVITE_PLUS_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>`;
 const PLAN_OVERLAY_CLOSE = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
@@ -1364,7 +1370,7 @@ function applyLeagueState(data, opts = {}) {
     signupInvites = mergeSignupInvites(signupInvites, data.signupInvites || []);
     planNotifications = mergePlanNotifications(planNotifications || [], Array.isArray(data.planNotifications) ? data.planNotifications : []);
     pushSubscriptions = mergePushSubscriptions(pushSubscriptions || {}, data.pushSubscriptions || {});
-    plannedSessions = mergeEntityByUpdatedAt(plannedSessions || [], Array.isArray(data.plannedSessions) ? data.plannedSessions : [], 'id');
+    plannedSessions = mergePlannedSessions(plannedSessions || [], Array.isArray(data.plannedSessions) ? data.plannedSessions : []);
     plannedSessions.forEach(normalizePlannedSession);
   } else {
     leagueTombstones = normalizeLeagueTombstones(data.tombstones);
@@ -1694,7 +1700,6 @@ function saveUiState() {
       playersRosterTab: currentTab === 'players' ? playersRosterTab : 'players',
       matchesRosterTab: currentTab === 'matches' ? matchesRosterTab : 'matches',
       openPlannedSessionId: currentTab === 'matches' ? openPlannedSessionId : null,
-      planningArchivedOpen: currentTab === 'matches' && matchesRosterTab === 'planning' ? planningArchivedOpen : false,
       profileOpen,
       openMatchId: currentTab === 'matches' ? openMatchId : null,
       reopenMatchEdit: reopenMatchEdit && openMatchId != null,
@@ -1726,9 +1731,6 @@ function restoreUiState() {
     if (data.matchesRosterTab && currentTab === 'matches') matchesRosterTab = data.matchesRosterTab;
     if (data.openPlannedSessionId && currentTab === 'matches') openPlannedSessionId = data.openPlannedSessionId;
     else if (currentTab === 'matches') openPlannedSessionId = null;
-    if (typeof data.planningArchivedOpen === 'boolean' && currentTab === 'matches' && matchesRosterTab === 'planning') {
-      planningArchivedOpen = data.planningArchivedOpen;
-    }
     if (isRefereeFlowActive()) {
       const rid = getRefereeTargetMatchId();
       if (rid) {
@@ -2563,15 +2565,7 @@ function parsePlanFromUrl() {
     matchesRosterTab = 'planning';
     openMatchId = null;
     openPlannedSessionId = session.id;
-    if (!isPlayerInPlannedSession(session, userSession.playerId)) {
-      if (session.courtCount === 1 && session.defaultFormat === 'doubles') {
-        showToast('Wybierz stronę A lub B, aby dołączyć', 'info');
-      } else if (!tryJoinPlannedSession(session, userSession.playerId)) {
-        showToast('Nie udało się dołączyć — brak wolnych miejsc', 'warn');
-      } else {
-        showToast('Dołączono do gry', 'success');
-      }
-    }
+    joinPlanFromLink(session);
     saveState({ immediatePush: true });
     inviteAuthMode = null;
     window.history.replaceState({}, document.title, window.location.pathname);
@@ -2634,16 +2628,16 @@ function buildPlanInvitePayload(session) {
   const when = formatPlanWhen(session);
   const venue = getPlanVenueName(session.placeId);
   const fmt = session.defaultFormat === 'doubles' ? 'debel' : 'singiel';
-  const courts = session.courtCount > 1 ? `${session.courtCount} korty` : '1 kort';
+  const court = session.court ? ` · kort ${session.court}` : '';
   return {
     kind: 'plan',
     planToken: session.token,
     title: `Zaproszenie do gry — ${APP_NAME}`,
-    text: `${organizerName} zaprasza do gry (${when}, ${venue}, ${fmt}, ${courts}). Otwórz link, zaloguj się i dołącz do planowania.`,
+    text: `${organizerName} zaprasza do gry (${when}, ${venue}, ${fmt}). Otwórz link i dołącz.`,
     url: getPlanInviteUrl(session.token),
     bannerTag: 'Zaproszenie do gry',
     bannerHeadline: when,
-    bannerSub: `${venue} · ${fmt} · ${courts}`,
+    bannerSub: `${venue} · ${fmt}${court}`,
   };
 }
 
@@ -2692,22 +2686,75 @@ function planPlayerIdInList(list, playerId) {
   return (list || []).some(id => planPlayerIdEq(id, playerId));
 }
 
+/**
+ * v365: plan to jedna lista osób (bez kortów i stron A/B). `roster[id] = { t, s }`:
+ * s = 'in' zapisany, 'no' nie może, 'out' wypisany; t = kiedy. `pool` = zapisani w kolejności dołączenia.
+ */
 function normalizePlannedSession(session) {
   if (!session) return session;
-  const format = session.defaultFormat === 'doubles' ? 'doubles' : 'singles';
-  const size = format === 'doubles' ? 2 : 1;
-  session.pool = Array.isArray(session.pool) ? session.pool.map(id => Number(id)).filter(id => !Number.isNaN(id)) : [];
-  session.slots = (session.slots || []).map(slot => {
-    const next = normalizePlanSlot(slot, slot.format === 'doubles' ? 'doubles' : format);
-    next.teamA = (next.teamA || []).map(id => (id == null ? null : Number(id)));
-    next.teamB = (next.teamB || []).map(id => (id == null ? null : Number(id)));
-    while (next.teamA.length < size) next.teamA.push(null);
-    while (next.teamB.length < size) next.teamB.push(null);
-    next.teamA = next.teamA.slice(0, size);
-    next.teamB = next.teamB.slice(0, size);
-    return next;
+  session.defaultFormat = session.defaultFormat === 'doubles' ? 'doubles' : 'singles';
+  const roster = {};
+  Object.entries(session.roster || {}).forEach(([id, r]) => {
+    if (Number(id) && r?.t && r.s) roster[id] = r;
   });
+  // stare plany i starsze wersje aplikacji: osoby z kortów i z puli
+  const hadRoster = Object.keys(roster).length > 0;
+  const base = (hadRoster ? session.updatedAt : session.createdAt) || Date.parse(session.scheduledAt) || 1;
+  const legacy = [...(session.slots || []).flatMap(slot => [...(slot.teamA || []), ...(slot.teamB || [])]), ...(session.pool || [])];
+  legacy.map(Number).filter(Boolean).forEach((id, i) => {
+    if (!roster[id]) roster[id] = { t: base + i, s: 'in' };
+  });
+  (session.slots || []).forEach(slot => {
+    if (slot.startedMatchId && !session.startedMatchId) session.startedMatchId = slot.startedMatchId;
+    const label = String(slot.label || '').trim();
+    if (!session.court && label && !/^kort( \d+)?$/i.test(label)) session.court = cleanPlanCourt(label);
+  });
+  session.roster = roster;
+  session.pool = Object.entries(roster)
+    .filter(([, r]) => r.s === 'in')
+    .sort((a, b) => a[1].t - b[1].t)
+    .map(([id]) => Number(id));
+  session.slots = [];
+  session.courtCount = 1;
   return session;
+}
+
+/** Nowsza wersja planu wygrywa, ale zapisy osób łączymy — dwie osoby mogą dołączyć w tej samej chwili. */
+function mergePlannedSessions(local, remote) {
+  const map = new Map(local.map(s => [s.id, s]));
+  remote.forEach(r => {
+    const l = map.get(r.id);
+    if (!l) { map.set(r.id, r); return; }
+    const newer = (r.updatedAt || 0) >= (l.updatedAt || 0) ? r : l;
+    const roster = { ...(l.roster || {}) };
+    Object.entries(r.roster || {}).forEach(([id, x]) => {
+      if (!roster[id] || (x?.t || 0) >= (roster[id].t || 0)) roster[id] = x;
+    });
+    const merged = { ...newer, roster };
+    if (l.status === 'deleted' || r.status === 'deleted') merged.status = 'deleted';
+    map.set(r.id, merged);
+  });
+  return [...map.values()];
+}
+
+function setPlanRoster(session, playerId, status) {
+  const id = Number(playerId);
+  if (!session || !id) return false;
+  normalizePlannedSession(session);
+  // rosnący czas = kolejność zapisów, także gdy organizator doda kilka osób naraz
+  const last = Math.max(0, ...Object.values(session.roster).map(x => x.t));
+  session.roster[id] = { t: Math.max(Date.now(), last + 1), s: status };
+  normalizePlannedSession(session);
+  touchPlannedSessionUpdated(session);
+  return true;
+}
+
+function planNeededCount(session) {
+  return session?.defaultFormat === 'doubles' ? 4 : 2;
+}
+
+function isPlanOpen(session) {
+  return session?.status === 'open' || session?.status === 'started';
 }
 
 function autoArchivePastPlannedSessions() {
@@ -2717,7 +2764,7 @@ function autoArchivePastPlannedSessions() {
     normalizePlannedSession(s);
     if (s.status !== 'open' && s.status !== 'started') return;
     const t = Date.parse(s.scheduledAt);
-    if (t && t < now) {
+    if (t && t + PLAN_ARCHIVE_GRACE_MS < now) {
       s.status = 'archived';
       touchPlannedSessionUpdated(s);
       changed = true;
@@ -2730,75 +2777,9 @@ function nextPlannedSessionId() {
   return plannedSessions.reduce((max, s) => Math.max(max, s.id || 0), 0) + 1;
 }
 
-function findPlanSlot(session, slotId) {
-  const id = Number(slotId);
-  return (session?.slots || []).find(s => Number(s.id) === id) || null;
-}
 
-function createPlannedSlots(courtCount, format) {
-  const size = format === 'doubles' ? 2 : 1;
-  const slots = [];
-  for (let i = 0; i < courtCount; i++) {
-    slots.push({
-      id: i + 1,
-      label: courtCount > 1 ? `Kort ${i + 1}` : 'Kort',
-      format,
-      teamA: Array(size).fill(null),
-      teamB: Array(size).fill(null),
-    });
-  }
-  return slots;
-}
 
-function normalizePlanSlot(slot, format) {
-  const size = format === 'doubles' ? 2 : 1;
-  const padTeam = arr => {
-    const next = [...(arr || [])];
-    while (next.length < size) next.push(null);
-    return next.slice(0, size);
-  };
-  return {
-    ...slot,
-    format,
-    teamA: padTeam(slot.teamA),
-    teamB: padTeam(slot.teamB),
-  };
-}
 
-function resizePlannedSessionSlots(session, newCourtCount, format) {
-  const existing = session.slots || [];
-  const newSlots = [];
-  for (let i = 0; i < newCourtCount; i++) {
-    const id = i + 1;
-    const prev = existing.find(s => Number(s.id) === id);
-    if (prev?.startedMatchId) {
-      newSlots.push(prev);
-      continue;
-    }
-    if (prev) {
-      newSlots.push(normalizePlanSlot(prev, format));
-      continue;
-    }
-    newSlots.push({
-      id,
-      label: newCourtCount > 1 ? `Kort ${id}` : 'Kort',
-      format,
-      teamA: Array(format === 'doubles' ? 2 : 1).fill(null),
-      teamB: Array(format === 'doubles' ? 2 : 1).fill(null),
-    });
-  }
-  existing.forEach(slot => {
-    if (Number(slot.id) > newCourtCount && !slot.startedMatchId) {
-      session.pool = session.pool || [];
-      getPlanSlotPlayerIds(slot).forEach(pid => {
-        if (!session.pool.includes(pid)) session.pool.push(pid);
-      });
-    }
-  });
-  session.slots = newSlots;
-  session.courtCount = newCourtCount;
-  session.defaultFormat = format;
-}
 
 function formatPlanWhen(session) {
   if (!session?.scheduledAt) return 'Termin do ustalenia';
@@ -2817,122 +2798,112 @@ function canManagePlannedSession(session) {
   return isPlannedSessionOrganizer(session) || isAppAdmin();
 }
 
-function getPlanSlotPlayerIds(slot) {
-  return [...(slot?.teamA || []), ...(slot?.teamB || [])].filter(id => id != null);
-}
 
 function isPlayerInPlannedSession(session, playerId) {
-  if (!session || playerId == null) return false;
-  if (planPlayerIdInList(session.pool, playerId)) return true;
-  return (session.slots || []).some(slot => getPlanSlotPlayerIds(slot).some(id => planPlayerIdEq(id, playerId)));
+  return !!session && playerId != null && planPlayerIdInList(session.pool, playerId);
 }
 
-function removePlayerFromPlanSlots(session, playerId) {
-  (session.slots || []).forEach(slot => {
-    slot.teamA = slot.teamA.map(id => (planPlayerIdEq(id, playerId) ? null : id));
-    slot.teamB = slot.teamB.map(id => (planPlayerIdEq(id, playerId) ? null : id));
-  });
-}
 
-function isPlanSlotComplete(slot) {
-  if (!slot) return false;
-  return slot.teamA.every(id => id != null) && slot.teamB.every(id => id != null);
-}
 
-function seedCreatorOnPlannedSession(session) {
-  const pid = userSession.playerId;
-  if (pid == null) return;
-  if (session.courtCount > 1) {
-    session.pool = session.pool || [];
-    if (!session.pool.includes(pid)) session.pool.push(pid);
-    return;
-  }
-  const slot = session.slots?.[0];
-  if (!slot) return;
-  if (session.defaultFormat === 'singles') {
-    slot.teamA[0] = pid;
-  } else {
-    slot.teamA[0] = pid;
-  }
-}
 
-function tryJoinPlannedSession(session, playerId, { side } = {}) {
-  if (!session || playerId == null || !hasAuthAccount()) return false;
-  if (session.status !== 'open') return false;
+/** Dołączyć można zawsze — ponad skład jako rezerwa (na hali i tak wszyscy się zmieniają). */
+function tryJoinPlannedSession(session, playerId) {
+  if (!session || playerId == null || !hasAuthAccount() || !isPlanOpen(session)) return false;
   if (isPlayerInPlannedSession(session, playerId)) return true;
-
-  if (session.courtCount > 1) {
-    session.pool = session.pool || [];
-    session.pool.push(playerId);
-    touchPlannedSessionUpdated(session);
-    notifyOrganizerPlanJoin(session, playerId);
-    return true;
-  }
-
-  const slot = session.slots?.[0];
-  if (!slot) return false;
-  if (session.defaultFormat === 'singles') {
-    if (!slot.teamA[0]) slot.teamA[0] = playerId;
-    else if (!slot.teamB[0]) slot.teamB[0] = playerId;
-    else return false;
-  } else {
-    if (side !== 'A' && side !== 'B') return false;
-    const team = side === 'A' ? slot.teamA : slot.teamB;
-    const idx = team.findIndex(id => id == null);
-    if (idx === -1) return false;
-    team[idx] = playerId;
-  }
-  touchPlannedSessionUpdated(session);
+  setPlanRoster(session, playerId, 'in');
   notifyOrganizerPlanJoin(session, playerId);
   return true;
 }
 
-function assignPlanPlayer(session, playerId, slotId, side, index, { fromPool = false } = {}) {
-  if (!canManagePlannedSession(session)) return false;
-  normalizePlannedSession(session);
-  playerId = Number(playerId);
-  index = Number(index);
-  slotId = Number(slotId);
-  if (!getPlayer(playerId) || Number.isNaN(playerId) || Number.isNaN(index)) return false;
-  const slot = findPlanSlot(session, slotId);
-  if (!slot || slot.startedMatchId) return false;
-  const team = side === 'B' ? slot.teamB : slot.teamA;
-  if (index < 0 || index >= team.length || team[index] != null) return false;
-  if (fromPool) {
-    const poolIdx = (session.pool || []).findIndex(id => planPlayerIdEq(id, playerId));
-    if (poolIdx === -1) return false;
-    session.pool.splice(poolIdx, 1);
+function joinPlanFromLink(session) {
+  if (isPlayerInPlannedSession(session, userSession.playerId)) return;
+  if (!tryJoinPlannedSession(session, userSession.playerId)) {
+    showToast('Ta gra już się odbyła', 'warn');
+    return;
+  }
+  saveState({ immediatePush: true });
+  showToast('Dołączono do gry', 'success');
+}
+
+/** v365: „Rozpocznij mecz” z planu → zwykły formularz nowego meczu z gotową listą osób. */
+async function startMatchFromPlan(session) {
+  if (!session || !canStartPlanMatch(session)) return;
+  if (!canCreateMatch()) {
+    showToast('Mecz może rozpocząć tylko zalogowany zawodnik z kontem', 'warn');
+    return;
+  }
+  const need = planNeededCount(session);
+  const have = session.pool.length;
+  if (have < need) {
+    const ok = await showAppConfirm({
+      title: 'Rozpocząć z niepełnym składem?',
+      message: `Zapisanych: ${have} z ${need}. Brakujące osoby, także gości, dodasz w następnym kroku.`,
+      confirmLabel: 'Dalej',
+    });
+    if (!ok) return;
+  }
+  const draft = newMatchDefault();
+  draft.fromPlanId = session.id;
+  draft.type = session.defaultFormat;
+  draft.presentIds = [...session.pool];
+  if (draft.type === 'doubles') {
+    applyDoublesTeamDefaults(draft);
+    draft.presentOpen = true;
   } else {
-    removePlayerFromPlanSlots(session, playerId);
-    const poolIdx = (session.pool || []).findIndex(id => planPlayerIdEq(id, playerId));
-    if (poolIdx !== -1) session.pool.splice(poolIdx, 1);
+    const busy = getLiveBusyPlayerIds();
+    const free = session.pool.filter(id => !busy.has(id));
+    draft.slots.a1 = free[0] || null;
+    draft.slots.b1 = free[1] || null;
   }
-  team[index] = playerId;
+  closePlanOverlays();
+  openPlannedSessionId = null;
+  planEditOpen = false;
+  planEditDraft = null;
+  currentTab = 'matches';
+  matchesRosterTab = 'matches';
+  newMatchDraft = draft;
+  newMatchOpen = true;
+  render();
+  window.scrollTo(0, 0);
+}
+
+function canStartPlanMatch(session) {
+  return isPlanOpen(session) && hasAuthAccount()
+    && (canManagePlannedSession(session) || isPlayerInPlannedSession(session, userSession.playerId));
+}
+
+/** Zanim zapiszemy mecz: termin i miejsce z planu, a w planie odnośnik do meczu. */
+function linkMatchToPlan(match, planId) {
+  const session = getPlannedSession(planId);
+  if (!session || match.isArchive) return null;
+  match.planMeta = { planId: session.id, scheduledAt: session.scheduledAt, placeId: session.placeId };
+  if (session.court) match.planMeta.court = session.court;
+  session.startedMatchId = match.id;
+  session.status = 'started';
   touchPlannedSessionUpdated(session);
-  if (fromPool) notifyPlanAssigned(session, playerId, userSession.playerId);
-  return true;
+  return session;
 }
 
-function assignPlanPoolPlayer(session, playerId, slotId, side, index) {
-  return assignPlanPlayer(session, playerId, slotId, side, index, { fromPool: true });
+/** Ktoś wpisze „Kort 4” — zapisujemy samo „4”, słowo „kort” dodaje widok. */
+function cleanPlanCourt(raw) {
+  return String(raw || '').trim().replace(/^kort(\s+(nr|numer))?\s+/i, '').slice(0, MAX_PLAN_COURT_LEN);
 }
 
-function assignPlanRosterPlayer(session, playerId, slotId, side, index) {
-  return assignPlanPlayer(session, playerId, slotId, side, index, { fromPool: false });
-}
-
-function removePlayerFromPlannedSession(session, playerId, { returnToPool = false } = {}) {
-  if (!session || playerId == null) return false;
-  normalizePlannedSession(session);
-  const wasOnSlot = (session.slots || []).some(slot => getPlanSlotPlayerIds(slot).some(id => planPlayerIdEq(id, playerId)));
-  removePlayerFromPlanSlots(session, playerId);
-  session.pool = (session.pool || []).filter(id => !planPlayerIdEq(id, playerId));
-  if (returnToPool && wasOnSlot && session.courtCount > 1) {
-    if (!planPlayerIdInList(session.pool, playerId)) session.pool.push(Number(playerId));
-  }
+function savePlanField(sessionId, field, raw) {
+  const session = getPlannedSession(sessionId);
+  if (!session || !canManagePlannedSession(session) || !['court', 'notes'].includes(field)) return;
+  const value = field === 'court' ? cleanPlanCourt(raw) : String(raw || '').trim().slice(0, MAX_PLAN_NOTES_LEN);
+  if (value === (session[field] || '')) return;
+  session[field] = value;
   touchPlannedSessionUpdated(session);
-  return true;
+  saveState({ immediatePush: true });
+  if (value) notifyPlanInfo(session, field);
+  showToast('Zapisano', 'success');
 }
+
+
+
+
 
 function newPlannedSessionDefault() {
   const tomorrow = new Date(`${todayIso()}T12:00:00`);
@@ -2941,8 +2912,8 @@ function newPlannedSessionDefault() {
     date: dateToLocalIso(tomorrow),
     time: '18:00',
     placeId: PLAN_VENUES[0].id,
-    courtCount: 1,
-    format: 'singles',
+    format: 'doubles',
+    notes: '',
     dateError: '',
     timeError: '',
   };
@@ -2953,11 +2924,11 @@ function syncNewPlannedDraftFromDom() {
   const dateEl = document.getElementById('new-plan-date');
   const timeEl = document.getElementById('new-plan-time');
   const placeEl = document.getElementById('new-plan-place');
-  const courtsEl = document.getElementById('new-plan-courts');
+  const notesEl = document.getElementById('new-plan-notes');
   if (dateEl) newPlannedDraft.date = dateEl.value;
   if (timeEl) newPlannedDraft.time = timeEl.value;
   if (placeEl) newPlannedDraft.placeId = placeEl.value;
-  if (courtsEl) newPlannedDraft.courtCount = parseInt(courtsEl.value, 10) || 1;
+  if (notesEl) newPlannedDraft.notes = notesEl.value;
 }
 
 function createPlannedSessionFromDraft() {
@@ -2990,7 +2961,6 @@ function createPlannedSessionFromDraft() {
   }
   draft.dateError = '';
   draft.timeError = '';
-  const courtCount = Math.min(MAX_PLAN_COURTS, Math.max(1, draft.courtCount || 1));
   const format = draft.format === 'doubles' ? 'doubles' : 'singles';
   const now = Date.now();
   const session = {
@@ -3000,102 +2970,25 @@ function createPlannedSessionFromDraft() {
     scheduledAt: scheduledAt.toISOString(),
     placeId: draft.placeId || PLAN_VENUES[0].id,
     defaultFormat: format,
-    courtCount,
+    court: '',
+    notes: String(draft.notes || '').trim().slice(0, MAX_PLAN_NOTES_LEN),
     status: 'open',
-    pool: [],
-    slots: createPlannedSlots(courtCount, format),
+    roster: { [userSession.playerId]: { t: now, s: 'in' } },
     createdAt: now,
     updatedAt: now,
   };
-  seedCreatorOnPlannedSession(session);
+  normalizePlannedSession(session);
   plannedSessions.unshift(session);
-  touchPlannedSessionUpdated(session);
   newPlannedOpen = false;
   newPlannedDraft = null;
   openPlannedSessionId = session.id;
   saveState();
+  // v365: każdy z kontem od razu dostaje zaproszenie
+  const sent = sendPlanInAppInvites(session, players.filter(p => !p.isGuest).map(p => p.id));
   render();
-  showToast('Utworzono planowanie — udostępnij link zaproszenia', 'success');
+  showToast(sent ? `Gra zaplanowana — zaproszenia: ${sent}` : 'Gra zaplanowana', 'success');
 }
 
-function startPlannedSlot(session, slotId, { skipPartialConfirm = false } = {}) {
-  if (!canManagePlannedSession(session)) {
-    showToast('Tylko organizator może rozpocząć mecz', 'warn');
-    return null;
-  }
-  const slot = findPlanSlot(session, slotId);
-  if (!slot || slot.startedMatchId) return null;
-  if (!isPlanSlotStartable(slot)) {
-    showToast('Uzupełnij skład kortu', 'warn');
-    return null;
-  }
-  if (!skipPartialConfirm && isPlanSlotPartialDoubles(slot)) {
-    pendingConfirm = {
-      title: 'Brakuje zawodnika',
-      message: 'Skład jest niepełny (mecz 2 na 1). Czy rozpocząć mecz?',
-      confirmLabel: 'Rozpocznij mecz',
-      resolve: ok => {
-        if (ok) {
-          const matchId = startPlannedSlot(session, slotId, { skipPartialConfirm: true });
-          if (matchId) {
-            showToast('Mecz rozpoczęty', 'success');
-            openPlannedSessionId = null;
-            planAssignPicker = null;
-            openMatch(matchId);
-          }
-        }
-        render();
-      },
-    };
-    mountAppConfirmOverlay();
-    return null;
-  }
-  const teamA = slot.teamA.filter(id => id != null);
-  const teamB = slot.teamB.filter(id => id != null);
-  const allIds = [...teamA, ...teamB];
-  if (new Set(allIds).size !== allIds.length) {
-    showToast('Ten sam zawodnik nie może grać w obu drużynach', 'warn');
-    return null;
-  }
-  const busyIds = getLiveBusyPlayerIds();
-  const busyPick = allIds.find(id => busyIds.has(id));
-  if (busyPick) {
-    showToast(`${getPlayerName(busyPick)} jest w grze w innym meczu`, 'warn');
-    return null;
-  }
-  const now = Date.now();
-  const match = {
-    id: nextMatchId(),
-    date: todayIso(),
-    teamA: [...teamA],
-    teamB: [...teamB],
-    scoreA: 0,
-    scoreB: 0,
-    sets: [],
-    status: 'active',
-    result: null,
-    winnerId: null,
-    isArchive: false,
-    createdAt: now,
-    matchClock: { elapsedSec: 0, status: 'idle', lastTickAt: null, startedAt: null },
-    warmupStartedAt: now,
-    matchTiming: { restSec: 0, breakPeriods: [], phase: 'warmup', phaseStartedAt: now },
-    planMeta: {
-      scheduledAt: session.scheduledAt,
-      placeId: session.placeId,
-    },
-    setPoints: DEFAULT_SET_POINTS,
-  };
-  resolveMatchGuests(match);
-  matches.unshift(match);
-  touchMatchUpdated(match);
-  slot.startedMatchId = match.id;
-  if ((session.slots || []).every(s => s.startedMatchId)) session.status = 'started';
-  touchPlannedSessionUpdated(session);
-  saveState();
-  notifyPlanMatchStarted(session, match.id, userSession.playerId);
-  return match.id;
-}
 
 function archivePlannedSession(session) {
   if (!canManagePlannedSession(session)) return false;
@@ -3107,7 +3000,8 @@ function archivePlannedSession(session) {
 
 function deletePlannedSession(session) {
   if (!canManagePlannedSession(session)) return false;
-  notifyPlanCancelled(session, userSession.playerId);
+  // odwołanie ma sens tylko dla gry, która dopiero miała się odbyć
+  if (session.status === 'open' && Date.parse(session.scheduledAt) > Date.now()) notifyPlanCancelled(session, userSession.playerId);
   session.status = 'deleted';
   touchPlannedSessionUpdated(session);
   saveState();
@@ -3139,7 +3033,6 @@ function plannedSessionEditDefault(session) {
     date: Number.isNaN(d.getTime()) ? todayIso() : dateToLocalIso(d),
     time: Number.isNaN(d.getTime()) ? '18:00' : `${pad(d.getHours())}:${pad(d.getMinutes())}`,
     placeId: session.placeId || PLAN_VENUES[0].id,
-    courtCount: session.courtCount || 1,
     format: session.defaultFormat === 'doubles' ? 'doubles' : 'singles',
     dateError: '',
     timeError: '',
@@ -3151,16 +3044,14 @@ function syncPlanEditDraftFromDom() {
   const dateEl = document.getElementById('plan-edit-date');
   const timeEl = document.getElementById('plan-edit-time');
   const placeEl = document.getElementById('plan-edit-place');
-  const courtsEl = document.getElementById('plan-edit-courts');
   if (dateEl) planEditDraft.date = dateEl.value;
   if (timeEl) planEditDraft.time = timeEl.value;
   if (placeEl) planEditDraft.placeId = placeEl.value;
-  if (courtsEl) planEditDraft.courtCount = parseInt(courtsEl.value, 10) || 1;
 }
 
 function savePlannedSessionEdit(sessionId) {
   const session = getPlannedSession(sessionId);
-  if (!session || !canManagePlannedSession(session) || session.status !== 'open') return;
+  if (!session || !canManagePlannedSession(session) || !isPlanOpen(session)) return;
   const prevWhen = session.scheduledAt;
   const prevPlace = session.placeId;
   syncPlanEditDraftFromDom();
@@ -3183,11 +3074,10 @@ function savePlannedSessionEdit(sessionId) {
   }
   draft.dateError = '';
   draft.timeError = '';
-  const courtCount = Math.min(MAX_PLAN_COURTS, Math.max(1, draft.courtCount || 1));
   const format = draft.format === 'doubles' ? 'doubles' : 'singles';
   session.scheduledAt = scheduledAt.toISOString();
   session.placeId = draft.placeId || PLAN_VENUES[0].id;
-  resizePlannedSessionSlots(session, courtCount, format);
+  session.defaultFormat = format;
   touchPlannedSessionUpdated(session);
   planEditOpen = false;
   planEditDraft = null;
@@ -3199,19 +3089,6 @@ function savePlannedSessionEdit(sessionId) {
   showToast('Zapisano zmiany planowania', 'success');
 }
 
-function savePlanSlotLabel(sessionId, slotId, rawLabel) {
-  const session = getPlannedSession(sessionId);
-  const slot = findPlanSlot(session, slotId);
-  if (!session || !slot || !canManagePlannedSession(session) || slot.startedMatchId) return false;
-  const trimmed = String(rawLabel || '').trim();
-  const label = trimmed ? clampPlayerOrTeamName(trimmed).slice(0, MAX_PLAN_COURT_LABEL_LEN) : (session.courtCount > 1 ? `Kort ${slot.id}` : 'Kort');
-  if (label !== slot.label) {
-    slot.label = label;
-    touchPlannedSessionUpdated(session);
-    saveState();
-  }
-  return true;
-}
 
 function updateNewPlannedFormatDOM() {
   const draft = newPlannedDraft;
@@ -3233,28 +3110,10 @@ function updatePlanEditFormatDOM() {
   });
 }
 
-function getPlanUnassignedPool(session) {
-  if (!session) return [];
-  const onSlots = new Set();
-  (session.slots || []).forEach(slot => {
-    getPlanSlotPlayerIds(slot).forEach(id => onSlots.add(Number(id)));
-  });
-  return (session.pool || []).filter(pid => !onSlots.has(Number(pid)));
-}
 
-function canPickPlanSlotPlayer(session) {
-  if (!session || session.courtCount <= 1) return false;
-  return getPlanUnassignedPool(session).length > 0;
-}
 
 function getPlanSessionParticipantIds(session) {
-  if (!session) return [];
-  const ids = new Set();
-  (session.pool || []).forEach(id => { if (id != null) ids.add(Number(id)); });
-  (session.slots || []).forEach(slot => {
-    getPlanSlotPlayerIds(slot).forEach(id => ids.add(Number(id)));
-  });
-  return [...ids];
+  return (session?.pool || []).map(Number);
 }
 
 function getNotifiablePlayerIds(rawIds) {
@@ -3281,7 +3140,15 @@ const NOTIFICATION_PREF_GROUPS = [
   { key: 'plans', label: 'Zaplanowane mecze', desc: 'Terminy, przypomnienia, zmiany i start zaplanowanego meczu' },
   { key: 'matches', label: 'Mecze', desc: 'Wyniki meczów z Twoim udziałem i serie zwycięstw' },
   { key: 'achievements', label: 'Osiągnięcia', desc: 'Nowe odznaki za mecze, serie i rekordy' },
+  { key: 'personal', label: 'Osobiste', desc: 'Jak idzie bliskiej Ci osobie, gdy gra bez Ciebie' },
 ];
+
+/** „Osobiste” widzi tylko ktoś, kogo inny zawodnik wybrał na odbiorcę. */
+function getVisibleNotificationPrefGroups() {
+  const me = userSession.playerId;
+  return NOTIFICATION_PREF_GROUPS.filter(g => g.key !== 'personal'
+    || players.some(p => p.personalNotify?.on && planPlayerIdEq(p.personalNotify.toPlayerId, me)));
+}
 
 const NOTIFICATION_TYPE_CATEGORIES = {
   join: 'invites',
@@ -3292,6 +3159,8 @@ const NOTIFICATION_TYPE_CATEGORIES = {
   plan_started: 'plans',
   plan_assigned: 'plans',
   plan_leave: 'plans',
+  plan_decline: 'plans',
+  plan_info: 'plans',
   plan_reminder_24h: 'plans',
   plan_reminder_2h: 'plans',
   match_finished_won: 'matches',
@@ -3305,7 +3174,7 @@ const NOTIFICATION_TYPE_CATEGORIES = {
 };
 
 function defaultNotificationPrefs() {
-  return { invites: true, plans: true, matches: true, achievements: true, referee: true, push: true };
+  return { invites: true, plans: true, matches: true, achievements: true, personal: true, referee: true, push: true };
 }
 
 function normalizeNotificationPrefs(raw) {
@@ -3335,7 +3204,7 @@ function getNotificationPrefsForPlayer(playerId) {
 }
 
 function isNotificationCategoryEnabled(type, prefs) {
-  const cat = NOTIFICATION_TYPE_CATEGORIES[type] || 'invites';
+  const cat = isPersonalNotifType(type) ? 'personal' : NOTIFICATION_TYPE_CATEGORIES[type] || 'invites';
   if (cat === 'referee') return true;
   return prefs[cat] !== false;
 }
@@ -3468,6 +3337,31 @@ function notifyPlanAssigned(session, playerId, organizerId) {
   });
 }
 
+function notifyPlanInfo(session, field) {
+  queueLeagueNotification({
+    playerIds: getPlanSessionParticipantIds(session).filter(pid => !planPlayerIdEq(pid, userSession.playerId)),
+    type: 'plan_info',
+    sessionId: session.id,
+    token: session.token,
+    fromPlayerId: userSession.playerId,
+    dedupeKey: `plan-info-${session.id}-${field}`,
+    meta: { field },
+  });
+}
+
+function notifyPlanDeclined(session, playerId) {
+  if (planPlayerIdEq(playerId, session.createdByPlayerId)) return;
+  queueLeagueNotification({
+    playerIds: [session.createdByPlayerId],
+    type: 'plan_decline',
+    sessionId: session.id,
+    token: session.token,
+    joinPlayerId: playerId,
+    fromPlayerId: playerId,
+    dedupeKey: `plan-decline-${session.id}-${playerId}`,
+  });
+}
+
 function notifyPlanPlayerLeft(session, leavePlayerId) {
   const organizerId = session.createdByPlayerId;
   if (organizerId == null || planPlayerIdEq(leavePlayerId, organizerId)) return;
@@ -3482,12 +3376,153 @@ function notifyPlanPlayerLeft(session, leavePlayerId) {
   });
 }
 
-function notifyMatchSetFinished(_m, _setData) {
-  /* Set-level push/in-app notifications disabled — match finish is enough signal. */
+/**
+ * v365: powiadomienia osobiste. Ustawienie siedzi na zawodniku (`personalNotify: { on, toPlayerId }`),
+ * bo set może kończyć telefon innej osoby. Dostaje je tylko wskazana osoba i tylko, gdy sama nie bierze udziału w meczu.
+ */
+function isPersonalNotifType(type) {
+  return typeof type === 'string' && type.startsWith('personal_');
 }
+
+function forEachPersonalWatch(m, cb) {
+  if (!m || isMatchArchive(m)) return;
+  const inMatch = getMatchPlayerIds(m).map(Number);
+  inMatch.forEach(pid => {
+    const cfg = getPlayer(pid)?.personalNotify;
+    const to = Number(cfg?.toPlayerId);
+    if (!cfg?.on || !to || inMatch.includes(to) || planPlayerIdEq(m.refereePlayerId, to)) return;
+    cb(pid, to, m.teamA.some(id => planPlayerIdEq(id, pid)) ? 'A' : 'B');
+  });
+}
+
+function queuePersonal(m, type, pid, to, key, meta = {}) {
+  const dedupeKey = `pers-${key}-${m.id}-${pid}`;
+  // także przeczytane: cofnięty i powtórzony set nie wysyła drugi raz
+  if (planNotifications.some(n => n.dedupeKey === `${dedupeKey}-${to}`)) return;
+  queueLeagueNotification({
+    playerIds: [to],
+    type,
+    matchId: m.id,
+    fromPlayerId: pid,
+    dedupeKey,
+    meta: { ...meta, v: Math.floor(Math.random() * 60) },
+  });
+}
+
+function notifyPersonalStart(m) {
+  if (m.status !== 'active') return;
+  forEachPersonalWatch(m, (pid, to) => {
+    // tylko pierwszy mecz dnia
+    if (matches.some(x => x.id !== m.id && x.date === m.date && getMatchPlayerIds(x).some(id => planPlayerIdEq(id, pid)))) return;
+    queuePersonal(m, 'personal_start', pid, to, 'start');
+  });
+}
+
+function notifyMatchSetFinished(m, set) {
+  forEachPersonalWatch(m, (pid, to, side) => {
+    const own = side === 'A' ? set.scoreA : set.scoreB;
+    const other = side === 'A' ? set.scoreB : set.scoreA;
+    queuePersonal(m, own > other ? 'personal_set_won' : 'personal_set_lost', pid, to, `set${set.n}`, { n: set.n, score: `${own}:${other}` });
+  });
+}
+
+function notifyPersonalMatchFinished(m) {
+  forEachPersonalWatch(m, (pid, to, side) => {
+    const own = side === 'A' ? m.scoreA : m.scoreB;
+    const other = side === 'A' ? m.scoreB : m.scoreA;
+    const type = own > other ? 'personal_match_won' : own < other ? 'personal_match_lost' : 'personal_match_draw';
+    const prev = matches
+      .filter(x => x.id !== m.id && x.status === 'finished' && getMatchPlayerIds(x).some(id => planPlayerIdEq(id, pid)))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+    const lostBefore = !!prev && prev.result === 'win' && !getWinningTeamIds(prev)?.some(id => planPlayerIdEq(id, pid));
+    queuePersonal(m, type, pid, to, 'match', { score: `${own}:${other}`, finally: lostBefore });
+  });
+}
+
+const PERSONAL_TEXTS = {
+  personal_start: { title: '🏸 {N} zaczyna grać', texts: ['{N} wyszedł na kort. Trzymaj kciuki!', '{N} właśnie zaczyna mecz. Dobra energia mile widziana.'] },
+  personal_set_won: { title: '😊 Set wygrany!', texts: ['{N} wygrał {n}. set {s}. Humor dopisuje!', '{N} ma {n}. set! {s} i uśmiech od ucha do ucha.', '{N} wygrał {n}. set {s}. Idzie mu świetnie.'] },
+  personal_set_lost: { title: '😕 Set przegrany', texts: ['{N} przegrał {n}. set {s}. Trzymaj kciuki!', '{N} trochę posmutniał: {n}. set przegrany {s}.', '{n}. set nie wyszedł ({s}), ale {N} walczy dalej.'] },
+  personal_match_won: { title: '🏆 {N} wygrał mecz!', texts: ['{N} wygrał mecz {s} i jest z siebie dumny.', 'Mecz wygrany {s}! {N} wróci w świetnym humorze.', '{N} wygrał {s}. Można gratulować!'] },
+  personal_match_lost: { title: '😢 {N} przegrał mecz', texts: ['{N} jest smutny, bo przegrał mecz {s}.', '{N} przegrał mecz {s}. Przyda się przytulas.', '{N} przegrał {s}, ale walczył do końca.'] },
+  personal_match_draw: { title: '🤝 Remis', texts: ['{N} zremisował {s}. Ani smutny, ani wesoły.'] },
+  personal_achievement: { title: '🎖️ {N} ma nowe osiągnięcie', texts: ['{N} zdobył: {a}. Pochwal go!'] },
+};
+
+function getPersonalNotificationCopy(n) {
+  const def = PERSONAL_TEXTS[n.type] || PERSONAL_TEXTS.personal_start;
+  const meta = n.meta || {};
+  const a = meta.achId ? getAchievement(meta.achId) : null;
+  const fill = t => t
+    .replace('{N}', getPlayerName(n.fromPlayerId))
+    .replace('{n}', meta.n ?? '')
+    .replace('{s}', meta.score || '')
+    .replace('{a}', a ? `${a.icon} ${a.title}` : 'nową odznakę');
+  const text = n.type === 'personal_match_won' && meta.finally
+    ? '{N} wreszcie wygrał! Mecz {s}.'
+    : def.texts[(meta.v || 0) % def.texts.length];
+  const body = fill(text);
+  return { title: fill(def.title), body, bannerHtml: escAttr(body) };
+}
+
+/** Pierwsze uruchomienie u admina: włączone, odbiorca Julia. */
+function ensurePersonalNotifyDefault() {
+  const me = getCurrentPlayer();
+  if (!me || !isAppAdmin() || me.personalNotify) return;
+  const julia = players.find(p => !p.isGuest && p.id !== me.id && p.displayName.trim().toLowerCase() === 'julia');
+  if (!julia) return;
+  me.personalNotify = { on: true, toPlayerId: julia.id };
+  touchPlayerUpdated(me);
+  saveState();
+}
+
+function setPersonalNotify(patch) {
+  const me = getCurrentPlayer();
+  if (!me || !isAppAdmin()) return;
+  me.personalNotify = { on: false, toPlayerId: null, ...(me.personalNotify || {}), ...patch };
+  if (!me.personalNotify.toPlayerId) me.personalNotify.on = false;
+  touchPlayerUpdated(me);
+  saveState({ immediatePush: true });
+  updateProfileNotificationsCardDOM();
+}
+
+function renderPersonalNotifySection() {
+  const me = getCurrentPlayer();
+  if (!me || !isAppAdmin()) return '';
+  const cfg = me.personalNotify || {};
+  const list = players.filter(p => !p.isGuest && p.id !== me.id).sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  return `
+        <div class="personal-notify">
+          <div class="security-row">
+            <span class="security-row__icon">${HEART_ICON}</span>
+            <span class="security-row__text">
+              <span class="security-row__title">Powiadomienia osobiste</span>
+              <span class="security-row__sub security-row__sub--wrap">Wybrana osoba wie, jak Ci idzie, gdy nie gra z Tobą</span>
+            </span>
+            ${renderUiSwitch({ on: !!cfg.on, action: 'toggle-personal-notify', label: 'Powiadomienia osobiste' })}
+          </div>
+          <select class="profile-card__input personal-notify__select" id="personal-notify-player" aria-label="Kto dostaje powiadomienia">
+            <option value="">Wybierz osobę…</option>
+            ${list.map(p => `<option value="${p.id}"${planPlayerIdEq(p.id, cfg.toPlayerId) ? ' selected' : ''}>${escAttr(p.displayName)}</option>`).join('')}
+          </select>
+        </div>`;
+}
+
+document.addEventListener('click', e => {
+  if (!e.target.closest?.('[data-action="toggle-personal-notify"]')) return;
+  const cfg = getCurrentPlayer()?.personalNotify;
+  if (!cfg?.on && !cfg?.toPlayerId) { showToast('Najpierw wybierz osobę', 'info'); return; }
+  setPersonalNotify({ on: !cfg.on });
+});
+document.addEventListener('change', e => {
+  if (e.target.id !== 'personal-notify-player') return;
+  const id = parseInt(e.target.value, 10) || null;
+  setPersonalNotify({ toPlayerId: id, on: !!id });
+});
 
 function notifyMatchFinished(m) {
   if (!m || m.status !== 'finished') return;
+  notifyPersonalMatchFinished(m);
   const winners = getWinningTeamIds(m);
   const meta = { scoreLine: `${m.scoreA}:${m.scoreB}` };
   getNotifiablePlayerIds(getMatchPlayerIds(m)).forEach(pid => {
@@ -3727,6 +3762,12 @@ function notifyAchievements(m) {
       });
     });
   });
+  forEachPersonalWatch(m, (pid, to) => {
+    const prev = computePlayerAchievements(pid, before);
+    const now = computePlayerAchievements(pid, matches);
+    ACHIEVEMENTS.filter(a => now.has(a.id) && !prev.has(a.id))
+      .forEach(a => queuePersonal(m, 'personal_achievement', pid, to, `ach-${a.id}`, { achId: a.id }));
+  });
   // v361: osiągnięcia drużyn → obaj członkowie
   teams.forEach(team => {
     if (!teamSideInMatch(team.id, m)) return;
@@ -3853,6 +3894,7 @@ function schedulePlanReminderChecks() {
   if (planReminderTimer) return;
   processPlanReminders();
   planReminderTimer = setInterval(processPlanReminders, 60 * 1000);
+  setTimeout(ensurePersonalNotifyDefault, 8000);
 }
 
 function getPlanNotificationCopy(n) {
@@ -3915,11 +3957,28 @@ function getPlanNotificationCopy(n) {
   }
   if (n.type === 'plan_assigned') {
     return {
-      title: 'Przypisano do kortu',
-      body: `${fromName} przypisał/a Cię do kortu${whenSuffix}${venueSuffix}`,
-      bannerHtml: `<strong>${escAttr(fromName)}</strong> przypisał/a Cię do kortu · ${escAttr(when)}`,
+      title: 'Jesteś w składzie',
+      body: `${fromName} dodał/a Cię do gry${whenSuffix}${venueSuffix}`,
+      bannerHtml: `<strong>${escAttr(fromName)}</strong> dodał/a Cię do gry · ${escAttr(when)}`,
     };
   }
+  if (n.type === 'plan_decline') {
+    return {
+      title: 'Ktoś nie może',
+      body: `${joinName} nie może zagrać${whenSuffix}`,
+      bannerHtml: `<strong>${escAttr(joinName)}</strong> nie może zagrać · ${escAttr(when)}`,
+    };
+  }
+  if (n.type === 'plan_info') {
+    const isCourt = n.meta?.field === 'court';
+    const value = (isCourt ? session?.court : session?.notes) || '';
+    return {
+      title: isCourt ? `Kort ${value}`.trim() : 'Informacja o grze',
+      body: isCourt ? `Gramy na korcie ${value}${whenSuffix}${venueSuffix}` : `${value}${whenSuffix}`,
+      bannerHtml: isCourt ? `Kort <strong>${escAttr(value)}</strong> · ${escAttr(when)} · ${escAttr(venue)}` : `${escAttr(value)} · ${escAttr(when)}`,
+    };
+  }
+  if (isPersonalNotifType(n.type)) return getPersonalNotificationCopy(n);
   if (n.type === 'match_set_won') {
     const setN = n.meta?.setN ?? '';
     const setScore = n.meta?.setScore ?? '';
@@ -4240,7 +4299,9 @@ function getPlanNotificationsForInbox() {
 
 function getPlanNotificationIcon(type) {
   if (type === 'invite' || type === 'league_invite') return INVITE_PLUS_ICON;
-  if (type === 'join' || type === 'plan_assigned' || type === 'plan_leave') return HEADER_USER_ICON;
+  if (type === 'join' || type === 'plan_assigned' || type === 'plan_leave' || type === 'plan_decline') return HEADER_USER_ICON;
+  if (type === 'plan_info') return NOTE_ICON;
+  if (isPersonalNotifType(type)) return HEART_ICON;
   if (type === 'plan_reminder_24h' || type === 'plan_reminder_2h') return CLOCK_ICON;
   if (type === 'plan_updated') return EDIT_ICON;
   if (type === 'plan_cancelled') return TRASH_ICON;
@@ -4634,29 +4695,15 @@ function openPlanNotification(notifId) {
     matchesRosterTab = 'planning';
     openMatchId = null;
     const session = findPlannedSessionByToken(n.token) || getPlannedSession(n.sessionId);
-    openPlannedSessionId = session ? session.id : null;
+    openPlannedSessionId = session && isPlanOpen(session) ? session.id : null;
+    if (session && !isPlanOpen(session)) showToast('Ta gra już się odbyła', 'info');
   }
   saveState();
   render();
 }
 
-function isPlanSlotPartialDoubles(slot) {
-  if (!slot || slot.format !== 'doubles') return false;
-  const a = slot.teamA.filter(id => id != null).length;
-  const b = slot.teamB.filter(id => id != null).length;
-  const total = a + b;
-  return total >= 3 && total < 4 && a > 0 && b > 0;
-}
 
-function isPlanSlotStartable(slot) {
-  if (!slot || slot.startedMatchId) return false;
-  if (isPlanSlotComplete(slot)) return true;
-  return isPlanSlotPartialDoubles(slot);
-}
 
-function getPlanPickerRoster(session, slotId, side, index) {
-  return [];
-}
 
 function resolvePendingPlanAfterAuth() {
   const pending = getPendingPlanInvite();
@@ -4664,7 +4711,7 @@ function resolvePendingPlanAfterAuth() {
   const session = findPlannedSessionByToken(pending.token);
   inviteStoreRemove(PENDING_PLAN_KEY);
   if (inviteAuthMode === 'plan') inviteAuthMode = null;
-  if (!session || session.status === 'cancelled') {
+  if (!session || session.status === 'cancelled' || session.status === 'deleted') {
     showToast('Nie znaleziono planowanego spotkania', 'warn');
     return false;
   }
@@ -4672,16 +4719,7 @@ function resolvePendingPlanAfterAuth() {
   matchesRosterTab = 'planning';
   openMatchId = null;
   openPlannedSessionId = session.id;
-  if (!isPlayerInPlannedSession(session, userSession.playerId)) {
-    if (session.courtCount === 1 && session.defaultFormat === 'doubles') {
-      showToast('Wybierz stronę A lub B, aby dołączyć', 'info');
-    } else if (!tryJoinPlannedSession(session, userSession.playerId)) {
-      showToast('Nie udało się dołączyć — brak wolnych miejsc', 'warn');
-    } else {
-      saveState();
-      showToast('Dołączono do gry', 'success');
-    }
-  }
+  joinPlanFromLink(session);
   saveState();
   return true;
 }
@@ -4692,32 +4730,11 @@ function resolvePendingPlanOnBoot() {
   resolvePendingPlanAfterAuth();
 }
 
-function getPlanningSessionsForDisplay() {
-  return getActivePlanningSessions();
-}
 
 function softUpdatePlanningList() {
-  const page = document.querySelector('.matches-page');
-  if (!page || matchesRosterTab !== 'planning' || openPlannedSessionId) return false;
-  const archived = getArchivedPlanningSessions();
-  const active = getActivePlanningSessions();
-  const archivedPanel = page.querySelector('.plan-archived-panel');
-  const archivedList = page.querySelector('.plan-archived-list');
-  const activeList = page.querySelector('.plan-list--active');
-  if (!activeList) return false;
-  activeList.innerHTML = active.length
-    ? active.map(renderPlannedSessionCard).join('')
-    : '<p class="match-detail__empty">Brak zaplanowanych gier. Dotknij +, aby utworzyć pierwszą.</p>';
-  if (archivedPanel) {
-    const toggle = archivedPanel.querySelector('[data-action="toggle-planning-archived"]');
-    if (toggle) toggle.textContent = `Zarchiwizowane (${archived.length})`;
-    if (archivedList) {
-      archivedList.hidden = !planningArchivedOpen;
-      archivedList.innerHTML = archived.length
-        ? archived.map(renderPlannedSessionCard).join('')
-        : '<p class="match-detail__empty">Brak zarchiwizowanych planów</p>';
-    }
-  }
+  const activeList = document.querySelector('.matches-page .plan-list--active');
+  if (!activeList || matchesRosterTab !== 'planning' || openPlannedSessionId) return false;
+  activeList.innerHTML = renderPlanningListHtml();
   return true;
 }
 
@@ -4726,6 +4743,8 @@ function softUpdatePlannedSessionDetail(sessionId) {
   const session = getPlannedSession(sessionId);
   const el = document.querySelector('.plan-detail');
   if (!session || !el || Number(openPlannedSessionId) !== Number(sessionId)) return false;
+  // v365: nie przerywaj wpisywania numeru kortu / informacji
+  if (document.activeElement?.dataset?.planField && el.contains(document.activeElement)) return true;
   el.outerHTML = renderPlannedSessionDetail(session);
   return true;
 }
@@ -4738,14 +4757,6 @@ function renderMatchesRosterTabs() {
     </div>`;
 }
 
-function renderPlanPlayerChip(playerId, { removable = false, sessionId } = {}) {
-  const p = getPlayer(playerId);
-  if (!p) return '';
-  const removeBtn = removable
-    ? `<button type="button" class="plan-chip__remove" data-action="plan-remove-player" data-session-id="${sessionId}" data-player-id="${playerId}" aria-label="Usuń">×</button>`
-    : '';
-  return `<span class="plan-chip">${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(playerId), 'avatar-xs')}${escAttr(p.displayName)}${removeBtn}</span>`;
-}
 
 function renderPlanField({ id, label, type, value, icon, error = '' }) {
   return `
@@ -4816,6 +4827,15 @@ function renderPlanSelectField({ id, label, value, optionsHtml, icon = null }) {
     </div>`;
 }
 
+function renderPlanNotesField(id, value) {
+  return `
+    <label class="profile-card__label" for="${id}">Dodatkowe informacje <span class="plan-optional">(opcjonalnie)</span></label>
+    <div class="plan-field plan-field--area">
+      <span class="plan-field__icon" aria-hidden="true">${NOTE_ICON}</span>
+      <textarea class="plan-field__input" id="${id}" rows="2" maxlength="${MAX_PLAN_NOTES_LEN}" placeholder="Np. wejście od podwórka">${escAttr(value || '')}</textarea>
+    </div>`;
+}
+
 function renderPlanFormatToggle(draft, actionName) {
   const isDoubles = draft.format === 'doubles';
   return `
@@ -4826,11 +4846,6 @@ function renderPlanFormatToggle(draft, actionName) {
     </div>`;
 }
 
-function renderPlanCourtOptions(selected) {
-  return Array.from({ length: MAX_PLAN_COURTS }, (_, i) => i + 1).map(n =>
-    `<option value="${n}"${selected === n ? ' selected' : ''}>${n}</option>`
-  ).join('');
-}
 
 function renderPlanVenueOptions(selectedId) {
   return PLAN_VENUES.map(v =>
@@ -4838,67 +4853,8 @@ function renderPlanVenueOptions(selectedId) {
   ).join('');
 }
 
-function renderPlanSlotSeat(session, slot, side, index) {
-  const team = side === 'A' ? slot.teamA : slot.teamB;
-  const playerId = team[index];
-  const canManage = canManagePlannedSession(session);
-  if (playerId) {
-    return `<div class="plan-slot__seat plan-slot__seat--filled">${renderPlanPlayerChip(playerId, { removable: canManage && !slot.startedMatchId, sessionId: session.id })}</div>`;
-  }
-  if (slot.startedMatchId) {
-    return `<div class="plan-slot__seat plan-slot__seat--empty"><span class="plan-slot__placeholder">—</span></div>`;
-  }
-  if (canManage && canPickPlanSlotPlayer(session)) {
-    return `<button type="button" class="plan-slot__seat plan-slot__seat--pick" data-action="plan-pick-slot" data-session-id="${session.id}" data-slot-id="${slot.id}" data-side="${side}" data-index="${index}"><span class="plan-slot__pick-mark">+</span></button>`;
-  }
-  if (canManage) {
-    return `<div class="plan-slot__seat plan-slot__seat--pick plan-slot__seat--pick-disabled" aria-hidden="true"><span class="plan-slot__pick-mark">+</span></div>`;
-  }
-  return `<div class="plan-slot__seat plan-slot__seat--empty"><span class="plan-slot__placeholder">—</span></div>`;
-}
 
-function renderPlanSlotLabel(session, slot) {
-  const canManage = canManagePlannedSession(session) && !slot.startedMatchId;
-  if (!canManage) return `<strong class="plan-slot__label">${escAttr(slot.label)}</strong>`;
-  return `
-    <input
-      class="plan-slot__label-input"
-      type="text"
-      value="${escAttr(slot.label)}"
-      maxlength="${MAX_PLAN_COURT_LABEL_LEN}"
-      data-action="plan-slot-label"
-      data-session-id="${session.id}"
-      data-slot-id="${slot.id}"
-      aria-label="Nazwa kortu"
-    >`;
-}
 
-function renderPlanSlotCard(session, slot) {
-  const started = !!slot.startedMatchId;
-  const startable = isPlanSlotStartable(slot);
-  const canManage = canManagePlannedSession(session);
-  const startBtn = canManage && startable && !started
-    ? `<button type="button" class="btn btn--primary btn--sm plan-slot__start" data-action="plan-start-slot" data-session-id="${session.id}" data-slot-id="${slot.id}">Rozpocznij mecz</button>`
-    : '';
-  const matchLink = started
-    ? `<button type="button" class="btn btn--secondary btn--sm plan-slot__open" data-action="open-match-from-plan" data-match-id="${slot.startedMatchId}">Otwórz mecz</button>`
-    : '';
-  const seatsA = slot.teamA.map((_, i) => renderPlanSlotSeat(session, slot, 'A', i)).join('');
-  const seatsB = slot.teamB.map((_, i) => renderPlanSlotSeat(session, slot, 'B', i)).join('');
-  return `
-    <div class="plan-slot${started ? ' plan-slot--started' : ''}${startable ? ' plan-slot--complete' : ''}">
-      <div class="plan-slot__head">
-        ${renderPlanSlotLabel(session, slot)}
-        <span class="plan-slot__meta">${slot.format === 'doubles' ? 'Debel' : 'Singiel'}</span>
-      </div>
-      <div class="plan-slot__court">
-        <div class="plan-slot__side"><span class="plan-slot__side-label">A</span>${seatsA}</div>
-        <span class="plan-slot__vs">vs</span>
-        <div class="plan-slot__side"><span class="plan-slot__side-label">B</span>${seatsB}</div>
-      </div>
-      <div class="plan-slot__actions">${startBtn}${matchLink}</div>
-    </div>`;
-}
 
 function closePlanOverlays() {
   planInAppInviteSessionId = null;
@@ -4976,22 +4932,37 @@ function handlePlanOverlayClick(e) {
     return true;
   }
 
-  if (e.target.closest('[data-action="plan-assign-player"]')) {
-    const btn = e.target.closest('[data-action="plan-assign-player"]');
-    const playerId = parseInt(btn.dataset.playerId, 10);
-    if (!planAssignPicker || isNaN(playerId)) return true;
-    const session = getPlannedSession(planAssignPicker.sessionId);
-    if (!session) return true;
-    const { slotId, side, index } = planAssignPicker;
-    const ok = assignPlanPoolPlayer(session, playerId, slotId, side, index);
+  if (e.target.closest('[data-action="plan-toggle-player"]')) {
+    const id = parseInt(e.target.closest('[data-action="plan-toggle-player"]').dataset.playerId, 10);
+    if (!planAssignPicker || isNaN(id)) return true;
+    const sel = planAssignPicker.selected;
+    const i = sel.indexOf(id);
+    if (i >= 0) sel.splice(i, 1);
+    else sel.push(id);
+    const list = document.querySelector('#plan-overlay-root .plan-picker__list');
+    const top = list?.scrollTop || 0;
+    mountPlanOverlays();
+    const next = document.querySelector('#plan-overlay-root .plan-picker__list');
+    if (next) next.scrollTop = top;
+    return true;
+  }
+
+  if (e.target.closest('[data-action="plan-save-players"]')) {
+    const session = getPlannedSession(planAssignPicker?.sessionId);
+    const selected = planAssignPicker?.selected || [];
+    const initial = planAssignPicker?.initial || [];
     planAssignPicker = null;
-    if (ok) {
-      saveState();
-      render();
-    } else {
-      mountPlanOverlays();
-      showToast('Nie udało się przypisać zawodnika', 'warn');
+    if (session && canManagePlannedSession(session)) {
+      // tylko to, co organizator zmienił w oknie — ktoś mógł w tym czasie dołączyć sam
+      const added = selected.filter(id => !initial.includes(id) && !isPlayerInPlannedSession(session, id));
+      const removed = initial.filter(id => !selected.includes(id) && isPlayerInPlannedSession(session, id));
+      added.forEach(id => setPlanRoster(session, id, 'in'));
+      removed.forEach(id => setPlanRoster(session, id, 'out'));
+      if (added.length || removed.length) saveState({ immediatePush: true });
+      added.filter(id => !planPlayerIdEq(id, userSession.playerId)).forEach(id => notifyPlanAssigned(session, id, userSession.playerId));
     }
+    mountPlanOverlays();
+    render();
     return true;
   }
 
@@ -5031,33 +5002,35 @@ function renderMatchPlanMeta(m) {
     <div class="match-detail__plan-meta">
       <p class="match-detail__plan-when">${escAttr(when)}</p>
       <button type="button" class="match-detail__plan-place" data-action="match-open-plan-maps" data-place-id="${escAttr(meta.placeId)}">
-        <span class="match-detail__plan-place-icon" aria-hidden="true">${PIN_ICON}</span>
-        <span>${escAttr(venue)}</span>
+        <span class="match-detail__plan-place-icon" aria-hidden="true">${PLACE_ICON}</span>
+        <span>${escAttr(venue)}${meta.court ? ` · kort&nbsp;${escAttr(meta.court)}` : ''}</span>
       </button>
     </div>`;
 }
 
 function renderPlanAssignPicker(session) {
-  if (!planAssignPicker || Number(planAssignPicker.sessionId) !== Number(session.id)) return '';
-  const pool = getPlanUnassignedPool(session);
-  const byName = (a, b) => getPlayerName(a).localeCompare(getPlayerName(b), 'pl');
-  let options = '';
-  if (pool.length) {
-    options += '<p class="section-label">Z puli</p>';
-    pool.sort(byName).forEach(pid => {
-      options += `<button type="button" class="plan-picker__option" data-action="plan-assign-player" data-player-id="${pid}">${renderAvatarHtml(getPlayerName(pid), getPlayerAvatarUrl(pid), 'avatar-xs')}${escAttr(getPlayerName(pid))}</button>`;
-    });
-  }
-  if (!options) options = '<p class="match-detail__empty">Brak zawodników w puli do przypisania</p>';
+  const selected = new Set(planAssignPicker.selected);
+  const cands = getPresentPickerCandidates({ presentIds: planAssignPicker.selected });
+  const tile = p => {
+    const on = selected.has(p.id);
+    return `<button type="button" class="pick-tile pick-tile--check${on ? ' pick-tile--active' : ''}" data-action="plan-toggle-player" data-player-id="${p.id}" aria-pressed="${on ? 'true' : 'false'}">
+        ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}
+        ${on ? '<span class="pick-tile__check" aria-hidden="true">✓</span>' : ''}
+        <span class="pick-tile__name">${escAttr(p.displayName)}</span>
+      </button>`;
+  };
+  const grid = (title, list) => (list.length ? `<div class="pick-grid__section">${title}</div><div class="pick-grid">${list.map(tile).join('')}</div>` : '');
   return `
-    <div class="plan-picker">
+    <div class="plan-picker plan-picker--center">
       <button type="button" class="plan-picker__backdrop" data-action="plan-close-picker" aria-label="Zamknij"></button>
-      <div class="plan-picker__panel plan-overlay-glass">
+      <div class="plan-picker__panel plan-picker__panel--dialog plan-overlay-glass">
         <button class="match-info-glass__close" data-action="plan-close-picker" type="button" aria-label="Zamknij">${PLAN_OVERLAY_CLOSE}</button>
-        <div class="plan-picker__head">
-          <strong>Przypisz zawodnika</strong>
+        <div class="plan-picker__head"><strong>Kto gra?</strong></div>
+        <div class="plan-picker__list plan-picker__list--scroll">
+          ${grid('Zawodnicy', cands.filter(p => !p.isGuest))}
+          ${grid('Goście', cands.filter(p => p.isGuest))}
         </div>
-        <div class="plan-picker__list plan-picker__list--scroll">${options}</div>
+        <button class="btn btn--primary btn--full plan-picker__send" data-action="plan-save-players" type="button">Zapisz (${selected.size})</button>
       </div>
     </div>`;
 }
@@ -5148,13 +5121,13 @@ function renderPlanInviteSection(session) {
   const menuOpen = Number(planInviteMenuSessionId) === Number(session.id);
   return `
     <div class="plan-invite-wrap">
-      <button type="button" class="btn btn--primary btn--full plan-detail__invite" data-action="toggle-plan-invite-menu" data-session-id="${session.id}" aria-expanded="${menuOpen ? 'true' : 'false'}">
+      <button type="button" class="btn btn--secondary btn--full plan-detail__invite" data-action="toggle-plan-invite-menu" data-session-id="${session.id}" aria-expanded="${menuOpen ? 'true' : 'false'}">
         <span class="plan-detail__invite-icon" aria-hidden="true">${INVITE_PLUS_ICON}</span>
         <span>Zaproś do gry</span>
       </button>
       ${menuOpen ? `
         <div class="plan-invite-menu" role="menu">
-          <button type="button" class="plan-invite-menu__btn" data-action="open-plan-inapp-invite" data-session-id="${session.id}" role="menuitem">Zaproś w aplikacji</button>
+          <button type="button" class="plan-invite-menu__btn" data-action="open-plan-inapp-invite" data-session-id="${session.id}" role="menuitem">Przypomnij w aplikacji</button>
           <button type="button" class="plan-invite-menu__btn" data-action="share-plan-invite-link" data-session-id="${session.id}" role="menuitem">Wyślij link</button>
         </div>` : ''}
     </div>`;
@@ -5181,48 +5154,40 @@ function mountPlanNotificationBanners() {
 
 function renderPlanJoinSection(session) {
   const pid = userSession.playerId;
-  if (!hasAuthAccount() || (session.status !== 'open' && session.status !== 'started')) return '';
-  const shuttle = renderShuttleIcon(20, 'shuttle-icon shuttle-icon--on-primary');
-  if (isPlayerInPlannedSession(session, pid)) {
-    const canLeave = !planPlayerIdEq(pid, session.createdByPlayerId);
-    return canLeave
-      ? `<button type="button" class="btn btn--outline btn--full plan-detail__leave" data-action="plan-leave" data-session-id="${session.id}">Opuść grę</button>`
-      : '';
-  }
-  if (session.courtCount > 1) {
-    return `<button type="button" class="btn btn--primary btn--full plan-detail__join" data-action="plan-join-pool" data-session-id="${session.id}">${shuttle}<span>Zapisz się do puli</span></button>`;
-  }
-  if (session.defaultFormat === 'singles') {
-    return `<button type="button" class="btn btn--primary btn--full plan-detail__join" data-action="plan-join-singles" data-session-id="${session.id}">${shuttle}<span>Dołącz do gry</span></button>`;
-  }
+  if (!hasAuthAccount() || !isPlanOpen(session) || isPlayerInPlannedSession(session, pid)) return '';
+  const full = session.pool.length >= planNeededCount(session);
+  const declined = session.roster?.[pid]?.s === 'no';
   return `
-    <div class="plan-detail__join-row">
-      <button type="button" class="btn btn--primary btn--full plan-detail__join" data-action="plan-join-side" data-session-id="${session.id}" data-side="A">${shuttle}<span>Dołącz — strona A</span></button>
-      <button type="button" class="btn btn--primary btn--full plan-detail__join" data-action="plan-join-side" data-session-id="${session.id}" data-side="B">${shuttle}<span>Dołącz — strona B</span></button>
+    <div class="plan-join">
+      <button type="button" class="btn btn--primary plan-join__yes" data-action="plan-join" data-session-id="${session.id}">${renderShuttleIcon(20, 'shuttle-icon shuttle-icon--on-primary')}<span>${full ? 'Dołącz jako rezerwa' : 'Dołącz do gry'}</span></button>
+      ${declined ? '' : `<button type="button" class="btn btn--outline plan-join__no" data-action="plan-decline" data-session-id="${session.id}">Nie mogę</button>`}
     </div>`;
 }
 
+function renderPlanStartSection(session) {
+  const m = session.startedMatchId ? matches.find(x => Number(x.id) === Number(session.startedMatchId)) : null;
+  const open = m ? `<button type="button" class="btn btn--primary btn--full" data-action="open-match-from-plan" data-match-id="${m.id}">Otwórz mecz</button>` : '';
+  const start = canStartPlanMatch(session)
+    ? `<button type="button" class="btn ${m ? 'btn--secondary' : 'btn--primary'} btn--full" data-action="plan-start-match" data-session-id="${session.id}">${m ? 'Rozpocznij kolejny mecz' : 'Rozpocznij mecz'}</button>`
+    : '';
+  return open || start ? `<div class="plan-actions">${open}${start}</div>` : '';
+}
+
 function renderPlanManageActions(session) {
-  if (!canManagePlannedSession(session)) return '';
-  if (!['open', 'started', 'archived'].includes(session.status)) return '';
-  const editBtn = session.status === 'open'
-    ? `<button class="plan-manage-actions__btn" data-action="open-plan-edit" data-session-id="${session.id}" type="button" aria-label="Edytuj">${EDIT_ICON}<span>Edytuj</span></button>`
-    : '';
-  const archiveBtn = session.status !== 'archived'
-    ? `<button class="plan-manage-actions__btn" data-action="plan-archive-session" data-session-id="${session.id}" type="button" aria-label="Archiwizuj">${ARCHIVE_ICON}<span>Archiwizuj</span></button>`
-    : '';
+  if (!canManagePlannedSession(session) || !isPlanOpen(session)) return '';
+  const own = adminOnlyClass(isPlannedSessionOrganizer(session));
   return `
     <div class="plan-manage-actions">
-      ${editBtn}
-      ${archiveBtn}
-      <button class="plan-manage-actions__btn plan-manage-actions__btn--danger${adminOnlyClass(isPlannedSessionOrganizer(session))}" data-action="plan-delete-session" data-session-id="${session.id}" type="button" aria-label="Usuń">${TRASH_ICON}<span>Usuń</span></button>
+      <button class="plan-manage-actions__btn plan-manage-actions__btn--edit${own}" data-action="open-plan-edit" data-session-id="${session.id}" type="button">${EDIT_ICON}<span>Edytuj</span></button>
+      <button class="plan-manage-actions__btn plan-manage-actions__btn--archive${own}" data-action="plan-archive-session" data-session-id="${session.id}" type="button">${ARCHIVE_ICON}<span>Archiwizuj</span></button>
+      <button class="plan-manage-actions__btn plan-manage-actions__btn--danger${own}" data-action="plan-delete-session" data-session-id="${session.id}" type="button">${TRASH_ICON}<span>Usuń</span></button>
     </div>`;
 }
 
 function renderPlanCtxActions(sessionId) {
   const session = getPlannedSession(sessionId);
   if (!session || !canManagePlannedSession(session)) return '';
-  const editBtn = session.status === 'open'
+  const editBtn = isPlanOpen(session)
     ? `<button class="ctx-actions__btn" data-action="ctx-plan-edit" data-session-id="${sessionId}" type="button" aria-label="Edytuj">${EDIT_ICON}</button>`
     : '';
   const archiveBtn = session.status !== 'archived'
@@ -5264,49 +5229,89 @@ function promptDeletePlannedSession(session) {
   mountAppConfirmOverlay();
 }
 
+function planDateParts(session) {
+  const d = new Date(session.scheduledAt);
+  if (Number.isNaN(d.getTime())) return { time: '–', day: 'Termin do ustalenia', rel: '' };
+  const iso = dateToLocalIso(d);
+  const diff = Math.round((Date.parse(`${iso}T12:00:00`) - Date.parse(`${todayIso()}T12:00:00`)) / 86400000);
+  const rel = diff === 0 ? 'dziś' : diff === 1 ? 'jutro' : diff > 1 ? `za ${diff} dni` : '';
+  const pad = n => String(n).padStart(2, '0');
+  return { time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, day: formatDate(iso), rel };
+}
+
+function renderPlanPeople(session) {
+  const need = planNeededCount(session);
+  const canManage = canManagePlannedSession(session) && isPlanOpen(session);
+  const tile = pid => `<div class="pick-tile plan-person${planPlayerIdEq(pid, userSession.playerId) ? ' plan-person--me' : ''}">${renderAvatarHtml(getPlayerName(pid), getPlayerAvatarUrl(pid), 'avatar-sm')}<span class="pick-tile__name">${escAttr(getPlayerName(pid))}</span></div>`;
+  const free = canManage
+    ? `<button type="button" class="pick-tile pick-tile--add" data-action="plan-edit-players" data-session-id="${session.id}"><span class="pick-tile__plus">+</span><span class="pick-tile__name">Dodaj</span></button>`
+    : '<div class="pick-tile pick-tile--add plan-person--free"><span class="pick-tile__plus">?</span><span class="pick-tile__name">Wolne</span></div>';
+  const main = session.pool.slice(0, need);
+  const reserve = session.pool.slice(need);
+  const declined = Object.entries(session.roster || {}).filter(([id, r]) => r.s === 'no' && getPlayer(Number(id))).map(([id]) => escAttr(getPlayerName(Number(id))));
+  return `
+    <section class="profile-card plan-people">
+      <div class="plan-people__head">
+        <h3 class="profile-card__title">Skład <span class="plan-people__count${main.length >= need ? ' plan-people__count--ok' : ''}">${main.length} / ${need}</span></h3>
+        ${canManage ? `<button type="button" class="security-row__btn" data-action="plan-edit-players" data-session-id="${session.id}">Zmień</button>` : ''}
+      </div>
+      <div class="plan-people__grid">${main.map(tile).join('')}${free.repeat(Math.max(0, need - main.length))}</div>
+      ${reserve.length ? `
+      <p class="pick-grid__section plan-people__reserve">Rezerwa</p>
+      <div class="plan-people__grid">${reserve.map(tile).join('')}</div>` : ''}
+      ${declined.length ? `<p class="plan-people__no">Nie mogą: ${declined.join(', ')}</p>` : ''}
+    </section>`;
+}
+
+/** Kort i informacje: organizator wpisuje na miejscu, reszta czyta. */
+function renderPlanInfoRows(session) {
+  const canManage = canManagePlannedSession(session) && isPlanOpen(session);
+  const venueName = escAttr(getPlanVenueName(session.placeId));
+  const place = getPlanVenue(session.placeId)
+    ? `<button type="button" class="plan-row plan-row--link" data-action="plan-open-maps" data-place-id="${escAttr(session.placeId)}">
+        <span class="plan-row__icon">${PLACE_ICON}</span><span class="plan-row__text">${venueName}</span><span class="plan-row__go">Mapa</span>
+      </button>`
+    : `<div class="plan-row"><span class="plan-row__icon">${PLACE_ICON}</span><span class="plan-row__text">${venueName}</span></div>`;
+  const court = canManage
+    ? `<label class="plan-row"><span class="plan-row__icon">${COURT_ICON}</span><span>Kort</span><input class="plan-row__input" type="text" data-plan-field="court" data-session-id="${session.id}" value="${escAttr(session.court || '')}" maxlength="${MAX_PLAN_COURT_LEN}" placeholder="Wpisz numer po rezerwacji" aria-label="Numer kortu" autocomplete="off" enterkeyhint="done"></label>`
+    : `<div class="plan-row"><span class="plan-row__icon">${COURT_ICON}</span><span class="plan-row__text${session.court ? '' : ' plan-row__text--muted'}">${session.court ? `Kort ${escAttr(session.court)}` : 'Numer kortu jeszcze nieznany'}</span></div>`;
+  const notes = canManage
+    ? `<label class="plan-row plan-row--area"><span class="plan-row__icon">${NOTE_ICON}</span><textarea class="plan-row__input" rows="2" data-plan-field="notes" data-session-id="${session.id}" maxlength="${MAX_PLAN_NOTES_LEN}" placeholder="Dodatkowe informacje, np. wejście od podwórka" aria-label="Dodatkowe informacje">${escAttr(session.notes || '')}</textarea></label>`
+    : session.notes && hasAuthAccount()
+      ? `<div class="plan-row plan-row--area"><span class="plan-row__icon">${NOTE_ICON}</span><span class="plan-row__text plan-row__text--notes">${escAttr(session.notes)}</span></div>` : '';
+  return place + court + notes;
+}
+
 function renderPlannedSessionDetail(session) {
   normalizePlannedSession(session);
-  const organizer = getPlayer(session.createdByPlayerId);
-  const organizerName = organizer?.displayName || 'Organizator';
-  const canManage = canManagePlannedSession(session);
-  const poolHtml = (session.pool || []).length
-    ? `<div class="plan-pool__chips">${session.pool.map(pid => renderPlanPlayerChip(pid, { removable: canManage, sessionId: session.id })).join('')}</div>`
-    : '<p class="match-detail__empty plan-pool__empty">Pusta pula — zawodnicy zapisują się linkiem</p>';
-  const showPool = session.courtCount > 1 || canManage;
-  const venueName = getPlanVenueName(session.placeId);
-  const venueBtn = getPlanVenue(session.placeId)
-    ? `<button type="button" class="plan-detail__place-btn" data-action="plan-open-maps" data-place-id="${escAttr(session.placeId)}">
-        <span class="plan-detail__place-text">${escAttr(venueName)}</span>
-        <span class="plan-detail__place-nav" aria-hidden="true">${NAV_ICON}</span>
-      </button>`
-    : `<h2 class="plan-detail__place">${escAttr(venueName)}</h2>`;
+  const when = planDateParts(session);
+  const canLeave = hasAuthAccount() && isPlanOpen(session) && isPlayerInPlannedSession(session, userSession.playerId)
+    && !isPlannedSessionOrganizer(session);
   return `
     <div class="plan-detail${planEditOpen ? ' plan-detail--edit-open' : ''}">
-      <button type="button" class="back-btn plan-detail__back" data-action="plan-back" aria-label="Wróć">← Zaplanowane</button>
-      <div class="plan-detail__hero">
-        <p class="plan-detail__when">${formatPlanWhen(session)}</p>
-        ${venueBtn}
-        <p class="plan-detail__meta">${session.defaultFormat === 'doubles' ? 'Debel' : 'Singiel'} · ${session.courtCount > 1 ? `${session.courtCount} korty` : '1 kort'} · ${escAttr(organizerName)}</p>
-      </div>
-      ${renderPlanJoinSection(session)}
-      ${renderPlanInviteSection(session)}
-      ${showPool ? `
-        <section class="plan-pool">
-          <p class="section-label">Pula zapisanych (${(session.pool || []).length})</p>
-          ${poolHtml}
-        </section>` : ''}
-      <section class="plan-slots">
-        <p class="section-label">Korty</p>
-        ${(session.slots || []).map(slot => renderPlanSlotCard(session, slot)).join('')}
+      <div class="back-bar"><button class="back-btn" data-action="plan-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Zaplanowane</button></div>
+      <section class="profile-card plan-hero">
+        <div class="plan-hero__top">
+          <span class="plan-hero__time">${when.time}</span>
+          <span class="plan-hero__day"><strong>${escAttr(when.day)}</strong><span>${[when.rel, session.defaultFormat === 'doubles' ? 'debel' : 'singiel'].filter(Boolean).join(' · ')}</span></span>
+        </div>
+        ${renderPlanInfoRows(session)}
+        <p class="plan-hero__by">Organizuje ${escAttr(getPlayerName(session.createdByPlayerId) || 'organizator')}</p>
       </section>
+      ${renderPlanJoinSection(session)}
+      ${renderPlanPeople(session)}
+      ${renderPlanStartSection(session)}
+      ${renderPlanInviteSection(session)}
+      ${canLeave ? `<button type="button" class="btn btn--outline btn--full" data-action="plan-leave" data-session-id="${session.id}">Wypisz się</button>` : ''}
       ${renderPlanManageActions(session)}
       ${planEditOpen ? renderPlanEditForm(session) : ''}
     </div>`;
 }
 
 function renderPlannedSessionCard(session) {
-  const organizer = getPlayer(session.createdByPlayerId);
-  const poolCount = (session.pool || []).length + (session.slots || []).reduce((n, s) => n + getPlanSlotPlayerIds(s).length, 0);
+  const when = planDateParts(session);
+  const need = planNeededCount(session);
+  const extra = Math.max(0, session.pool.length - need);
   const mine = isPlayerInPlannedSession(session, userSession.playerId);
   const selectable = planListSelectMode && canManagePlannedSession(session);
   const selected = selectable && planListSelectedIds.has(session.id);
@@ -5318,31 +5323,31 @@ function renderPlannedSessionCard(session) {
     <div class="plan-card${mine ? ' plan-card--mine' : ''}${selectable ? ' plan-card--selectable' : ''}${selected ? ' plan-card--selected' : ''}${ctxOpen ? ' plan-card--ctx' : ''}" data-action="open-planned-session" data-session-id="${session.id}" role="button" tabindex="0">
       ${selectMark}
       ${ctxOpen ? renderPlanCtxActions(session.id) : ''}
-      <span class="plan-card__when">${formatPlanWhen(session)}</span>
-      <strong class="plan-card__place">${escAttr(getPlanVenueName(session.placeId))}</strong>
-      <span class="plan-card__meta">${session.defaultFormat === 'doubles' ? 'Debel' : 'Singiel'} · ${session.courtCount > 1 ? `${session.courtCount} korty` : '1 kort'} · ${poolCount} zapisanych</span>
-      <span class="plan-card__organizer">${escAttr(organizer?.displayName || 'Organizator')}</span>
+      <div class="plan-card__head">
+        <span class="plan-card__time">${when.time}</span>
+        <span class="plan-card__day"><strong>${escAttr(when.day)}</strong>${when.rel ? `<span>${when.rel}</span>` : ''}</span>
+        ${session.startedMatchId ? '<span class="plan-card__tag">Rozpoczęty</span>' : mine ? '<span class="plan-card__tag">Grasz</span>' : ''}
+      </div>
+      <span class="plan-card__place">${PLACE_ICON}<span>${escAttr(getPlanVenueName(session.placeId))}${session.court ? ` · kort&nbsp;${escAttr(session.court)}` : ''}</span></span>
+      <div class="plan-card__foot">
+        <span class="plan-card__faces">${session.pool.slice(0, 6).map(id => renderAvatarHtml(getPlayerName(id), getPlayerAvatarUrl(id), 'avatar-xs')).join('')}</span>
+        <span class="plan-card__count">${session.defaultFormat === 'doubles' ? 'Debel' : 'Singiel'} · ${Math.min(session.pool.length, need)} / ${need}${extra ? ` + ${extra} rez.` : ''}</span>
+      </div>
     </div>`;
 }
 
-function renderPlanningList() {
+function renderPlanningListHtml() {
   const active = getActivePlanningSessions();
-  const archived = getArchivedPlanningSessions();
+  return active.length
+    ? active.map(renderPlannedSessionCard).join('')
+    : '<p class="match-detail__empty">Brak zaplanowanych gier. Dotknij +, aby utworzyć pierwszą.</p>';
+}
+
+function renderPlanningList() {
   const hint = matchPermissionsActive() && !hasAuthAccount()
     ? '<p class="matches-page__league-hint">Planowanie wymaga konta — zaloguj się, aby tworzyć i dołączać</p>'
     : '';
-  return `
-    ${hint}
-    ${archived.length ? `
-      <div class="plan-archived-panel">
-        <button type="button" class="plan-archived-panel__toggle" data-action="toggle-planning-archived" aria-expanded="${planningArchivedOpen ? 'true' : 'false'}">
-          Zarchiwizowane (${archived.length})
-        </button>
-        <div class="plan-archived-list plan-list"${planningArchivedOpen ? '' : ' hidden'}>${archived.map(renderPlannedSessionCard).join('')}</div>
-      </div>` : ''}
-    <div class="plan-list plan-list--active">${active.length
-      ? active.map(renderPlannedSessionCard).join('')
-      : '<p class="match-detail__empty">Brak zaplanowanych gier. Dotknij +, aby utworzyć pierwszą.</p>'}</div>`;
+  return `${hint}<div class="plan-list plan-list--active">${renderPlanningListHtml()}</div>`;
 }
 
 function renderNewPlannedForm() {
@@ -5357,9 +5362,9 @@ function renderNewPlannedForm() {
 
           ${renderPlanDateField({ id: 'new-plan-date', label: 'Data', value: draft.date, error: draft.dateError })}
           ${renderPlanField({ id: 'new-plan-time', label: 'Godzina', type: 'time', value: draft.time, icon: CLOCK_ICON, error: draft.timeError })}
-          ${renderPlanSelectField({ id: 'new-plan-place', label: 'Miejsce', value: draft.placeId, optionsHtml: renderPlanVenueOptions(draft.placeId), icon: PIN_ICON })}
-          ${renderPlanSelectField({ id: 'new-plan-courts', label: 'Liczba kortów', value: draft.courtCount, optionsHtml: renderPlanCourtOptions(draft.courtCount) })}
+          ${renderPlanSelectField({ id: 'new-plan-place', label: 'Miejsce', value: draft.placeId, optionsHtml: renderPlanVenueOptions(draft.placeId), icon: PLACE_ICON })}
           ${renderPlanFormatToggle(draft, 'set-plan-format')}
+          ${renderPlanNotesField('new-plan-notes', draft.notes)}
 
           <button class="btn btn--primary btn--full new-match__submit" data-action="create-planned-session" type="button">Zaplanuj</button>
         </div>
@@ -5381,8 +5386,7 @@ function renderPlanEditForm(session) {
 
           ${renderPlanDateField({ id: 'plan-edit-date', label: 'Data', value: draft.date, error: draft.dateError })}
           ${renderPlanField({ id: 'plan-edit-time', label: 'Godzina', type: 'time', value: draft.time, icon: CLOCK_ICON, error: draft.timeError })}
-          ${renderPlanSelectField({ id: 'plan-edit-place', label: 'Miejsce', value: draft.placeId, optionsHtml: renderPlanVenueOptions(draft.placeId), icon: PIN_ICON })}
-          ${renderPlanSelectField({ id: 'plan-edit-courts', label: 'Liczba kortów', value: draft.courtCount, optionsHtml: renderPlanCourtOptions(draft.courtCount) })}
+          ${renderPlanSelectField({ id: 'plan-edit-place', label: 'Miejsce', value: draft.placeId, optionsHtml: renderPlanVenueOptions(draft.placeId), icon: PLACE_ICON })}
           ${renderPlanFormatToggle(draft, 'set-plan-edit-format')}
 
           <button class="btn btn--primary btn--full new-match__submit" data-action="save-plan-edit" data-session-id="${session.id}" type="button">Zapisz</button>
@@ -5551,15 +5555,12 @@ function reassignPlayerIdEverywhere(fromId, toId) {
     else byPair.set(key, t);
   });
   (plannedSessions || []).forEach(session => {
-    (session.slots || []).forEach(slot => {
-      ['teamA', 'teamB'].forEach(side => {
-        const team = slot[side];
-        if (!Array.isArray(team)) return;
-        for (let i = 0; i < team.length; i++) {
-          if (Number(team[i]) === from) team[i] = to;
-        }
-      });
-    });
+    normalizePlannedSession(session);
+    if (session.roster?.[from]) {
+      if (session.roster[to]?.s !== 'in') session.roster[to] = session.roster[from];
+      session.roster[from] = { t: Date.now(), s: 'out' };
+      normalizePlannedSession(session);
+    }
     if (Number(session.createdByPlayerId) === from) session.createdByPlayerId = to;
   });
   signupInvites = (signupInvites || []).map(inv =>
@@ -11405,7 +11406,7 @@ const EDIT_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" s
 
 const FINISH_FLAG_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 21V3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 4h14v10H5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path fill="currentColor" d="M5 4h3.5v2.5H5zM12 4h3.5v2.5H12zM8.5 6.5H12V9H8.5zM15.5 6.5H19V9h-3.5zM5 9h3.5v2.5H5zM12 9h3.5v2.5H12zM8.5 11.5H12V14H8.5zM15.5 11.5H19V14h-3.5z"/></svg>`;
 const TRASH_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>`;
-const ARCHIVE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M6 7V5h12v2M5 7l1 13h12l1-13"/><path d="M9 11v5M15 11v5"/></svg>`;
+const ARCHIVE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="5" rx="1"/><path d="M4.5 9v10a1 1 0 001 1h13a1 1 0 001-1V9M10 13h4"/></svg>`;
 const CANCEL_SET_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10h7a4 4 0 014 4v0a4 4 0 01-4 4H5"/><path d="M7 6L3 10l4 4"/></svg>`;
 function renderShuttleIcon(size = 16, className = 'shuttle-icon') {
   return `<img class="${className}" src="icons/shuttlecock.png" width="${size}" height="${size}" alt="" aria-hidden="true" decoding="async">`;
@@ -16414,8 +16415,11 @@ function createMatchFromDraft() {
     };
   }
   touchMatchUpdated(match);
+  const plan = draft.fromPlanId ? linkMatchToPlan(match, draft.fromPlanId) : null;
   matches.unshift(match);
   saveState();
+  if (plan) notifyPlanMatchStarted(plan, match.id, userSession.playerId);
+  notifyPersonalStart(match);
   if (match.status === 'active') {
     if (matchFilters.drawsOnly) matchFilters.drawsOnly = false;
     if (matchFilters.winnerIds.length) matchFilters.winnerIds = [];
@@ -17213,6 +17217,8 @@ function clearStuckOverlays() {
 
 function healOrphanUiState() {
   healFabBlockingState();
+  // v365: archiwum tylko dla admina
+  if (openPlannedSessionId && getPlannedSession(openPlannedSessionId)?.status === 'archived') openPlannedSessionId = null;
   if (!getRefereeSession()?.matchId) reconcileRefereeSession();
   if (matchListSelectMode && (openMatchId != null || currentTab !== 'matches' || matchesRosterTab !== 'matches')) {
     exitMatchListSelectMode();
@@ -17961,6 +17967,10 @@ function renderAdminPanel() {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
         Pobierz kopię ligi
       </button>
+      <button class="admin-action" data-action="admin-archive-open" type="button">
+        ${ARCHIVE_ICON}
+        Archiwum (${getArchivedPlanningSessions().length})
+      </button>
       <div class="admin-panel__group">
         <select class="profile-card__input admin-panel__select" id="admin-delete-player-select" aria-label="Zawodnik do usunięcia">
           <option value="">Wybierz zawodnika…</option>
@@ -17974,6 +17984,34 @@ function renderAdminPanel() {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         Usuń konto i wszystkie dane
       </button>` : ''}
+    </div>`;
+}
+
+/** v365: archiwum widzi tylko admin — także plany zarchiwizowane przez innych i te po terminie. */
+function renderAdminArchive() {
+  const list = getArchivedPlanningSessions();
+  return `
+    <div class="profile-panel sub-screen admin-archive">
+      <div class="back-bar"><button class="back-btn" data-action="admin-archive-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Profil</button></div>
+      <h2 class="admin-archive__title">${ARCHIVE_ICON}<span>Archiwum</span></h2>
+      <p class="section-label">Zaplanowane gry (${list.length})</p>
+      ${list.length ? list.map(s => {
+        const when = planDateParts(s);
+        const m = s.startedMatchId ? matches.find(x => Number(x.id) === Number(s.startedMatchId)) : null;
+        const canRestore = (Date.parse(s.scheduledAt) || 0) + PLAN_ARCHIVE_GRACE_MS > Date.now();
+        return `
+        <div class="admin-archive__item">
+          <strong>${escAttr(when.day)}, ${when.time}</strong>
+          <span>${escAttr(getPlanVenueName(s.placeId))} · ${s.defaultFormat === 'doubles' ? 'debel' : 'singiel'}</span>
+          <span>${s.pool.length ? s.pool.map(id => escAttr(getPlayerName(id))).join(', ') : 'Nikt się nie zapisał'}</span>
+          <span class="admin-archive__by">Organizator: ${escAttr(getPlayerName(s.createdByPlayerId) || '–')}</span>
+          <div class="admin-archive__btns">
+            ${m ? `<button class="admin-action" data-action="admin-archive-match" data-match-id="${m.id}" type="button">Otwórz mecz</button>` : ''}
+            ${canRestore ? `<button class="admin-action" data-action="admin-archive-restore" data-session-id="${s.id}" type="button">Przywróć</button>` : ''}
+            <button class="admin-action admin-action--danger" data-action="admin-archive-delete" data-session-id="${s.id}" type="button">${ADMIN_TRASH_ICON}Usuń</button>
+          </div>
+        </div>`;
+      }).join('') : '<p class="match-detail__empty">Archiwum jest puste.</p>'}
     </div>`;
 }
 
@@ -18051,6 +18089,28 @@ document.addEventListener('click', e => {
     render();
   } else if (action === 'admin-backup') {
     if (adminPanelUnlocked) downloadLeagueBackup();
+  } else if (action === 'admin-archive-open') {
+    if (!adminPanelUnlocked) return;
+    adminArchiveOpen = true;
+    render();
+    window.scrollTo(0, 0);
+  } else if (action === 'admin-archive-back') {
+    adminArchiveOpen = false;
+    render();
+  } else if (action === 'admin-archive-match') {
+    profileOpen = false;
+    openPlannedSessionId = null;
+    openMatch(parseInt(el.dataset.matchId, 10));
+  } else if (action === 'admin-archive-restore') {
+    const s = findPlannedSessionRaw(el.dataset.sessionId);
+    if (!s) return;
+    s.status = s.startedMatchId ? 'started' : 'open';
+    touchPlannedSessionUpdated(s);
+    saveState({ immediatePush: true });
+    showToast('Przywrócono do zaplanowanych', 'success');
+    render();
+  } else if (action === 'admin-archive-delete') {
+    promptDeletePlannedSession(findPlannedSessionRaw(el.dataset.sessionId));
   } else if (action === 'admin-delete-player') {
     if (!adminPanelUnlocked) return;
     const id = parseInt(document.getElementById('admin-delete-player-select')?.value || '', 10);
@@ -18649,7 +18709,7 @@ function renderProfileNotificationsCard() {
           <span>Rodzaje powiadomień</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
-        ${showPrefs ? NOTIFICATION_PREF_GROUPS.map(g => `
+        ${showPrefs ? getVisibleNotificationPrefGroups().map(g => `
         <div class="security-row security-row--sub">
           <span class="security-row__text">
             <span class="security-row__title">${escAttr(g.label)}</span>
@@ -18657,6 +18717,7 @@ function renderProfileNotificationsCard() {
           </span>
           ${renderUiSwitch({ on: !!prefs[g.key], action: 'toggle-notif-pref', label: g.label }).replace('data-action', `data-pref-key="${g.key}" data-action`)}
         </div>`).join('') : ''}
+        ${renderPersonalNotifySection()}
       </div>`;
 }
 
@@ -18685,6 +18746,8 @@ function renderProfile() {
     if (suppressAutoPlayerBootstrap) return renderPostWipeProfileSetup();
     return `<div class="profile-panel sub-screen"><p class="match-detail__empty">Ładowanie profilu…</p></div>`;
   }
+
+  if (adminArchiveOpen && adminPanelUnlocked && isAppAdmin()) return renderAdminArchive();
 
   return `
     <div class="profile-panel sub-screen">
@@ -19175,6 +19238,7 @@ function renderAuthGateChrome(appEl) {
 function render() {
   clearStuckOverlays();
   if (!profileOpen) { adminPanelUnlocked = false; adminUnlockOpen = false; }
+  if (!adminPanelUnlocked) adminArchiveOpen = false;
   if (planInAppInviteSessionId || planAssignPicker || leagueInAppInviteOpen) {
     const onPlanDetail = currentTab === 'matches' && matchesRosterTab === 'planning' && openPlannedSessionId;
     if (!onPlanDetail) closePlanOverlays();
@@ -19987,12 +20051,6 @@ content?.addEventListener('click', async e => {
     return;
   }
 
-  if (e.target.closest('[data-action="toggle-planning-archived"]')) {
-    planningArchivedOpen = !planningArchivedOpen;
-    render();
-    return;
-  }
-
   if (e.target.closest('[data-action="ctx-plan-edit"]')) {
     const id = parseInt(e.target.closest('[data-action="ctx-plan-edit"]').dataset.sessionId, 10);
     const session = getPlannedSession(id);
@@ -20011,7 +20069,8 @@ content?.addEventListener('click', async e => {
     if (!session || !canManagePlannedSession(session)) return;
     ctxTarget = null;
     if (archivePlannedSession(session)) {
-      showToast('Zarchiwizowano planowanie', 'success');
+      openPlannedSessionId = null;
+      showToast('Przeniesiono do archiwum', 'success');
       render();
     }
     return;
@@ -20031,7 +20090,8 @@ content?.addEventListener('click', async e => {
     const session = findPlannedSessionRaw(id);
     if (!session || !canManagePlannedSession(session)) return;
     if (archivePlannedSession(session)) {
-      showToast('Zarchiwizowano planowanie', 'success');
+      openPlannedSessionId = null;
+      showToast('Przeniesiono do archiwum', 'success');
       render();
     }
     return;
@@ -20168,47 +20228,40 @@ content?.addEventListener('click', async e => {
     return;
   }
 
-  if (e.target.closest('[data-action="plan-join-pool"]')) {
-    const id = parseInt(e.target.closest('[data-action="plan-join-pool"]').dataset.sessionId, 10);
-    const session = getPlannedSession(id);
+  if (e.target.closest('[data-action="plan-join"]')) {
+    const session = getPlannedSession(parseInt(e.target.closest('[data-action="plan-join"]').dataset.sessionId, 10));
     if (!session || !hasAuthAccount()) return;
     if (tryJoinPlannedSession(session, userSession.playerId)) {
-      saveState();
-      showToast('Zapisano do puli', 'success');
-      render();
+      saveState({ immediatePush: true });
+      showToast(session.pool.length > planNeededCount(session) ? 'Jesteś na liście rezerwowej' : 'Dołączono do gry', 'success');
     } else {
       showToast('Nie udało się dołączyć', 'warn');
     }
+    render();
     return;
   }
 
-  if (e.target.closest('[data-action="plan-join-singles"]')) {
-    const id = parseInt(e.target.closest('[data-action="plan-join-singles"]').dataset.sessionId, 10);
-    const session = getPlannedSession(id);
-    if (!session || !hasAuthAccount()) return;
-    if (tryJoinPlannedSession(session, userSession.playerId)) {
-      saveState();
-      showToast('Dołączono do meczu', 'success');
-      render();
-    } else {
-      showToast('Brak wolnych miejsc', 'warn');
-    }
+  if (e.target.closest('[data-action="plan-decline"]')) {
+    const session = getPlannedSession(parseInt(e.target.closest('[data-action="plan-decline"]').dataset.sessionId, 10));
+    if (!session || !hasAuthAccount() || !isPlanOpen(session)) return;
+    setPlanRoster(session, userSession.playerId, 'no');
+    saveState({ immediatePush: true });
+    notifyPlanDeclined(session, userSession.playerId);
+    showToast('Organizator wie, że nie możesz', 'info');
+    render();
     return;
   }
 
-  if (e.target.closest('[data-action="plan-join-side"]')) {
-    const btn = e.target.closest('[data-action="plan-join-side"]');
-    const id = parseInt(btn.dataset.sessionId, 10);
-    const side = btn.dataset.side === 'B' ? 'B' : 'A';
-    const session = getPlannedSession(id);
-    if (!session || !hasAuthAccount()) return;
-    if (tryJoinPlannedSession(session, userSession.playerId, { side })) {
-      saveState();
-      showToast(`Dołączono — strona ${side}`, 'success');
-      render();
-    } else {
-      showToast('Brak wolnych miejsc na tej stronie', 'warn');
-    }
+  if (e.target.closest('[data-action="plan-edit-players"]')) {
+    const session = getPlannedSession(parseInt(e.target.closest('[data-action="plan-edit-players"]').dataset.sessionId, 10));
+    if (!session || !canManagePlannedSession(session)) return;
+    planAssignPicker = { sessionId: session.id, selected: [...session.pool], initial: [...session.pool] };
+    mountPlanOverlays();
+    return;
+  }
+
+  if (e.target.closest('[data-action="plan-start-match"]')) {
+    void startMatchFromPlan(getPlannedSession(parseInt(e.target.closest('[data-action="plan-start-match"]').dataset.sessionId, 10)));
     return;
   }
 
@@ -20217,52 +20270,10 @@ content?.addEventListener('click', async e => {
     const session = getPlannedSession(id);
     if (!session) return;
     notifyPlanPlayerLeft(session, userSession.playerId);
-    removePlayerFromPlannedSession(session, userSession.playerId);
+    setPlanRoster(session, userSession.playerId, 'no');
     saveState();
-    showToast('Opuszczono zaplanowaną grę', 'info');
+    showToast('Wypisano z gry', 'info');
     render();
-    return;
-  }
-
-  if (e.target.closest('[data-action="plan-pick-slot"]')) {
-    const btn = e.target.closest('[data-action="plan-pick-slot"]');
-    const sessionId = parseInt(btn.dataset.sessionId, 10);
-    const slotId = parseInt(btn.dataset.slotId, 10);
-    const side = btn.dataset.side === 'B' ? 'B' : 'A';
-    const index = parseInt(btn.dataset.index, 10);
-    const session = getPlannedSession(sessionId);
-    if (!session || !canManagePlannedSession(session) || !canPickPlanSlotPlayer(session)) return;
-    planAssignPicker = { sessionId, slotId, side, index };
-    mountPlanOverlays();
-    return;
-  }
-
-  if (e.target.closest('[data-action="plan-remove-player"]')) {
-    const btn = e.target.closest('[data-action="plan-remove-player"]');
-    const sessionId = parseInt(btn.dataset.sessionId, 10);
-    const playerId = parseInt(btn.dataset.playerId, 10);
-    const session = getPlannedSession(sessionId);
-    if (!session || !canManagePlannedSession(session)) return;
-    const onSlot = (session.slots || []).some(slot => getPlanSlotPlayerIds(slot).includes(playerId));
-    removePlayerFromPlannedSession(session, playerId, { returnToPool: onSlot && session.courtCount > 1 });
-    saveState();
-    render();
-    return;
-  }
-
-  if (e.target.closest('[data-action="plan-start-slot"]')) {
-    const btn = e.target.closest('[data-action="plan-start-slot"]');
-    const sessionId = parseInt(btn.dataset.sessionId, 10);
-    const slotId = parseInt(btn.dataset.slotId, 10);
-    const session = getPlannedSession(sessionId);
-    if (!session) return;
-    const matchId = startPlannedSlot(session, slotId);
-    if (matchId) {
-      showToast('Mecz rozpoczęty', 'success');
-      openPlannedSessionId = null;
-      planAssignPicker = null;
-      openMatch(matchId);
-    }
     return;
   }
 
@@ -20272,27 +20283,6 @@ content?.addEventListener('click', async e => {
       openPlannedSessionId = null;
       openMatch(matchId);
     }
-    return;
-  }
-
-  if (e.target.closest('[data-action="plan-cancel-session"]')) {
-    const id = parseInt(e.target.closest('[data-action="plan-cancel-session"]').dataset.sessionId, 10);
-    const session = getPlannedSession(id);
-    if (!session) return;
-    pendingConfirm = {
-      title: 'Anulować planowanie?',
-      message: 'Zawodnicy nie będą mogli dołączać. Tej operacji nie cofniesz.',
-      confirmLabel: 'Anuluj planowanie',
-      danger: true,
-      resolve: ok => {
-        if (ok && cancelPlannedSession(session)) {
-          openPlannedSessionId = null;
-          showToast('Planowanie anulowane', 'info');
-        }
-        render();
-      },
-    };
-    mountAppConfirmOverlay();
     return;
   }
 
@@ -21681,6 +21671,10 @@ content?.addEventListener('click', async e => {
 
   if (e.target.closest('[data-action="close-new-match"]')) {
     const provisional = newMatchDraft?.provisionalGuestIds;
+    if (newMatchDraft?.fromPlanId && getPlannedSession(newMatchDraft.fromPlanId)) {
+      matchesRosterTab = 'planning';
+      openPlannedSessionId = newMatchDraft.fromPlanId;
+    }
     newMatchOpen = false;
     newMatchDraft = null;
     if (provisional?.length) {
@@ -22213,11 +22207,7 @@ content?.addEventListener('change', e => {
   if (e.target.id === 'delete-player-pin') updateDeletePlayerConfirmButton();
   if (e.target.id === 'pin-setup-new' || e.target.id === 'pin-setup-confirm') updatePinSetupButton();
   if (e.target.id === 'pin-change-current' || e.target.id === 'pin-change-new' || e.target.id === 'pin-change-confirm') updatePinChangeButton();
-  if (e.target.matches('[data-action="plan-slot-label"]')) {
-    const sessionId = parseInt(e.target.dataset.sessionId, 10);
-    const slotId = parseInt(e.target.dataset.slotId, 10);
-    if (savePlanSlotLabel(sessionId, slotId, e.target.value)) render();
-  }
+  if (e.target.dataset?.planField) savePlanField(parseInt(e.target.dataset.sessionId, 10), e.target.dataset.planField, e.target.value);
 });
 
 content?.addEventListener('input', e => {
@@ -22526,6 +22516,7 @@ const BACK_OVERLAY_ACTIONS = [
   'match-list-select-cancel', 'notif-list-select-cancel', 'plan-list-select-cancel',
 ];
 const BACK_SCREEN_ACTIONS = [
+  'admin-archive-back',
   'spectator-player-back', 'spectator-back-to-match', 'close-match', 'player-back', 'team-back',
   'plan-back', 'stats-back', 'close-login-profile', 'back-to-welcome',
 ];
