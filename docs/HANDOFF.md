@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v408 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v408`; `index.html` → `APP_CACHE_VER = '408'` |
-| **Skrypty** | `js/app.js?v=408`, `js/cloud.js?v=408`, `js/push.js?v=408`, `css/styles.css?v=408` |
+| **Ostatni push** | v409 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v409`; `index.html` → `APP_CACHE_VER = '409'` |
+| **Skrypty** | `js/app.js?v=409`, `js/cloud.js?v=409`, `js/push.js?v=409`, `css/styles.css?v=409` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -820,6 +820,7 @@ matchSeriesExpanded: Set<seriesId>
 | v406 | Karta Forma (5 ostatnich meczów) u zawodnika i drużyny; w profilu sam numer miejsca w rankingu; złota obwódka lidera w rankingach; odstęp karty „Ty kontra”; ekran ładowania z nową ikoną dopasowaną do paska; cofanie historii nie wychodzi poza aplikację. |
 | v407 | Podium rankingów: miejsca 1–3 ze złotą, srebrną i brązową obwódką i numerem, w profilach kolorowy numer; ex aequo dzielą kolor. |
 | v408 | Karta Forma pokazuje tylko 5 ostatnich wyników (większe), bez oceny i komentarza. |
+| v409 | **Synchronizacja — ten sam stan wszędzie.** Kibic z zapisanymi meczami nigdy nie pytał chmury o nowsze (`ensureLeagueHydratedFromCloud` tylko przy pustej lidze) — teraz `catchUp()` działa bez konta, a `applySpectatorRow` ustawia dokładnie stan z chmury. Nieudana wysyłka: znacznik `badminton-league-unsent` + `scheduleRetry` (5–60 s) i ponowienie po powrocie sieci. `startAutoSync` co 30 s sprawdza `updated_at` (tylko widoczna aplikacja), po ponownym połączeniu Realtime też. „Bogatsza” stara kopia najpierw dołącza stan z chmury (`hasEntitiesMissingIn`), `tryRestoreLeagueFromLocalBeforeSync` nie nadpisuje już ligi; `healCloud` dopisuje to, co chmura zgubiła przy równoczesnym zapisie. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |

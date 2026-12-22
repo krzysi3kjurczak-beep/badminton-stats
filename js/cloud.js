@@ -24,6 +24,24 @@
    */
   let leagueRowCache = null;
   let lastSyncedLeagueFp = null;
+  /**
+   * v409 — każde urządzenie dochodzi do tego samego stanu:
+   * - UNSENT_KEY: na urządzeniu są zmiany, których chmura jeszcze nie potwierdziła (przetrwa zamknięcie aplikacji),
+   * - retryTimer: nieudana wysyłka ponawia się sama (5 s → 60 s), także po powrocie zasięgu,
+   * - processedUpdatedAtMs: wersja ligi już wczytana na to urządzenie; co POLL_MS sprawdzamy tylko updated_at.
+   */
+  const UNSENT_KEY = 'badminton-league-unsent';
+  const BACKUP_KEY = 'badminton-league-backup';
+  const RETRY_MIN_MS = 5000;
+  const RETRY_MAX_MS = 60000;
+  const POLL_MS = 30000;
+  let mutationSeq = 0;
+  let retryTimer = null;
+  let retryDelay = RETRY_MIN_MS;
+  let pollTimer = null;
+  let catchUpRunning = false;
+  let processedUpdatedAtMs = 0;
+  let spectatorReplaced = false;
   const VOLATILE_LEAGUE_KEYS = new Set(['elapsedSec', 'lastTickAt', 'serveSec', 'serveTickAt']);
 
   function cloneJson(value) {
@@ -57,6 +75,43 @@
 
   function markLeagueSynced(league) {
     lastSyncedLeagueFp = leagueFingerprint(league || getLeagueState());
+  }
+
+  function hasUnsentChanges() {
+    try { return localStorage.getItem(UNSENT_KEY) === '1'; } catch (_) { return false; }
+  }
+
+  function markUnsent() {
+    mutationSeq++;
+    try { localStorage.setItem(UNSENT_KEY, '1'); } catch (_) {}
+  }
+
+  /** Czyści znacznik tylko, gdy w trakcie wysyłki nic nowego nie doszło. */
+  function markSent(seq) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    retryDelay = RETRY_MIN_MS;
+    if (seq !== mutationSeq) return;
+    try { localStorage.setItem(UNSENT_KEY, '0'); } catch (_) {}
+  }
+
+  function scheduleRetry() {
+    if (retryTimer) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (!navigator.onLine) {
+        scheduleRetry();
+        return;
+      }
+      if (currentUser) flushPush().catch(() => {});
+      else pushRefereeGuestMatch().catch(() => {});
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS);
+  }
+
+  /** Kibic niczego nie tworzy — u niego zawsze obowiązuje stan z chmury. */
+  function isReadOnlyDevice() {
+    return !currentUser && !!hooks?.isReadOnly?.() && !hasUnsentChanges();
   }
 
   function cfg() {
@@ -176,10 +231,30 @@
     return withoutLocallyDeleted(localPayload, { tombstones: cloudPayload?.tombstones || {} });
   }
 
+  const entityStamp = x => Number(x?.updatedAt) || 0;
+
+  /** v409: czy `source` ma mecz, zawodnika lub drużynę, których `target` nie ma (z pominięciem usuniętych). */
+  function hasEntitiesMissingIn(target, source, { orNewer = false } = {}) {
+    return TOMBSTONE_KINDS.some(kind => {
+      const have = new Map((target?.[kind] || []).map(x => [String(x.id), entityStamp(x)]));
+      const deleted = target?.tombstones?.[kind] || {};
+      return (source?.[kind] || []).some(x => {
+        const id = String(x.id);
+        if (deleted[id]) return false;
+        return !have.has(id) || (orNewer && entityStamp(x) > have.get(id));
+      });
+    });
+  }
+
   /** Nie nadpisuj lokalnych zmian starszym stanem z chmury (merge=false kasuje mecze spoza payloadu). */
   function resolveLeagueApplyMode(cloudReset, localReset, cloudUpdatedAt, leagueLocalUpdatedAt, localLeague, cloudPayload) {
+    if (cloudReset > localReset && !isEmptyLeaguePayload(cloudPayload)) return { apply: true, merge: false };
     // v328: usunięcia z chmury zawsze trafiają na urządzenie (inaczej stara kopia „bogatsza” wskrzeszała usunięte mecze)
     const unseenDeletes = hasUnseenCloudTombstones(localLeague, cloudPayload);
+    // v409: „bogatsza” kopia nie zwalnia z pobrania — mogła powstać dawno i nie znać nowych meczów z chmury
+    if (!isEmptyLeaguePayload(cloudPayload) && hasEntitiesMissingIn(localLeague, cloudPayload, { orNewer: true })) {
+      return { apply: true, merge: !isEmptyLeaguePayload(localLeague) };
+    }
     if (!unseenDeletes && localLeagueRicherThanCloud(localLeague, cloudPayload)) {
       return { apply: false, merge: false };
     }
@@ -385,6 +460,7 @@
     if (error) throw error;
     rememberLeagueRow({ payload, updated_at: updatedAt });
     markLeagueSynced(payload);
+    processedUpdatedAtMs = parseCloudTime(updatedAt);
     setSyncMeta({
       lastLeaguePushedAt: Date.now(),
       leagueCloudUpdatedAt: updatedAt,
@@ -406,7 +482,7 @@
     const sb = getClient();
     if (!sb || leagueChannel) return;
 
-    leagueChannel = sb
+    const channel = sb
       .channel(`league-state-${leagueId()}`)
       .on('postgres_changes', {
         event: '*',
@@ -415,8 +491,17 @@
         filter: `league_id=eq.${leagueId()}`,
       }, payload => {
         const row = payload.new;
-        if (!row?.payload) return;
+        if (!row?.payload) {
+          // zbyt duży wiersz przychodzi bez treści — pobierz go zwykłym zapytaniem
+          if (payload.eventType !== 'DELETE') void catchUp();
+          return;
+        }
         rememberLeagueRow(row);
+        if (isReadOnlyDevice()) {
+          applySpectatorRow(row);
+          return;
+        }
+        processedUpdatedAtMs = parseCloudTime(row.updated_at);
         const meta = getSyncMeta();
         if (row.updated_at && row.updated_at === meta.leagueCloudUpdatedAt) return;
         applyingRemoteLeague = true;
@@ -442,9 +527,98 @@
           else if (hooks.onStateApplied) hooks.onStateApplied();
         } finally {
           applyingRemoteLeague = false;
+          healCloud(row.payload);
         }
       })
-      .subscribe();
+      .subscribe(status => {
+        // po (ponownym) połączeniu nadrób to, co przyszło w przerwie
+        if (status === 'SUBSCRIBED') void catchUp();
+        else if (status === 'CLOSED' && leagueChannel === channel) leagueChannel = null;
+      });
+    leagueChannel = channel;
+  }
+
+  /** v409: chmura zgubiła coś, co to urządzenie ma (np. równoczesny zapis z dwóch telefonów) → dopisz. */
+  function healCloud(cloudPayload) {
+    if (!currentUser || !cloudPayload || isEmptyLeaguePayload(cloudPayload)) return;
+    const local = getLeagueState();
+    if (!hasEntitiesMissingIn({ ...cloudPayload, tombstones: mergeTombstoneMaps(local?.tombstones, cloudPayload.tombstones) }, local)) return;
+    markUnsent();
+    schedulePush();
+  }
+
+  /** v409: kibic dostaje dokładnie stan z chmury — przy pierwszym wczytaniu i gdy ma coś, czego chmura nie zna. */
+  function applySpectatorRow(row) {
+    const local = getLeagueState();
+    const extras = !isEmptyLeaguePayload(local) && hasEntitiesMissingIn(row.payload, local);
+    const merge = spectatorReplaced && !extras;
+    if (extras) {
+      try { localStorage.setItem(BACKUP_KEY, JSON.stringify({ at: Date.now(), league: local })); } catch (_) {}
+    }
+    applyingRemoteLeague = true;
+    try {
+      hooks.applyLeagueState(row.payload, { merge, cloudSync: true });
+      spectatorReplaced = true;
+      processedUpdatedAtMs = parseCloudTime(row.updated_at);
+      markLeagueSynced();
+      setSyncMeta({
+        leagueCloudUpdatedAt: row.updated_at,
+        lastLeaguePulledAt: Date.now(),
+        leagueLocalUpdatedAt: processedUpdatedAtMs,
+      });
+    } finally {
+      applyingRemoteLeague = false;
+    }
+    if (hooks.onLeagueStateApplied) hooks.onLeagueStateApplied();
+    return true;
+  }
+
+  /**
+   * v409: doprowadza urządzenie do zgodności z chmurą — wysyła zaległe zmiany, potem pobiera nowsze.
+   * Działa też bez logowania (kibic). Bez zmian w chmurze kosztuje jedno małe zapytanie o updated_at.
+   */
+  async function catchUp() {
+    if (catchUpRunning || applyingRemoteLeague || !hooks?.applyLeagueState || !isConfigured() || !navigator.onLine) return false;
+    if (!getClient()) return false;
+    catchUpRunning = true;
+    try {
+      subscribeLeagueUpdates();
+      if (currentUser && hasUnsentChanges()) {
+        await flushPush();
+        return true;
+      }
+      const row = await pullFromLeague();
+      let applied = false;
+      if (row?.payload && (parseCloudTime(row.updated_at) !== processedUpdatedAtMs || (isReadOnlyDevice() && !spectatorReplaced))) {
+        if (isReadOnlyDevice()) {
+          applied = applySpectatorRow(row);
+        } else {
+          applyingRemoteLeague = true;
+          try {
+            applied = applyLeagueRowFromCloud(row, getLeagueState(), getSyncMeta());
+          } finally {
+            applyingRemoteLeague = false;
+          }
+          processedUpdatedAtMs = parseCloudTime(row.updated_at);
+          healCloud(row.payload);
+        }
+      }
+      if (currentUser && (syncStatus === 'error' || syncStatus === 'offline')) setStatus('synced');
+      return applied;
+    } catch (_) {
+      return false;
+    } finally {
+      catchUpRunning = false;
+    }
+  }
+
+  function startAutoSync() {
+    if (pollTimer) return;
+    void catchUp();
+    pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void catchUp();
+    }, POLL_MS);
   }
 
   function subscribeLeagueRealtime() {
@@ -523,18 +697,16 @@
 
   /** Przywróć chmurę z bogatszego localStorage (np. admin po przypadkowym nadpisaniu). */
   async function tryRestoreLeagueFromLocalBeforeSync() {
-    if (!hooks?.getLeagueState) return false;
-    const localLeague = getLeagueState();
+    if (!hooks?.getLeagueState || !currentUser) return false;
     const leagueRow = await pullFromLeague();
-    const localScore = leagueRichness(localLeague);
     const cloudScore = leagueRichness(leagueRow?.payload);
-    if (localScore <= cloudScore || localScore < 200) return false;
-    await pushToLeague(localLeague, { force: true });
-    setSyncMeta({
-      leagueCloudUpdatedAt: leagueRow?.updated_at || null,
-      lastLeaguePushedAt: Date.now(),
-      leagueLocalUpdatedAt: Date.now(),
-    });
+    const score = leagueRichness(getLeagueState());
+    if (score <= cloudScore || score < 200) return false;
+    // v409: najpierw dołącz wszystko z chmury — dawniej stara kopia zastępowała ją w całości (ginęły nowe mecze)
+    if (leagueRow?.payload) await mergeLeagueFromCloud();
+    const localLeague = getLeagueState();
+    if (leagueRichness(localLeague) <= cloudScore) return false;
+    await pushToLeague(localLeague);
     if (hooks.onLeagueStateApplied) hooks.onLeagueStateApplied();
     return true;
   }
@@ -860,6 +1032,7 @@
     if (!hooks?.getState && !hooks?.getLeagueState) return;
     if (!navigator.onLine) {
       setStatus('offline');
+      scheduleRetry();
       return;
     }
     clearTimeout(pushTimer);
@@ -909,13 +1082,18 @@
 
   async function flushPush(opts = {}) {
     if (!currentUser) return;
-    if (applyingRemoteLeague) return;
+    if (applyingRemoteLeague) {
+      scheduleRetry();
+      return;
+    }
     if (!hooks?.getState && !hooks?.getLeagueState) return;
     if (!navigator.onLine) {
       setStatus('offline');
+      scheduleRetry();
       return;
     }
     setStatus('syncing');
+    const seq = mutationSeq;
     try {
       const merged = await mergeLeagueFromCloud();
       if (hooks?.getLeagueState) {
@@ -926,10 +1104,12 @@
         }
       }
       await pushToCloud(currentUser.id, getUserState());
+      markSent(seq);
       setStatus('synced');
       if (merged && hooks.onLeagueStateApplied) hooks.onLeagueStateApplied();
     } catch (err) {
       setStatus('error', err.message || 'Błąd zapisu');
+      scheduleRetry();
       throw err;
     }
   }
@@ -941,6 +1121,7 @@
       if (scope === 'all' || scope === 'user') patch.userLocalUpdatedAt = now;
       if (scope === 'all' || scope === 'league') patch.leagueLocalUpdatedAt = now;
     }
+    if (mutation && currentUser) markUnsent();
     setSyncMeta(patch);
   }
 
@@ -966,6 +1147,7 @@
     if (!sb || !hooks?.getRefereeGuestPush) return;
     if (!navigator.onLine) {
       setStatus('offline');
+      scheduleRetry();
       return;
     }
     setStatus('syncing');
@@ -983,9 +1165,11 @@
       });
       if (error) throw error;
       setSyncMeta({ lastLeaguePushedAt: Date.now(), leagueCloudUpdatedAt: data || null });
+      markSent(mutationSeq);
       setStatus('synced');
     } catch (err) {
       setStatus('error', err.message || 'Błąd zapisu meczu');
+      scheduleRetry();
     }
   }
 
@@ -1085,6 +1269,8 @@
     syncLeagueForSpectator,
     subscribeSpectatorLeague,
     refreshLeagueFromCloud,
+    catchUp,
+    startAutoSync,
     tryRestoreLeagueFromLocal: tryRestoreLeagueFromLocalBeforeSync,
     schedulePush,
     flushPush,

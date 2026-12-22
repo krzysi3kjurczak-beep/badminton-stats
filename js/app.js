@@ -21622,6 +21622,7 @@ content?.addEventListener('click', async e => {
   if (e.target.closest('[data-action="choose-role-spectator"]')) {
     rolePickerOpen = false;
     setSessionRole('spectator');
+    if (typeof BadmintonCloud !== 'undefined') void BadmintonCloud.catchUp?.();
     currentTab = 'matches';
     statsSubView = null;
     profileOpen = false;
@@ -24315,6 +24316,7 @@ async function bootstrap() {
         getLeagueState: exportLeagueState,
         getRefereeGuestPush: getRefereeGuestPushPayload,
         getUserState: exportUserState,
+        isReadOnly: () => isSpectatorMode() && !isRefereeLeaguePushActive(),
         applyState: applyPersistedState,
         applyLeagueState,
         applyUserState,
@@ -24462,13 +24464,15 @@ async function bootstrap() {
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
-      if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.getUser()) return;
-      void BadmintonCloud.refreshLeagueFromCloud?.();
+      if (typeof BadmintonCloud === 'undefined') return;
+      void BadmintonCloud.catchUp?.();
     });
     window.addEventListener('online', () => {
-      if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.getUser()) return;
-      void BadmintonCloud.refreshLeagueFromCloud?.();
+      if (typeof BadmintonCloud === 'undefined') return;
+      void BadmintonCloud.catchUp?.();
     });
+    // v409: także kibic bez konta — wcześniej z zapisanymi meczami nigdy nie pytał chmury o nowsze
+    if (typeof BadmintonCloud !== 'undefined') BadmintonCloud.startAutoSync?.();
 
     if (userSession.notifications) {
       void refreshPushSubscriptionIfEnabled().then(() => {
