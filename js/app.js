@@ -1325,7 +1325,7 @@ function mergePlanNotifications(local, remote) {
     }
     // v375: przeczytane / nieprzeczytane / usunięte — wygrywa późniejszy znacznik z obu stron
     const latest = k => Math.max(n[k] || 0, prev[k] || 0) || null;
-    const marks = { readAt: latest('readAt'), unreadAt: latest('unreadAt'), deletedAt: latest('deletedAt') };
+    const marks = { readAt: latest('readAt'), unreadAt: latest('unreadAt'), deletedAt: latest('deletedAt'), heartAt: latest('heartAt') };
     const pushRelayedAt = n.pushRelayedAt || prev.pushRelayedAt || undefined;
     const merged = (n.createdAt || 0) >= (prev.createdAt || 0) ? { ...n, ...marks } : { ...prev, ...marks };
     if (pushRelayedAt) merged.pushRelayedAt = pushRelayedAt;
@@ -3220,7 +3220,7 @@ function buildNotifPushData(notif) {
   return data;
 }
 
-function queueLeagueNotification({ playerIds, type, sessionId, matchId, token, joinToken, fromPlayerId, joinPlayerId, dedupeKey, meta }) {
+function queueLeagueNotification({ playerIds, type, sessionId, matchId, token, joinToken, fromPlayerId, joinPlayerId, dedupeKey, meta, silent = false }) {
   const targetIds = getNotifiablePlayerIds(playerIds);
   if (!targetIds.length) return 0;
   const created = [];
@@ -3251,6 +3251,7 @@ function queueLeagueNotification({ playerIds, type, sessionId, matchId, token, j
   saveState({ immediatePush: true });
   created.forEach(notif => {
     const copy = getPlanNotificationCopy(notif);
+    if (silent) return;
     if (!notif.pushPending) void dispatchPlanPush([notif.playerId], {
       title: copy.title,
       body: copy.body,
@@ -3431,25 +3432,31 @@ function notifyPersonalMatchFinished(m) {
   });
 }
 
-const PERSONAL_DAY_MS = 12 * 60 * 60 * 1000;
-
 /** v366: „Skończyłem na dziś” — tylko przy ostatnim zakończonym meczu dnia i gdy odbiorca w nim nie grał. */
 function getPersonalDoneState(m) {
   const me = getCurrentPlayer();
   const cfg = me?.personalNotify;
   if (!cfg?.on || m.status !== 'finished' || isMatchArchive(m)) return null;
-  // tylko w dniu meczu (po północy przycisk znika) i przy ostatnim meczu tego dnia z udziałem tego konta
-  if (m.date !== localIsoDate()) return null;
+  // v380: z każdego zakończonego meczu dnia, ale raz na dzień; po kolejnych meczach — „jednak grałem dalej”
+  const today = localIsoDate();
+  if (m.date !== today) return null;
   const plays = x => getMatchPlayerIds(x).some(id => planPlayerIdEq(id, me.id));
   if (!plays(m)) return null;
-  const today = matches.filter(x => plays(x) && x.date === m.date);
-  if (today.some(x => x.status !== 'finished' || (x.createdAt || 0) > (m.createdAt || 0))) return null;
-  const tos = getPersonalRecipients(cfg).filter(id => !getMatchPlayerIds(m).some(x => planPlayerIdEq(x, id))).map(getPlayer);
+  const day = matches.filter(x => plays(x) && x.date === today);
+  if (day.some(x => x.status !== 'finished')) return null;
+  const tos = getPersonalRecipients(cfg).filter(id => !day.some(x => getMatchPlayerIds(x).some(p => planPlayerIdEq(p, id)))).map(getPlayer);
   if (!tos.length) return null;
-  const won = today.filter(x => x.result === 'win' && getWinningTeamIds(x)?.some(id => planPlayerIdEq(id, me.id))).length;
-  const lost = today.filter(x => x.result === 'win').length - won;
-  const sent = planNotifications.some(n => n.type === 'personal_done' && planPlayerIdEq(n.fromPlayerId, me.id) && today.some(x => Number(x.id) === Number(n.matchId)));
-  return { me, tos, won, lost, drawn: today.length - won - lost, sent };
+  const lastSent = planNotifications
+    .filter(n => (n.type === 'personal_done' || n.type === 'personal_more') && planPlayerIdEq(n.fromPlayerId, me.id) && n.meta?.date === today)
+    .reduce((t, n) => Math.max(t, n.createdAt || 0), 0);
+  const fresh = lastSent ? day.filter(x => (x.createdAt || 0) > lastSent) : day;
+  if (!fresh.length) return null;
+  const tally = list => {
+    const won = list.filter(x => x.result === 'win' && getWinningTeamIds(x)?.some(id => planPlayerIdEq(id, me.id))).length;
+    const lost = list.filter(x => x.result === 'win').length - won;
+    return { won, lost, drawn: list.length - won - lost };
+  };
+  return { me, tos, more: !!lastSent, count: fresh.length, ...tally(fresh), lastId: Math.max(...fresh.map(x => Number(x.id))) };
 }
 
 function localIsoDate(d = new Date()) {
@@ -3464,9 +3471,7 @@ function renderPersonalDoneButton(m) {
   const s = getPersonalDoneState(m);
   if (!s) return '';
   const name = escAttr(joinPolishList(s.tos.map(p => p.displayName)));
-  return s.sent
-    ? `<button class="personal-done personal-done--sent" type="button" disabled>${CHECK_SMALL_ICON}<span>Wysłano: ${name} ${s.tos.length > 1 ? 'wiedzą' : 'wie'}, że to koniec na dziś</span></button>`
-    : `<button class="personal-done" data-action="personal-done" data-match-id="${m.id}" type="button">${HEART_ICON}<span>Koniec na dziś — powiadom: ${name}</span></button>`;
+  return `<button class="personal-done" data-action="personal-done" data-match-id="${m.id}" type="button">${HEART_ICON}<span>Koniec na dziś — powiadom: ${name}</span></button>`;
 }
 
 document.addEventListener('click', e => {
@@ -3474,11 +3479,36 @@ document.addEventListener('click', e => {
   if (!btn) return;
   const m = matches.find(x => Number(x.id) === Number(btn.dataset.matchId));
   const s = m && getPersonalDoneState(m);
-  if (!s || s.sent) return;
-  s.tos.forEach(to => queuePersonal(m, 'personal_done', s.me.id, to.id, 'done', { won: s.won, lost: s.lost, drawn: s.drawn }));
+  if (!s) return;
+  const type = s.more ? 'personal_more' : 'personal_done';
+  const meta = { won: s.won, lost: s.lost, drawn: s.drawn, count: s.count, date: localIsoDate() };
+  s.tos.forEach(to => queuePersonal(m, type, s.me.id, to.id, `${type}-${s.lastId}`, meta));
+  // potwierdzenie w centrum powiadomień wysyłającego (bez pusha)
+  queueLeagueNotification({
+    playerIds: [s.me.id], type: 'personal_sent', matchId: m.id, fromPlayerId: s.me.id, silent: true,
+    dedupeKey: `pers-sent-${type}-${s.lastId}`, meta: { to: s.tos.map(p => p.id), more: s.more },
+  });
   showToast('Wysłano', 'success');
   render();
 });
+
+/** v380: serduszko od adresata „koniec na dziś” → powiadomienie dla wysyłającego. */
+function canHeartNotif(n) {
+  return !!n && (n.type === 'personal_done' || n.type === 'personal_more') && planPlayerIdEq(n.playerId, userSession.playerId) && !!n.fromPlayerId;
+}
+
+function sendPersonalHeart(notifId) {
+  const n = planNotifications.find(x => Number(x.id) === Number(notifId));
+  if (!canHeartNotif(n) || n.heartAt) return false;
+  n.heartAt = Date.now();
+  if (!isNotifRead(n)) n.readAt = n.heartAt;
+  queueLeagueNotification({
+    playerIds: [n.fromPlayerId], type: 'personal_heart', matchId: n.matchId, fromPlayerId: userSession.playerId,
+    dedupeKey: `pers-heart-${n.id}`, meta: { v: Math.floor(Math.random() * 60) },
+  });
+  showToast('Wysłano serduszko ❤️', 'success');
+  return true;
+}
 
 const PERSONAL_TEXTS = {
   personal_done: { title: '🏠 {N} skończył grać', texts: ['{N} skończył grać i wraca do domu. {b}'] },
@@ -3489,15 +3519,18 @@ const PERSONAL_TEXTS = {
   personal_match_lost: { title: '😢 {N} przegrał mecz', texts: ['{N} jest smutny, bo przegrał mecz {s}.', '{N} przegrał mecz {s}. Przyda się przytulas.', '{N} przegrał {s}, ale walczył do końca.'] },
   personal_match_draw: { title: '🤝 Remis', texts: ['{N} zremisował {s}. Ani smutny, ani wesoły.'] },
   personal_achievement: { title: '🎖️ {N} ma nowe osiągnięcie', texts: ['{N} zdobył: {a}. Pochwal go!'] },
+  personal_more: { title: '🏸 {N} jednak grał dalej', texts: ['{N} nie mógł się powstrzymać i zagrał jeszcze {c}. {b} Prawdziwy zapaleniec!', 'Jeszcze {c}! {N} ma niespożytą energię. {b}', '{N} dorzucił jeszcze {c}. {b} Teraz już naprawdę wraca.'] },
+  personal_heart: { title: '❤️ {N} przesyła serduszko', texts: ['{N} przesyła Ci serduszko za dzisiejszą grę.', '{N} kibicuje Ci z daleka ❤️', 'Serduszko od: {N}. Ktoś jest z Ciebie dumny.'] },
+  personal_sent: { title: '💌 Powiadomienie wysłane', texts: ['{T} {wie}, że {k}.'] },
 };
 
-function personalDayBalance({ won = 0, lost = 0, drawn = 0 }) {
+function personalDayBalance({ won = 0, lost = 0, drawn = 0, more = false }) {
   const parts = [
     won && `${won} ${plCountLabel(won, { one: 'wygrany mecz', few: 'wygrane mecze', many: 'wygranych meczów' })}`,
     lost && `${lost} ${plCountLabel(lost, { one: 'przegrany', few: 'przegrane', many: 'przegranych' })}`,
     drawn && `${drawn} ${plCountLabel(drawn, { one: 'remis', few: 'remisy', many: 'remisów' })}`,
   ].filter(Boolean);
-  return parts.length ? `Dziś: ${parts.join(', ')}.` : '';
+  return parts.length ? `${more ? 'Bilans' : 'Dziś'}: ${parts.join(', ')}.` : '';
 }
 
 function getPersonalNotificationCopy(n) {
@@ -3508,7 +3541,11 @@ function getPersonalNotificationCopy(n) {
     .replace('{N}', getPlayerName(n.fromPlayerId))
     .replace('{n}', meta.n ?? '')
     .replace('{s}', meta.score || '')
-    .replace('{b}', personalDayBalance(meta))
+    .replace('{b}', personalDayBalance({ ...meta, more: n.type === 'personal_more' }))
+    .replace('{c}', meta.count > 1 ? `${meta.count} ${plCountLabel(meta.count, { one: 'mecz', few: 'mecze', many: 'meczów' })}` : 'jeden mecz')
+    .replace('{T}', joinPolishList((meta.to || []).map(id => getPlayerName(id))))
+    .replace('{wie}', (meta.to || []).length > 1 ? 'wiedzą' : 'wie')
+    .replace('{k}', meta.more ? 'grałeś jeszcze dalej' : 'na dziś koniec gry')
     .replace('{a}', a ? `${a.icon} ${a.title}` : 'nową odznakę');
   const text = n.type === 'personal_match_won' && meta.finally
     ? '{N} wreszcie wygrał! Mecz {s}.'
@@ -4180,6 +4217,7 @@ async function showLocalPlanPush(notif) {
   if (!userSession.notifications || !userSession.loggedIn) return;
   if (!isPushDeliveryOn()) return;
   if (!shouldDeliverNotificationToPlayer(notif.type, notif.playerId)) return;
+  if (notif.type === 'personal_sent') return; // tylko w centrum, bez dźwięku na telefonie
   if (typeof BadmintonPush === 'undefined') return;
   if (Notification.permission !== 'granted') return;
   if (BadmintonPush.wasShown(notif.id)) return;
@@ -4563,6 +4601,7 @@ function renderNotifCenterPanel() {
           <span class="notif-center__item-text">${copy.bannerHtml}</span>
           <span class="notif-center__item-time">${formatNotifRelativeTime(n.createdAt)}</span>
         </span>
+        ${canHeartNotif(n) && !notifListSelectMode ? `<span class="notif-heart${n.heartAt ? ' notif-heart--sent' : ''}" role="button" tabindex="0" data-action="notif-heart" data-notif-id="${n.id}" aria-label="${n.heartAt ? 'Serduszko wysłane' : 'Wyślij serduszko'}">${HEART_ICON}</span>` : ''}
         ${read || notifListSelectMode ? '' : '<span class="notif-center__dot" aria-label="Nowe"></span>'}
       </button>`;
     }).join('')
@@ -4602,6 +4641,12 @@ function runEnvelopeAction(btn, fn) {
 }
 
 function handleNotifUiClick(e) {
+  const heart = e.target.closest('[data-action="notif-heart"]');
+  if (heart) {
+    e.stopPropagation();
+    if (sendPersonalHeart(heart.dataset.notifId)) refreshNotifCenterUi();
+    return;
+  }
   if (e.target.closest('[data-action="open-notif-float"]')) {
     if (suppressNextClick) {
       suppressNextClick = false;
@@ -4879,15 +4924,32 @@ function openPlanNotification(notifId) {
 const PENDING_NOTIF_KEY = 'badminton-pending-notif';
 
 function parseNotifFromUrl() {
-  const id = parseInt(new URLSearchParams(window.location.search).get('notif') || '', 10);
+  const params = new URLSearchParams(window.location.search);
+  const id = parseInt(params.get('notif') || '', 10);
   if (!id) return;
+  if (params.get('heart') === '1') {
+    try { sessionStorage.setItem(PENDING_HEART_KEY, String(id)); } catch (_) {}
+  }
   try { sessionStorage.setItem(PENDING_NOTIF_KEY, JSON.stringify({ id, at: Date.now() })); } catch (_) {}
   const url = new URL(window.location.href);
   url.searchParams.delete('notif');
+  url.searchParams.delete('heart');
   window.history.replaceState({}, document.title, url.pathname + url.search);
 }
 
+const PENDING_HEART_KEY = 'badminton-pending-heart';
+
+function resolvePendingHeart() {
+  const id = Number(sessionStorage.getItem(PENDING_HEART_KEY) || 0);
+  if (!id || !userSession.loggedIn || userSession.playerId == null) return;
+  if (!planNotifications.some(x => Number(x.id) === id)) return;
+  sessionStorage.removeItem(PENDING_HEART_KEY);
+  sendPersonalHeart(id);
+  render();
+}
+
 function resolvePendingNotifOpen() {
+  resolvePendingHeart();
   let p = null;
   try { p = JSON.parse(sessionStorage.getItem(PENDING_NOTIF_KEY) || 'null'); } catch (_) {}
   if (!p) return;
@@ -4897,6 +4959,11 @@ function resolvePendingNotifOpen() {
 }
 
 navigator.serviceWorker?.addEventListener('message', e => {
+  if (e.data?.type === 'heart-notif' && e.data.notifId) {
+    try { sessionStorage.setItem(PENDING_HEART_KEY, String(e.data.notifId)); } catch (_) {}
+    resolvePendingHeart();
+    return;
+  }
   if (e.data?.type !== 'open-notif' || !e.data.notifId) return;
   try { sessionStorage.setItem(PENDING_NOTIF_KEY, JSON.stringify({ id: Number(e.data.notifId), at: Date.now() })); } catch (_) {}
   resolvePendingNotifOpen();

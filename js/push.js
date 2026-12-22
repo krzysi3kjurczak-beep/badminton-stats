@@ -65,6 +65,8 @@
       icon: 'icons/icon-192.png',
       badge: 'icons/icon-192.png',
       data,
+      actions: data.notifType === 'personal_done' || data.notifType === 'personal_more'
+        ? [{ action: 'heart', title: '❤️ Wyślij serduszko' }] : [],
     });
     return true;
   }

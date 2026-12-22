@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v379';
+const CACHE = 'badminton-stats-v380';
 
 const ASSETS = [
   './',
@@ -65,6 +65,9 @@ self.addEventListener('push', event => {
       badge: 'icons/icon-192.png',
       tag,
       data,
+      // v380: odpowiedź serduszkiem prosto z powiadomienia „koniec na dziś”
+      actions: data.notifType === 'personal_done' || data.notifType === 'personal_more'
+        ? [{ action: 'heart', title: '❤️ Wyślij serduszko' }] : [],
     }),
   );
 });
@@ -76,6 +79,20 @@ self.addEventListener('notificationclick', event => {
   if (data.url) url = data.url;
   else if (data.planToken) url = new URL(`./?plan=${encodeURIComponent(data.planToken)}`, self.location).href;
   else if (data.matchId) url = new URL(`./?match=${data.matchId}`, self.location).href;
+  if (event.action === 'heart' && data.notifId) {
+    const heartUrl = new URL(`./?notif=${data.notifId}&heart=1`, self.location).href;
+    event.waitUntil(
+      clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+        const client = list.find(c => 'focus' in c);
+        if (client) {
+          client.postMessage({ type: 'heart-notif', notifId: data.notifId });
+          return client.focus();
+        }
+        if (clients.openWindow) return clients.openWindow(heartUrl);
+      }),
+    );
+    return;
+  }
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
       for (const client of list) {
