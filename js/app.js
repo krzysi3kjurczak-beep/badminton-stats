@@ -14060,20 +14060,12 @@ function renderAdminBugs() {
   const list = getAdminBugReports();
   const ids = list.map(n => Number(n.id));
   adminBugsSelected = new Set([...adminBugsSelected].filter(id => ids.includes(id)));
-  const sel = adminBugsSelected.size;
-  const all = sel && sel === list.length;
   return `
     <div class="profile-panel sub-screen admin-archive admin-bugs">
       <div class="back-bar"><button class="back-btn" data-action="admin-bugs-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Profil</button></div>
       <h2 class="admin-archive__title">${BUG_ICON}<span>Zgłoszone błędy</span></h2>
       ${list.length ? `
-      <div class="admin-bugs__bar">
-        <span class="admin-bugs__count">${sel ? `${sel} ${plCountLabel(sel, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}` : `${list.length} ${plCountLabel(list.length, { one: 'zgłoszenie', few: 'zgłoszenia', many: 'zgłoszeń' })}`}</span>
-        <div class="admin-bugs__tools">
-          <button type="button" class="notif-tool" data-action="admin-bugs-all">${all ? 'Odznacz' : 'Zaznacz wszystkie'}</button>
-          ${sel ? `<button type="button" class="notif-tool notif-tool--danger" data-action="admin-bugs-delete">${TRASH_ICON}<span>Usuń</span></button>` : `<button type="button" class="notif-tool" data-action="admin-bugs-clear">${BROOM_ICON}<span>Wyczyść</span></button>`}
-        </div>
-      </div>
+      ${renderAdminBugsBar(list)}
       <p class="admin-bugs__hint">Dotknij zgłoszenia, aby je zaznaczyć. Usuń te, które są już zrobione.</p>
       ${list.map(n => {
         const on = adminBugsSelected.has(Number(n.id));
@@ -14084,6 +14076,28 @@ function renderAdminBugs() {
         </button>`;
       }).join('')}` : '<p class="match-detail__empty">Brak zgłoszeń. Wszystko zrobione!</p>'}
     </div>`;
+}
+
+function renderAdminBugsBar(list) {
+  const sel = adminBugsSelected.size;
+  const all = sel && sel === list.length;
+  return `
+      <div class="admin-bugs__bar">
+        <span class="admin-bugs__count">${sel ? `${sel} ${plCountLabel(sel, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}` : `${list.length} ${plCountLabel(list.length, { one: 'zgłoszenie', few: 'zgłoszenia', many: 'zgłoszeń' })}`}</span>
+        <div class="admin-bugs__tools">
+          <button type="button" class="notif-tool" data-action="admin-bugs-all">${all ? 'Odznacz' : 'Zaznacz wszystkie'}</button>
+          ${sel ? `<button type="button" class="notif-tool notif-tool--danger" data-action="admin-bugs-delete">${TRASH_ICON}<span>Usuń</span></button>` : `<button type="button" class="notif-tool" data-action="admin-bugs-clear">${BROOM_ICON}<span>Wyczyść</span></button>`}
+        </div>
+      </div>`;
+}
+
+/** v423: zaznaczanie bez przerysowania całego ekranu — tylko klasy i pasek narzędzi. */
+function updateAdminBugsSelectionDOM() {
+  document.querySelectorAll('.admin-bugs__item').forEach(el => {
+    el.classList.toggle('admin-bugs__item--on', adminBugsSelected.has(Number(el.dataset.bugId)));
+  });
+  const bar = document.querySelector('.admin-bugs__bar');
+  if (bar) bar.outerHTML = renderAdminBugsBar(getAdminBugReports());
 }
 
 function markAdminBugsDone(ids) {
@@ -20214,6 +20228,18 @@ async function executeAdminUnlock(useBiometric) {
   }
   render();
   if (!adminPanelUnlocked) requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
+  else scrollToAdminPanel(); // v423: po odblokowaniu widok sam jedzie do panelu
+}
+
+function scrollToAdminPanel() {
+  requestAnimationFrame(() => setTimeout(() => {
+    // scrollIntoView nie przewija przy overflow-x: clip na html/body — liczymy pozycję sami
+    const el = document.querySelector('.admin-panel--open');
+    if (!el) return;
+    const bar = document.querySelector('.top-bar')?.getBoundingClientRect().bottom || 0;
+    const top = el.getBoundingClientRect().top + window.scrollY - bar - 12;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }, 380)); // po schowaniu klawiatury PIN-u
 }
 
 function downloadLeagueBackup() {
@@ -20263,6 +20289,7 @@ document.addEventListener('click', e => {
   } else if (action === 'admin-archive-back') {
     adminArchiveOpen = false;
     render();
+    scrollToAdminPanel();
   } else if (action === 'admin-bugs-open') {
     if (!adminPanelUnlocked) return;
     adminBugsOpen = true;
@@ -20272,14 +20299,15 @@ document.addEventListener('click', e => {
   } else if (action === 'admin-bugs-back') {
     adminBugsOpen = false;
     render();
+    scrollToAdminPanel();
   } else if (action === 'admin-bugs-toggle') {
     const id = Number(el.dataset.bugId);
     if (adminBugsSelected.has(id)) adminBugsSelected.delete(id); else adminBugsSelected.add(id);
-    render();
+    updateAdminBugsSelectionDOM();
   } else if (action === 'admin-bugs-all') {
     const ids = getAdminBugReports().map(n => Number(n.id));
     adminBugsSelected = adminBugsSelected.size === ids.length ? new Set() : new Set(ids);
-    render();
+    updateAdminBugsSelectionDOM();
   } else if (action === 'admin-bugs-delete') {
     markAdminBugsDone([...adminBugsSelected]);
   } else if (action === 'admin-bugs-clear') {
