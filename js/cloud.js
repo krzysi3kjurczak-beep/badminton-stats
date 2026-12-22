@@ -234,8 +234,8 @@
   const entityStamp = x => Number(x?.updatedAt) || 0;
 
   /** v409: czy `source` ma mecz, zawodnika lub drużynę, których `target` nie ma (z pominięciem usuniętych). */
-  function hasEntitiesMissingIn(target, source, { orNewer = false } = {}) {
-    return TOMBSTONE_KINDS.some(kind => {
+  function hasEntitiesMissingIn(target, source, { orNewer = false, kinds = TOMBSTONE_KINDS } = {}) {
+    return kinds.some(kind => {
       const have = new Map((target?.[kind] || []).map(x => [String(x.id), entityStamp(x)]));
       const deleted = target?.tombstones?.[kind] || {};
       return (source?.[kind] || []).some(x => {
@@ -538,11 +538,20 @@
     leagueChannel = channel;
   }
 
-  /** v409: chmura zgubiła coś, co to urządzenie ma (np. równoczesny zapis z dwóch telefonów) → dopisz. */
+  /**
+   * v409: chmura zgubiła mecz, który to urządzenie ma (np. równoczesny zapis z dwóch telefonów) → dopisz.
+   * v410: tylko mecze (zawodnicy i drużyny mogą zniknąć przez scalenie gościa bez wpisu o usunięciu —
+   * stary telefon by ich wskrzeszał) i najwyżej raz na HEAL_MIN_MS, żeby dwa urządzenia nie dosyłały sobie w kółko.
+   */
+  const HEAL_MIN_MS = 5 * 60 * 1000;
+  let lastHealAt = 0;
   function healCloud(cloudPayload) {
     if (!currentUser || !cloudPayload || isEmptyLeaguePayload(cloudPayload)) return;
+    if (Date.now() - lastHealAt < HEAL_MIN_MS) return;
     const local = getLeagueState();
-    if (!hasEntitiesMissingIn({ ...cloudPayload, tombstones: mergeTombstoneMaps(local?.tombstones, cloudPayload.tombstones) }, local)) return;
+    const target = { ...cloudPayload, tombstones: mergeTombstoneMaps(local?.tombstones, cloudPayload.tombstones) };
+    if (!hasEntitiesMissingIn(target, local, { kinds: ['matches'] })) return;
+    lastHealAt = Date.now();
     markUnsent();
     schedulePush();
   }
