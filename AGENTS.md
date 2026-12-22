@@ -6,7 +6,7 @@
 PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 
 - **Live:** https://krzysi3kjurczak-beep.github.io/badminton-stats/
-- **Cache:** `badminton-stats-v405` (`sw.js` + `APP_CACHE_VER` w `index.html`)
+- **Cache:** `badminton-stats-v406` (`sw.js` + `APP_CACHE_VER` w `index.html`)
 - **Dane:** `STATE_VERSION = 27` w `js/app.js`
 
 ## Pliki kluczowe
@@ -46,6 +46,7 @@ PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 - **v402:** ekran nie gaśnie przy meczu/secie na żywo (`syncWakeLock`); cofnięcie punktu strzałką lub przesunięciem wyniku w dół (`undoLastLivePoint`); „Ty kontra …” na profilu rywala → Konfrontacja (`openRivalH2H`, wstecz do rywala); `monthly_summary` za poprzedni miesiąc tylko przy rozegranych meczach
 - **Ikona (v403):** `icon-*.png` pełny kwadrat z tłem, osobne `icon-maskable-*`; profil: karta Bezpieczeństwo zawsze pod imieniem; pusta lista planów z przyciskiem „Zaplanuj grę”
 - **Instalacja (v405):** pływający baner `#pwa-install` dla zalogowanych w przeglądarce (krzyżyk = do końca sesji) → okno `#install-sheet`; po instalacji Android otwiera aplikację (`openInstalledAppNow`). SW bez przeładowań (v404)
+- **Profil (v406):** karta Forma (`renderFormCard`) pod miejscem w rankingu (sam numer), u zawodnika i drużyny; lider rankingu = złota obwódka wiersza
 - **Pomysły odłożone:** serwis zwycięzcy seta (pytać przy propozycjach)
 
 ## Pułapki

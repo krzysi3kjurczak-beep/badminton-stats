@@ -9,7 +9,7 @@
     #boot-cover[hidden]{display:none}
     #boot-cover.boot-cover--out{opacity:0;pointer-events:none}
     .boot-cover__mark{position:relative;width:min(200px,52vw);aspect-ratio:1}
-    .boot-cover__mark img{display:block;width:100%;height:100%}
+    .boot-cover__mark img{display:block;width:100%;height:100%;border-radius:22%}
     .boot-cover__ring{position:absolute;inset:-7%;width:114%;height:114%;overflow:visible;opacity:0;animation:boot-ring-in .3s ease .45s forwards}
     .boot-cover__ring rect{fill:none;stroke-width:3.5;stroke-linecap:round}
     .boot-cover__track{stroke:rgba(255,255,255,.07)}
@@ -17,21 +17,21 @@
     @keyframes boot-ring-in{to{opacity:1}}
     @keyframes boot-ring-run{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
   </style>
-  <link rel="preload" as="image" href="icons/logo-hero.png?v=244" fetchpriority="high">
+  <link rel="preload" as="image" href="icons/icon-512.png?v=403" fetchpriority="high">
   <meta name="description" content="Statystyki meczów badmintonowych">
   <title>Badminton App</title>
-  <link rel="manifest" href="manifest.json?v=405">
-  <link rel="icon" href="favicon.ico?v=405" sizes="any">
-  <link rel="icon" href="icons/icon-32.png?v=405" type="image/png" sizes="32x32">
-  <link rel="icon" href="icons/icon-16.png?v=405" type="image/png" sizes="16x16">
-  <link rel="apple-touch-icon" href="icons/icon-180.png?v=405">
-  <link rel="stylesheet" href="css/styles.css?v=405">
+  <link rel="manifest" href="manifest.json?v=406">
+  <link rel="icon" href="favicon.ico?v=406" sizes="any">
+  <link rel="icon" href="icons/icon-32.png?v=406" type="image/png" sizes="32x32">
+  <link rel="icon" href="icons/icon-16.png?v=406" type="image/png" sizes="16x16">
+  <link rel="apple-touch-icon" href="icons/icon-180.png?v=406">
+  <link rel="stylesheet" href="css/styles.css?v=406">
 </head>
 <body>
   <div id="boot-cover" class="boot-cover" aria-hidden="true">
     <div class="boot-cover__mark">
-      <img class="boot-cover__logo" src="icons/logo-hero.png?v=244" width="200" height="200" alt="" decoding="sync" fetchpriority="high">
-      <svg class="boot-cover__ring" viewBox="0 0 228 228" aria-hidden="true"><rect class="boot-cover__track" x="2" y="2" width="224" height="224" rx="40" pathLength="100"/><rect class="boot-cover__run" x="2" y="2" width="224" height="224" rx="40" pathLength="100"/></svg>
+      <img class="boot-cover__logo" src="icons/icon-512.png?v=403" width="200" height="200" alt="" decoding="sync" fetchpriority="high">
+      <svg class="boot-cover__ring" viewBox="0 0 228 228" aria-hidden="true"><rect class="boot-cover__track" x="2" y="2" width="224" height="224" rx="58" pathLength="100"/><rect class="boot-cover__run" x="2" y="2" width="224" height="224" rx="58" pathLength="100"/></svg>
     </div>
   </div>
   <div id="app" class="app--booting">
@@ -115,13 +115,13 @@
     </div>
   </div>
 
-  <script src="js/config.js?v=405"></script>
+  <script src="js/config.js?v=406"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/cloud.js?v=405"></script>
-  <script src="js/push.js?v=405"></script>
-  <script src="js/app.js?v=405"></script>
+  <script src="js/cloud.js?v=406"></script>
+  <script src="js/push.js?v=406"></script>
+  <script src="js/app.js?v=406"></script>
   <script>
-    const APP_CACHE_VER = '405';
+    const APP_CACHE_VER = '406';
     if ('caches' in window) {
       caches.keys().then(keys => keys
         .filter(k => k.startsWith('badminton-stats-') && k !== 'badminton-stats-v' + APP_CACHE_VER)

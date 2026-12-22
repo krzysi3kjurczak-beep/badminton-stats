@@ -10175,3 +10175,12 @@ body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area
 .pwa-install__title, .pwa-install__sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pwa-install { padding: 10px 8px 10px 12px; }
 .pwa-install__btn { padding: 8px 12px; }
+
+/* v406: odstępy kart w profilu, forma, lider rankingu */
+.player-detail .rival-card, .player-detail .form-card, .team-detail .form-card { margin-top: 14px; }
+.form-card { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; border: 1px solid var(--border); }
+.form-card__label { font-size: 1.15rem; font-weight: 700; }
+.form-card__label--up { color: var(--accent); }
+.form-card__label--down { color: var(--text-secondary); }
+.leaderboard__row--leader { border-color: rgba(245, 200, 66, 0.75); box-shadow: inset 0 0 0 1px rgba(245, 200, 66, 0.35); }
+.boot-cover__logo { border-radius: 22%; }

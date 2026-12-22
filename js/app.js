@@ -10904,6 +10904,41 @@ function renderRivalH2HCard(rivalId) {
     </button>`;
 }
 
+/** v406: forma — 5 ostatnich zakończonych meczów (singiel i debel razem, wszystkie sezony). */
+function renderFormCard(sideOf) {
+  const recent = matches.filter(m => m.status === 'finished' && sideOf(m))
+    .sort(compareMatchesNewestFirst).slice(0, 5);
+  if (!recent.length) return '';
+  const res = recent.map(m => {
+    const side = sideOf(m);
+    const mine = side === 'A' ? m.scoreA : m.scoreB;
+    const opp = side === 'A' ? m.scoreB : m.scoreA;
+    return { mine, opp, r: mine > opp ? 'w' : mine < opp ? 'l' : 'd' };
+  });
+  const wins = res.filter(x => x.r === 'w').length;
+  const draws = res.filter(x => x.r === 'd').length;
+  let streak = 0;
+  while (streak < res.length && res[streak].r === 'w') streak += 1;
+  const score = (wins + draws / 2) / recent.length;
+  const label = recent.length < 3 ? 'Dopiero się rozkręca'
+    : score === 1 ? 'Rewelacyjna forma'
+      : score >= 0.75 ? 'Świetna forma'
+        : score >= 0.55 ? 'Dobra forma'
+          : score >= 0.35 ? 'W kratkę' : 'Czas na przełamanie';
+  const up = score >= 0.55;
+  const sub = `Wygrane ${wins} z ${recent.length}${draws ? ` · ${draws} ${plCountLabel(draws, { one: 'remis', few: 'remisy', many: 'remisów' })}` : ''}${streak >= 2 ? ` · seria ${streak}` : ''}`;
+  return `
+    <div class="profile-card form-card">
+      <span class="rival-card__head">
+        <span class="rival-card__title">Forma</span>
+        <span class="rival-card__season">od najnowszego</span>
+      </span>
+      <span class="form-card__label form-card__label--${up ? 'up' : 'down'}">${label}</span>
+      <span class="rival-card__sub">${sub}</span>
+      <span class="rival-card__recent" aria-label="Ostatnie wyniki">${res.map(x => `<span class="rival-card__res rival-card__res--${x.r}" title="${x.mine}:${x.opp}">${x.mine}:${x.opp}</span>`).join('')}</span>
+    </div>`;
+}
+
 function openRivalH2H(rivalId) {
   resetH2HView();
   h2hEntityView = 'players';
@@ -16002,7 +16037,7 @@ function renderStatsPlayersContent() {
       ? { attrs: `data-action="stats-open-team" data-team-id="${x.team.id}"`, avatar: renderTeamEntityAvatar(x.team, 'avatar-xs') }
       : { attrs: `data-action="stats-open-player" data-player-id="${x.p.id}"`, avatar: renderAvatarHtml(x.p.displayName, getPlayerAvatarUrl(x.p.id), 'avatar-xs') };
     return `
-        <button class="leaderboard__row leaderboard__row--btn" ${who.attrs} type="button">
+        <button class="leaderboard__row leaderboard__row--btn${x.rank === 1 ? ' leaderboard__row--leader' : ''}" ${who.attrs} type="button">
           <span class="leaderboard__rank ${x.rank === 1 ? 'leaderboard__rank--1' : ''}">${x.rank}</span>
           <span class="leaderboard__name">${who.avatar}<span class="leaderboard__who">${escAttr(x.p.displayName)}</span>${x.p.isGuest ? '<span class="leaderboard__guest-tag">gość</span>' : ''}</span>
           <span class="leaderboard__col leaderboard__col--sets leaderboard__sets leaderboard__cell--main"><strong>${st.setsWon}</strong> z ${st.setsPlayed}</span>
@@ -16617,7 +16652,7 @@ function renderRankCard(type, id) {
   const cell = (label, list, entry, format) => `
         <button type="button" class="rank-card__cell" data-action="open-ranking" data-ranking-entity="${type}s" data-stats-format="${format}">
           <span class="rank-card__label">${label}</span>
-          <span class="rank-card__value${entry?.rank === 1 ? ' rank-card__value--1' : ''}">${entry ? `${entry.rank}. <small>z ${list.length}</small>` : '—'}</span>
+          <span class="rank-card__value${entry?.rank === 1 ? ' rank-card__value--1' : ''}">${entry ? `${entry.rank}.` : '—'}</span>
         </button>`;
   let cells;
   if (type === 'team') {
@@ -17448,6 +17483,7 @@ function renderTeamDetail(teamId) {
       <div class="player-grid team-detail__roster">${team.playerIds.map(renderMemberCard).join('')}</div>
 
       ${renderRankCard('team', teamId)}
+      ${renderFormCard(m => teamSideInMatch(teamId, m))}
       ${renderTeamAchievementsCard(teamId)}
 
       ${renderStatsControls({ format: false })}
@@ -17502,6 +17538,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
       ` : ''}
 
       ${spectatorBack ? '' : renderRankCard('player', playerId)}
+      ${renderFormCard(m => playerSideInMatch(Number(playerId), m))}
       ${spectatorBack || isMe ? '' : renderRivalH2HCard(playerId)}
       ${renderPlayerAchievementsCard(playerId)}
 
@@ -24231,8 +24268,11 @@ function syncNavGuards() {
     }
   } else if (want < navGuardDepth) {
     // Zamknięto coś strzałką w aplikacji — zdejmujemy nadmiarowe wpisy, żeby „wstecz” nie było „puste”.
-    const n = navGuardDepth - want;
+    // v406: cofamy tylko po własnych wpisach — nigdy poza aplikację (to wyglądało jak samoczynne przeładowanie)
+    const own = Number(history.state?.bmBack) || 0;
+    const n = Math.min(navGuardDepth - want, own);
     navGuardDepth = want;
+    if (n <= 0) return;
     navPopSuppress++;
     history.go(-n);
   }

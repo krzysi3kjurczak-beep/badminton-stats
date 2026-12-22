@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v405 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v405`; `index.html` → `APP_CACHE_VER = '405'` |
-| **Skrypty** | `js/app.js?v=405`, `js/cloud.js?v=405`, `js/push.js?v=405`, `css/styles.css?v=405` |
+| **Ostatni push** | v406 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v406`; `index.html` → `APP_CACHE_VER = '406'` |
+| **Skrypty** | `js/app.js?v=406`, `js/cloud.js?v=406`, `js/push.js?v=406`, `css/styles.css?v=406` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -507,6 +507,12 @@ notifFloatShownIds, notifFloatTimer
 - Na profilu **innego** zawodnika (zalogowany, nie kibic) karta `renderRivalH2HCard`: bilans wygranych meczów, remisy, sety, 5 ostatnich wyników (zielone/czerwone), w bieżącym sezonie statystyk. Bez wspólnych meczów karty nie ma
 - Dotknięcie → `openRivalH2H`: Statystyki → Konfrontacja z zalogowanym jako pierwszym i rywalem jako drugim; w dolnym menu podświetlają się Statystyki. Przycisk wstecz ma imię rywala, a „wstecz” (także systemowe, `stats-back`) wraca do profilu rywala (`h2hReturnPlayerId`, kasowane w `resetH2HView`)
 
+## Forma i miejsce w rankingu w profilu (v406)
+
+- Pod kartą „Miejsce w rankingu” (sam numer miejsca, bez „z N”; 1. miejsce złote) jest karta **Forma** `renderFormCard(sideOf)` — u zawodnika i u drużyny: 5 ostatnich zakończonych meczów (singiel i debel razem, wszystkie sezony), kolorowe wyniki jak w „Ty kontra …”, ocena (remis = pół wygranej): Rewelacyjna / Świetna / Dobra forma / W kratkę / Czas na przełamanie; mniej niż 3 mecze → „Dopiero się rozkręca”
+- W listach rankingów lider (miejsce 1) ma złotą obwódkę wiersza (`leaderboard__row--leader`)
+- „Ty kontra …” pokazuje się tylko przy wspólnych meczach w wybranym sezonie
+
 ## Podsumowanie miesiąca (v402)
 
 - Po wczytaniu ligi z chmury (`applyLeagueStateUiFromCloud` → po 3 s `maybeQueueMonthlySummary`, raz na sesję) zalogowany zawodnik dostaje powiadomienie `monthly_summary` za **poprzedni miesiąc** — **tylko jeśli rozegrał w nim choć jeden mecz**. Powtórce zapobiega sprawdzenie, czy w `planNotifications` jest już takie powiadomienie (także usunięte — usuwanie jest miękkie)
@@ -811,6 +817,7 @@ matchSeriesExpanded: Set<seriesId>
 | v403 | Nowa ikona aplikacji (pełne tło, osobna maskable dla Androida, favicony); profil: zdjęcie i imię na górze, Bezpieczeństwo pod spodem; pusta lista zaplanowanych gier z przyciskiem „Zaplanuj grę”. |
 | v404 | Link do aplikacji otwiera się raz: bez przeładowań przy zmianie service workera (wcześniej podwójna instalacja i 2 przeładowania), launch_handler w manifeście, linki bez index.html, offline z linkiem z parametrami. |
 | v405 | Pływający baner instalacji dla zalogowanych w przeglądarce → okno instalacji, po instalacji aplikacja otwiera się sama (Android); samouczek z nowymi funkcjami i krokiem instalacji; mały przycisk „Przewodnik” na górze profilu. |
+| v406 | Karta Forma (5 ostatnich meczów) u zawodnika i drużyny; w profilu sam numer miejsca w rankingu; złota obwódka lidera w rankingach; odstęp karty „Ty kontra”; ekran ładowania z nową ikoną dopasowaną do paska; cofanie historii nie wychodzi poza aplikację. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
@@ -851,6 +858,8 @@ matchSeriesExpanded: Set<seriesId>
 26. **Testy lokalne nigdy nie zapisują do produkcji** — przed testem podmień funkcje `BadmintonCloud` na puste (`Promise.resolve(null)`), `dispatchPlanPush` i `showLocalPlanPush` na puste; po teście wyczyść `localStorage`, `sessionStorage`, IndexedDB `badminton-shots`. Niezalogowany naprawdę i tak nie zapisze `league_state` (RLS), ale testowe mecze zostają w `localStorage`
 27. **Zrzut ekranu** — nowy pływający element (dymek, komunikat, okno) dopisz do `SHOT_SKIP_IDS`/`SHOT_SKIP_CLASSES`, inaczej trafi na zdjęcie. Pasek górny jest pomijany, więc go **nie przypinaj** (dawne `pinTopBarForShot` dodawało puste miejsce)
 28. **Wake Lock** — w podglądzie przeglądarki w aplikacji Claude blokada jest odrzucana (`NotAllowedError`); testuj logikę przez podmianę `navigator.wakeLock`, działanie na telefonie
+31. **Ekran ładowania** (`#boot-cover` w `index.html`) używa `icons/icon-512.png` z zaokrągleniem 22% i ramką `rx=58` — przy zmianie ikony zmień oba miejsca
+32. **`syncNavGuards`** cofa historię tylko o własne wpisy (`history.state.bmBack`) — inaczej `history.go(-n)` wychodził poza aplikację i wyglądało to jak samoczynne przeładowanie
 29. **Nowe akcje zaznaczania** — używaj wspólnych `renderSelectAllBar` i `renderNotifTool` w `.shot-tools`; zaznaczenie = zielona obwódka, bez kółek
 30. **Service worker bez przeładowań (v404)** — nie dodawaj `controllerchange → location.reload()` ani osobnego `reg.update()` obok `register('sw.js?v=…')`: to dawało dwie instalacje i 2 przeładowania (link do aplikacji otwierał się 3 razy). HTML/JS/CSS są network-first, więc nowy kod jest i bez przeładowania. Manifest ma `launch_handler: navigate-existing` (Android: link otwiera już działające okno aplikacji). Linki budować przez `getAppShareUrl()` (bez `index.html`)
 21. **Zdjęcia nigdy jako data URL w danych ligi** — zawsze przez `prepareAvatarFromFile` (Storage). Pliki w `avatars` są niezmienne (nazwa = hash); nie nadpisuj ich pod tą samą nazwą
