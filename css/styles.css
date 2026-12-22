@@ -8821,8 +8821,11 @@ body {
   border-color: rgba(255, 146, 72, 0.45);
   color: var(--break);
 }
-.match-hero__row--win { background: rgba(245, 200, 66, 0.08); }
-.match-hero__row--win .match-hero__sets { color: #f5c842; }
+.match-hero__row--win { background: rgba(255, 255, 255, 0.04); }
+.match-hero__row--win .match-hero__sets { color: var(--text-primary); }
+/* v417: złoty tylko, gdy wygrał użytkownik tego telefonu */
+.match-hero__row--mywin { background: rgba(245, 200, 66, 0.08); }
+.match-hero__row--mywin .match-hero__sets { color: #f5c842; }
 .match-hero__row--lose .match-hero__sets,
 .match-hero__row--lose .match-hero__name { color: var(--text-secondary); }
 
@@ -10289,3 +10292,6 @@ html, body { overflow-x: clip; }
 .admin-bugs__head small { color: var(--text-muted); font-size: 0.74rem; }
 .admin-bugs__text { font-size: 0.88rem; line-height: 1.4; white-space: pre-wrap; word-break: break-word; color: var(--text-primary); }
 .admin-bugs .notif-tool:not(.notif-tool--danger) { color: var(--admin); }
+/* v417: trzy przyciski (kibicowanie, zaproszenie sędziego, Sędziuj) — „Sędziuj” w drugim rzędzie na całą szerokość */
+.match-invite-row--three { flex-wrap: wrap; }
+.match-invite-row--three > .match-invite-row__btn:last-child { flex-basis: 100%; }

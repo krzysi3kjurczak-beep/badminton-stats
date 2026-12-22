@@ -2322,6 +2322,16 @@ async function decideRefereeRequest(matchId, requesterId, ok) {
   render();
 }
 
+/**
+ * v416: bez zgody sędziuje założyciel meczu (i tak mógłby wysłać sobie link sędziowski, który nie wymaga zgody)
+ * oraz każdy, gdy w meczu nie gra nikt z kontem (np. dwóch gości) — wtedy nie ma kto zatwierdzić prośby.
+ */
+function canRefereeWithoutConsent(m) {
+  if (!m) return false;
+  if (isMatchCreator(m)) return true;
+  return !getMatchPlayerIds(m).some(id => { const p = getPlayer(id); return p && !p.isGuest && p.authUserId; });
+}
+
 /** v390: „Sędziuj mecz” wysyła prośbę — zgoda w wyskakującym oknie u grających i admina. */
 function requestRefereeRole(m) {
   if (!m || !userSession.loggedIn || !hasAuthAccount()) return;
@@ -2333,6 +2343,20 @@ function requestRefereeRole(m) {
   }
   if (hasFreshRefereeRequest(m) && m.refereeRequestPlayerId !== userSession.playerId) {
     showToast('Ktoś inny już prosi o sędziowanie tego meczu', 'warn');
+    return;
+  }
+  if (canRefereeWithoutConsent(m)) {
+    breakLivePointLog(m);
+    m.refereePlayerId = userSession.playerId;
+    m.refereeGuest = false;
+    m.refereeGuestName = null;
+    m.refereeRequestPlayerId = null;
+    m.refereeRequestAt = null;
+    touchMatchUpdated(m);
+    saveState({ immediatePush: true });
+    showToast('Sędziujesz ten mecz', 'success');
+    ensureRefereeLiveUi(m);
+    render();
     return;
   }
   m.refereeRequestPlayerId = userSession.playerId;
@@ -12164,10 +12188,16 @@ function formatSetMarginLabel(set) {
   return `Set ${set.n} · ${set.scoreA}:${set.scoreB} · przewaga ${margin}`;
 }
 
+function isUserSideInMatch(m, side) {
+  const me = userSession.loggedIn ? userSession.playerId : null;
+  if (me == null || !m) return false;
+  return (side === 'A' ? m.teamA : m.teamB).some(id => planPlayerIdEq(id, me));
+}
+
 function isUserMatchWin(m) {
   if (m.status !== 'finished' || m.result !== 'win') return false;
   const team = getWinningTeamIds(m);
-  return team && userSession.playerId && team.includes(userSession.playerId);
+  return !!team && userSession.loggedIn && userSession.playerId != null && team.some(id => planPlayerIdEq(id, userSession.playerId));
 }
 
 function winnerLabelText(m) {
@@ -12513,7 +12543,8 @@ function renderMatchHero(m, { editableTeams = false, linkPlayers = false } = {})
     const canEditSide = editableTeams && ids.length > 1 && canEditMatchTeamSide(m, side);
     const sets = side === 'A' ? m.scoreA : m.scoreB;
     const pts = ls ? (side === 'A' ? ls.scoreA : ls.scoreB) : '';
-    const cls = winSide === side ? ' match-hero__row--win' : (winSide ? ' match-hero__row--lose' : '');
+    // v417: złoto tylko, gdy wygrał zalogowany na tym telefonie (sam albo w parze); inaczej zwycięzca na biało
+    const cls = winSide === side ? ` match-hero__row--win${isUserSideInMatch(m, side) ? ' match-hero__row--mywin' : ''}` : (winSide ? ' match-hero__row--lose' : '');
     return `
       <div class="match-board__side match-board__side--${side.toLowerCase()} match-hero__row${cls}">
         <div class="match-hero__who">
@@ -14307,6 +14338,7 @@ function updateMatchBoardFromModel(m) {
       }
       const rowEl = hero.querySelector(`.match-board__side--${side.toLowerCase()}`);
       rowEl?.classList.toggle('match-hero__row--win', winSide === side);
+      rowEl?.classList.toggle('match-hero__row--mywin', winSide === side && isUserSideInMatch(m, side));
       rowEl?.classList.toggle('match-hero__row--lose', !!winSide && winSide !== side);
     });
     hero.dataset.phase = getMatchHeroPhase(m);
@@ -14625,8 +14657,8 @@ function renderMatchInviteRow(m) {
   // v416: zaprosić sędziego może też założyciel meczu, który sam nie gra (i admin) — wcześniej nie miał żadnego przycisku
   const ownInviteRight = isMatchParticipant(m) || isMatchCreator(m);
   const showRefereeInvite = (ownInviteRight || isAppAdmin()) && canEditMatch(m) && !hasActiveReferee(m) && active;
-  const canRequestRef = userSession.loggedIn && hasAuthAccount() && !showRefereeInvite
-    && !isMatchParticipant(m) && !isMatchCreator(m) && !isMatchRefereeMode(m)
+  const canRequestRef = userSession.loggedIn && hasAuthAccount()
+    && !isMatchParticipant(m) && !isMatchRefereeMode(m)
     && !hasActiveReferee(m) && isMatchLiveActive(m) && !hasFreshRefereeRequest(m);
   const showRefereeRequest = canRequestRef;
   if (!showWatch && !showRefereeInvite && !showRefereeRequest) return '';
@@ -14634,7 +14666,7 @@ function renderMatchInviteRow(m) {
   const solo = [showWatch, showRefereeInvite, showRefereeRequest].filter(Boolean).length === 1;
 
   return `
-    <div class="match-invite-row${solo ? ' match-invite-row--solo' : ''}">
+    <div class="match-invite-row${solo ? ' match-invite-row--solo' : ''}${[showWatch, showRefereeInvite, showRefereeRequest].filter(Boolean).length === 3 ? ' match-invite-row--three' : ''}">
       ${showWatch ? `
       <button class="match-invite-row__btn match-invite-row__btn--watch" data-action="share-watch-invite" type="button">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -14648,7 +14680,7 @@ function renderMatchInviteRow(m) {
       ${showRefereeRequest ? `
       <button class="match-invite-row__btn match-invite-row__btn--referee" data-action="request-referee" type="button">
         ${WHISTLE_ICON}
-        Poproś o sędziowanie
+        ${canRefereeWithoutConsent(m) ? 'Sędziuj' : 'Poproś o sędziowanie'}
       </button>` : ''}
     </div>`;
 }
