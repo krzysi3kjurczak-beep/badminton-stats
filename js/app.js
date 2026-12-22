@@ -17657,7 +17657,7 @@ let toastTimer = null;
 var shotBtn = document.getElementById('shot-btn');
 var SHOT_DB = 'badminton-shots';
 // v395: zrzuty żyją tylko w aplikacji (pamięć przeglądarki na tym telefonie); do galerii telefonu dopiero na życzenie
-var SHOT_HINT_KEY = 'badminton-shot-hint';
+var SHOT_HINT_KEY = 'badminton-shot-hint-2'; // v400: nowa podpowiedź (aparat + galeria)
 var shotBusy = false;
 var shotGalleryOpen = false;
 var shotViewId = null;
@@ -17684,7 +17684,10 @@ function scheduleShotHint() {
   shotHintTimer = setTimeout(() => {
     if (appTourStep >= 0 || shotBtn?.hidden || notifCenterOpen || document.querySelector('.pick-dialog, #app-confirm')) { shotHintTimer = null; return; }
     try { localStorage.setItem(SHOT_HINT_KEY, '1'); } catch (_) {}
-    appTourOnly = [{ ...APP_TOUR_STEPS.find(s => s.target === '#shot-btn'), title: 'Nowość: zrzut ekranu' }];
+    appTourOnly = [
+      { ...APP_TOUR_STEPS.find(s => s.target === '#shot-btn'), title: 'Nowość: zrzut ekranu' },
+      { ...APP_TOUR_STEPS.find(s => s.target === '#shots-btn'), title: 'Nowość: moje zrzuty' },
+    ];
     appTourStep = 0;
     renderAppTour();
   }, 2500);
@@ -18022,6 +18025,7 @@ async function renderShotGallery() {
   let root = document.getElementById('shot-gallery');
   if (!shotGalleryOpen) { root?.remove(); releaseShotUrls(); shotSelectMode = false; shotSelected.clear(); return; }
   const shots = await listShots().catch(() => []);
+  if (root && shotViewId == null && patchShotGalleryList(root, shots)) return;
   releaseShotUrls();
   const url = s => { const u = URL.createObjectURL(s.blob); shotUrls.push(u); return u; };
   const view = shotViewId != null ? shots.find(s => s.id === shotViewId) : null;
@@ -18052,17 +18056,41 @@ async function renderShotGallery() {
         ${close}
       </div>
       <p class="shot-gallery__note">Zrzuty są tylko w aplikacji, na tym telefonie. Do galerii telefonu trafiają, gdy je tam zapiszesz.</p>
-      ${shots.length && shotSelectMode ? `<div class="shot-gallery__bar">${renderSelectAllBar('shot-select-all', all, n)}</div>` : ''}
+      <div class="shot-gallery__bar-slot">${shots.length && shotSelectMode ? `<div class="shot-gallery__bar">${renderSelectAllBar('shot-select-all', all, n)}</div>` : ''}</div>
       ${shots.length ? `<div class="shot-gallery__grid">${shots.map(s => {
         const on = shotSelected.has(s.id);
         return `<button type="button" class="shot-gallery__tile${on ? ' shot-gallery__tile--on' : ''}" data-action="${shotSelectMode ? 'shot-toggle' : 'shot-view'}" data-shot-id="${s.id}"><img src="${url(s)}" alt="${escAttr(s.name)}" loading="lazy"><span>${escAttr(formatNotifRelativeTime(s.createdAt))}</span></button>`;
       }).join('')}</div>`
         : '<p class="match-detail__empty">Nie masz jeszcze zrzutów. Dotknij aparatu u góry, żeby zrobić pierwszy.</p>'}
     </div>
-    ${shotSelectMode && shots.length && !view ? `
+    <div class="shot-gallery__actions-slot">${view ? '' : renderShotSelectActions(shots, n)}</div>`;
+}
+
+function renderShotSelectActions(shots, n) {
+  return shotSelectMode && shots.length ? `
     <div class="notif-select-actions shot-gallery__select-actions" role="toolbar" aria-label="Akcje dla zaznaczonych">
       ${renderShotTools('data-shot-bulk="1"', !n, true)}
-    </div>` : ''}`;
+    </div>` : '';
+}
+
+/** v400: zaznaczanie bez przebudowy siatki — zdjęcia się nie przeładowują, zmieniają się tylko obwódki i paski. */
+function patchShotGalleryList(root, shots) {
+  const grid = root.querySelector('.shot-gallery__grid');
+  if (!grid) return false;
+  const tiles = [...grid.querySelectorAll('.shot-gallery__tile')];
+  if (tiles.length !== shots.length || tiles.some((t, i) => Number(t.dataset.shotId) !== shots[i].id)) return false;
+  [...shotSelected].forEach(id => { if (!shots.some(s => s.id === id)) shotSelected.delete(id); });
+  const n = shotSelected.size;
+  root.classList.toggle('shot-gallery--select', shotSelectMode);
+  tiles.forEach(t => {
+    t.classList.toggle('shot-gallery__tile--on', shotSelected.has(Number(t.dataset.shotId)));
+    t.dataset.action = shotSelectMode ? 'shot-toggle' : 'shot-view';
+  });
+  const bar = root.querySelector('.shot-gallery__bar-slot');
+  if (bar) bar.innerHTML = shotSelectMode ? `<div class="shot-gallery__bar">${renderSelectAllBar('shot-select-all', n === shots.length, n)}</div>` : '';
+  const act = root.querySelector('.shot-gallery__actions-slot');
+  if (act) act.innerHTML = renderShotSelectActions(shots, n);
+  return true;
 }
 
 function openShotGallery() {
@@ -20748,7 +20776,12 @@ const APP_TOUR_STEPS = [
   {
     target: '#shot-btn',
     title: 'Zrzut ekranu',
-    text: 'Aparat robi zrzut widoku aplikacji. Obok są Twoje zrzuty — stamtąd zapiszesz je w galerii telefonu albo udostępnisz.',
+    text: 'Aparat robi zrzut tego, co widzisz — bez górnego paska i menu. Zrzut zostaje w aplikacji. Po wygranej czy nowej odznace podpowiemy, kiedy warto zrobić go na pamiątkę.',
+  },
+  {
+    target: '#shots-btn',
+    title: 'Moje zrzuty',
+    text: 'Tu są Twoje zrzuty. Przytrzymaj zdjęcie, żeby zaznaczyć kilka — potem zapiszesz je w galerii telefonu, udostępnisz albo usuniesz.',
   },
   {
     target: '#notif-center-btn',
