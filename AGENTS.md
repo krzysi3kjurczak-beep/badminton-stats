@@ -6,7 +6,7 @@
 PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 
 - **Live:** https://krzysi3kjurczak-beep.github.io/badminton-stats/
-- **Cache:** `badminton-stats-v389` (`sw.js` + `APP_CACHE_VER` w `index.html`)
+- **Cache:** `badminton-stats-v390` (`sw.js` + `APP_CACHE_VER` w `index.html`)
 - **Dane:** `STATE_VERSION = 27` w `js/app.js`
 
 ## Pliki kluczowe
@@ -39,6 +39,7 @@ PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 - **Planowanie (v365):** plan = jedna lista osób `roster[id]={t,s:in|no|out}` → `pool` (kolejność zapisów, ponad skład = rezerwa), pola `court`, `notes`; bez kortów/stron A/B (`slots` puste, stare migruje `normalizePlannedSession`); start meczu = `startMatchFromPlan` → zwykły formularz (`draft.fromPlanId`); archiwizacja 5 h po terminie, archiwum tylko w panelu admina
 - **Powiadomienia osobiste (v365):** `player.personalNotify {on,toPlayerId}` + typy `personal_*`; nigdy, gdy odbiorca gra lub sędziuje ten mecz
 - **Admin (v359):** kolor `--admin` (fiolet `#a78bfa`); akcja dostępna tylko dzięki adminowi → klasa `admin-only` / `adminOnlyClass(ownRight)`; panel admina w profilu pod „Wyloguj się”, odblokowanie PIN-em (`adminPanelUnlocked`, blokuje się po wyjściu z profilu)
+- **Sędzia (v390):** prośba (`refereeRequestPlayerId/At`, ważna 5 min) → okno `#referee-ask` u grających i admina, pierwsza decyzja wygrywa (`refereeRequestDecision`); link sędziowski bez zgody; grający usuwa, sędzia rezygnuje; zmiana sędziego w trakcie seta → `breakLivePointLog` (`pbpBad`, set poza statystykami punkt po punkcie)
 - **Welcome (v153):** rola w `sessionStorage` (`badminton-app-role`: `spectator`|`player`); kibic = stats+mecze bez FAB/profili; logout → welcome
 
 ## Pułapki

@@ -9981,3 +9981,23 @@ button { font-family: inherit; }
 .shot-float { top: auto; bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0) + 12px); width: calc(100vw - 32px); max-width: 420px; justify-content: space-between; border-radius: 14px; padding: 12px 12px 12px 16px; transform: translate(-50%, 12px); }
 .shot-float--visible { transform: translate(-50%, 0); }
 .shot-float__btn { border-radius: 10px; }
+
+/* v390: ekran wyboru roli — karty jak reszta aplikacji (ikona z lewej, strzałka), bez niebieskiego (to kolor sędziego) */
+.welcome-role-card { flex-direction: row; align-items: center; gap: 14px; padding: 16px; border-radius: var(--radius-md); background: var(--bg-surface); }
+.welcome-role-card__icon { flex-shrink: 0; margin: 0; border-radius: var(--radius-sm); }
+.welcome-role-card__icon svg { width: 24px; height: 24px; }
+.welcome-role-card__icon--spectator { background: var(--bg-elevated); color: var(--text-secondary); }
+.welcome-role-card__text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.welcome-role-card__title { font-size: 1rem; }
+.welcome-role-card__desc { font-size: 0.84rem; line-height: 1.4; }
+.welcome-role-card__chevron { flex-shrink: 0; color: var(--text-muted); }
+.welcome-role-card--featured { background: linear-gradient(160deg, rgba(61, 214, 140, 0.12) 0%, var(--bg-surface) 70%); }
+.welcome-role-card__badge { position: static; flex-shrink: 0; padding: 3px 8px; font-size: 0.66rem; }
+
+/* v390: okno prośby o sędziowanie */
+.referee-ask .app-confirm__panel { text-align: center; }
+.referee-ask__icon { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0 auto 10px; border-radius: 50%; background: rgba(59, 130, 246, 0.14); color: #93c5fd; }
+.referee-ask__icon .whistle-icon { display: block; width: 24px; height: 24px; background-color: currentColor; mask: url('../icons/whistle.png') center / contain no-repeat; -webkit-mask: url('../icons/whistle.png') center / contain no-repeat; }
+.referee-ask__hint { margin: -4px 0 14px; font-size: 0.78rem; color: var(--text-muted); }
+.referee-request-banner--pending .btn { margin-top: 2px; }
+.referee-ask { z-index: 100001; }
