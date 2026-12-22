@@ -2438,8 +2438,8 @@ body {
 
 .boot-cover__logo {
   display: block;
-  width: min(168px, 44vw);
-  height: auto;
+  width: 100%;
+  height: 100%;
 }
 
 .app--booting .top-bar,
@@ -9913,3 +9913,13 @@ button { font-family: inherit; }
 .info-stat:not(:has(.info-stat__bar)) .info-stat__head { padding-bottom: 2px; }
 .h2h-slot[data-h2h-side="a"] .h2h-slot__name { color: var(--side-a); }
 .h2h-slot[data-h2h-side="b"] .h2h-slot__name { color: var(--side-b-text); }
+
+/* v378: powiadomienia osobiste — widać tylko wybrane osoby, wybór w okienku */
+.personal-notify__tile--add { border-style: dashed; background: transparent; color: var(--personal); justify-content: center; }
+.personal-notify__plus { display: flex; width: 36px; height: 36px; align-items: center; justify-content: center; border-radius: 50%; border: 1.5px dashed var(--personal-border); font-size: 1.3rem; }
+.personal-notify__plus svg { width: 16px; height: 16px; }
+.personal-notify__link { display: inline-block; padding: 1px 9px; margin: 0 2px; border: 1.5px solid var(--personal); border-radius: 999px; }
+.pick-dialog--personal .pick-tile--active { border-color: var(--personal); background: rgba(244, 114, 182, 0.14); }
+.pick-dialog--personal .pick-tile__check { background: var(--personal); color: #fff; }
+.pick-dialog--personal .btn--primary { background: var(--personal); border-color: var(--personal); color: #1a0f16; }
+.pick-dialog--personal .plan-picker__head strong { color: var(--personal); }

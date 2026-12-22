@@ -2,9 +2,12 @@ const APP_NAME = 'Badminton App';
 const LOGO_MARK = 'icons/logo-mark.png';
 const LOGO_HERO = 'icons/logo-hero.png';
 
+/** v378: jedno duże logo na starcie; znika płynnie zamiast mignięcia. */
 function dismissBootCover() {
   const el = document.getElementById('boot-cover');
-  if (el) el.hidden = true;
+  if (!el || el.hidden || el.classList.contains('boot-cover--out')) return;
+  el.classList.add('boot-cover--out');
+  setTimeout(() => { el.hidden = true; }, 240);
 }
 
 const STORAGE_KEY = 'badminton-app-state';
@@ -3125,7 +3128,7 @@ const NOTIFICATION_PREF_GROUPS = [
 function getVisibleNotificationPrefGroups() {
   const me = userSession.playerId;
   return NOTIFICATION_PREF_GROUPS.filter(g => g.key !== 'personal'
-    || players.some(p => p.personalNotify?.on && planPlayerIdEq(p.personalNotify.toPlayerId, me)));
+    || players.some(p => p.personalNotify?.on && getPersonalRecipients(p.personalNotify).some(id => planPlayerIdEq(id, me))));
 }
 
 const NOTIFICATION_TYPE_CATEGORIES = {
@@ -3360,6 +3363,12 @@ function notifyPlanPlayerLeft(session, leavePlayerId) {
  * v365: powiadomienia osobiste. Ustawienie siedzi na zawodniku (`personalNotify: { on, toPlayerId }`),
  * bo set może kończyć telefon innej osoby. Dostaje je tylko wskazana osoba i tylko, gdy sama nie bierze udziału w meczu.
  */
+/** v378: kilka bliskich osób (`toPlayerIds`); `toPlayerId` zostaje dla starszych wersji aplikacji. */
+function getPersonalRecipients(cfg) {
+  const ids = Array.isArray(cfg?.toPlayerIds) ? cfg.toPlayerIds : (cfg?.toPlayerId ? [cfg.toPlayerId] : []);
+  return [...new Set(ids.map(Number).filter(id => id && getPlayer(id)))];
+}
+
 function isPersonalNotifType(type) {
   return typeof type === 'string' && type.startsWith('personal_');
 }
@@ -3369,9 +3378,12 @@ function forEachPersonalWatch(m, cb) {
   const inMatch = getMatchPlayerIds(m).map(Number);
   inMatch.forEach(pid => {
     const cfg = getPlayer(pid)?.personalNotify;
-    const to = Number(cfg?.toPlayerId);
-    if (!cfg?.on || !to || inMatch.includes(to) || planPlayerIdEq(m.refereePlayerId, to)) return;
-    cb(pid, to, m.teamA.some(id => planPlayerIdEq(id, pid)) ? 'A' : 'B');
+    if (!cfg?.on) return;
+    const side = m.teamA.some(id => planPlayerIdEq(id, pid)) ? 'A' : 'B';
+    getPersonalRecipients(cfg).forEach(to => {
+      if (inMatch.includes(to) || planPlayerIdEq(m.refereePlayerId, to)) return;
+      cb(pid, to, side);
+    });
   });
 }
 
@@ -3425,31 +3437,35 @@ const PERSONAL_DAY_MS = 12 * 60 * 60 * 1000;
 function getPersonalDoneState(m) {
   const me = getCurrentPlayer();
   const cfg = me?.personalNotify;
-  const to = cfg?.on ? getPlayer(cfg.toPlayerId) : null;
-  if (!to || m.status !== 'finished' || isMatchArchive(m)) return null;
+  if (!cfg?.on || m.status !== 'finished' || isMatchArchive(m)) return null;
   // tylko w dniu meczu (po północy przycisk znika) i przy ostatnim meczu tego dnia z udziałem tego konta
   if (m.date !== localIsoDate()) return null;
   const plays = x => getMatchPlayerIds(x).some(id => planPlayerIdEq(id, me.id));
   if (!plays(m)) return null;
   const today = matches.filter(x => plays(x) && x.date === m.date);
   if (today.some(x => x.status !== 'finished' || (x.createdAt || 0) > (m.createdAt || 0))) return null;
-  if (getMatchPlayerIds(m).some(id => planPlayerIdEq(id, to.id))) return null;
+  const tos = getPersonalRecipients(cfg).filter(id => !getMatchPlayerIds(m).some(x => planPlayerIdEq(x, id))).map(getPlayer);
+  if (!tos.length) return null;
   const won = today.filter(x => x.result === 'win' && getWinningTeamIds(x)?.some(id => planPlayerIdEq(id, me.id))).length;
   const lost = today.filter(x => x.result === 'win').length - won;
   const sent = planNotifications.some(n => n.type === 'personal_done' && planPlayerIdEq(n.fromPlayerId, me.id) && today.some(x => Number(x.id) === Number(n.matchId)));
-  return { me, to, won, lost, drawn: today.length - won - lost, sent };
+  return { me, tos, won, lost, drawn: today.length - won - lost, sent };
 }
 
 function localIsoDate(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function joinPolishList(names) {
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} i ${names[names.length - 1]}` : (names[0] || '');
+}
+
 function renderPersonalDoneButton(m) {
   const s = getPersonalDoneState(m);
   if (!s) return '';
-  const name = escAttr(s.to.displayName);
+  const name = escAttr(joinPolishList(s.tos.map(p => p.displayName)));
   return s.sent
-    ? `<button class="personal-done personal-done--sent" type="button" disabled>${CHECK_SMALL_ICON}<span>Wysłano: ${name} wie, że to koniec na dziś</span></button>`
+    ? `<button class="personal-done personal-done--sent" type="button" disabled>${CHECK_SMALL_ICON}<span>Wysłano: ${name} ${s.tos.length > 1 ? 'wiedzą' : 'wie'}, że to koniec na dziś</span></button>`
     : `<button class="personal-done" data-action="personal-done" data-match-id="${m.id}" type="button">${HEART_ICON}<span>Koniec na dziś — powiadom: ${name}</span></button>`;
 }
 
@@ -3459,7 +3475,7 @@ document.addEventListener('click', e => {
   const m = matches.find(x => Number(x.id) === Number(btn.dataset.matchId));
   const s = m && getPersonalDoneState(m);
   if (!s || s.sent) return;
-  queuePersonal(m, 'personal_done', s.me.id, s.to.id, 'done', { won: s.won, lost: s.lost, drawn: s.drawn });
+  s.tos.forEach(to => queuePersonal(m, 'personal_done', s.me.id, to.id, 'done', { won: s.won, lost: s.lost, drawn: s.drawn }));
   showToast('Wysłano', 'success');
   render();
 });
@@ -3507,7 +3523,7 @@ function ensurePersonalNotifyDefault() {
   if (!me || !isAppAdmin() || me.personalNotify) return;
   const julia = players.find(p => !p.isGuest && p.id !== me.id && p.displayName.trim().toLowerCase() === 'julia');
   if (!julia) return;
-  me.personalNotify = { on: true, toPlayerId: julia.id };
+  me.personalNotify = { on: true, toPlayerId: julia.id, toPlayerIds: [julia.id] };
   touchPlayerUpdated(me);
   saveState();
 }
@@ -3515,7 +3531,9 @@ function ensurePersonalNotifyDefault() {
 function setPersonalNotify(patch) {
   const me = getCurrentPlayer();
   if (!me || !hasAuthAccount()) return;
-  me.personalNotify = { on: false, toPlayerId: null, ...(me.personalNotify || {}), ...patch };
+  const next = { on: false, ...(me.personalNotify || {}), ...patch };
+  const ids = getPersonalRecipients(next);
+  me.personalNotify = { ...next, toPlayerIds: ids, toPlayerId: ids[0] ?? null };
   touchPlayerUpdated(me);
   saveState({ immediatePush: true });
   updateProfileNotificationsCardDOM();
@@ -3525,28 +3543,48 @@ function renderPersonalNotifySection() {
   const me = getCurrentPlayer();
   if (!me || !hasAuthAccount()) return '';
   const cfg = me.personalNotify || {};
-  const list = players.filter(p => !p.isGuest && p.authUserId && p.id !== me.id).sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
-  const tile = p => {
-    const on = planPlayerIdEq(p.id, cfg.toPlayerId);
-    return `<button type="button" class="personal-notify__tile${on ? ' personal-notify__tile--on' : ''}" data-action="personal-pick" data-player-id="${p.id}" aria-pressed="${on}">
-            ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span>${escAttr(p.displayName)}</span>${on ? `<span class="personal-notify__check" aria-hidden="true">${CHECK_SMALL_ICON}</span>` : ''}
+  const chosen = getPersonalRecipients(cfg).map(getPlayer);
+  const tile = p => `<button type="button" class="personal-notify__tile personal-notify__tile--on" data-action="personal-open-picker">
+            ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span>${escAttr(p.displayName)}</span>
           </button>`;
-  };
+  const add = `<button type="button" class="personal-notify__tile personal-notify__tile--add" data-action="personal-open-picker" aria-haspopup="dialog">
+            <span class="personal-notify__plus" aria-hidden="true">${chosen.length ? EDIT_ICON : '+'}</span><span>${chosen.length ? 'Zmień' : 'Wybierz'}</span>
+          </button>`;
   return `
         <div class="personal-notify${cfg.on ? ' personal-notify--on' : ''}">
           <div class="security-row">
             <span class="security-row__icon">${HEART_ICON}</span>
             <span class="security-row__text">
               <span class="security-row__title">Powiadomienia osobiste</span>
-              <span class="security-row__sub security-row__sub--wrap">Bliska osoba wie, jak Ci idzie, gdy nie gra z Tobą</span>
+              <span class="security-row__sub security-row__sub--wrap">Bliskie osoby wiedzą, jak Ci idzie, gdy nie grają z Tobą</span>
             </span>
             ${renderUiSwitch({ on: !!cfg.on, action: 'toggle-personal-notify', label: 'Powiadomienia osobiste' })}
           </div>
           ${cfg.on ? `
-          <p class="personal-notify__label">${cfg.toPlayerId ? 'Powiadomienia dostaje' : 'Kto ma dostawać powiadomienia?'}</p>
-          <div class="personal-notify__grid">${list.map(tile).join('') || '<p class="personal-notify__hint">Nikt poza Tobą nie ma jeszcze konta.</p>'}</div>
-          <button type="button" class="personal-notify__share" data-action="personal-share-app">Tej osoby nie ma na liście? Wyślij jej link do aplikacji</button>` : ''}
+          <p class="personal-notify__label">${chosen.length ? 'Powiadomienia dostają' : 'Kto ma dostawać powiadomienia?'}</p>
+          <div class="personal-notify__grid">${chosen.map(tile).join('')}${add}</div>
+          <button type="button" class="personal-notify__share" data-action="personal-share-app">Tej osoby nie ma na liście? Wyślij jej <span class="personal-notify__link">link</span> do aplikacji</button>` : ''}
         </div>`;
+}
+
+let personalPickerOpen = false;
+
+function mountPersonalPicker() {
+  if (!personalPickerOpen) { mountPickDialog(''); return; }
+  const me = getCurrentPlayer();
+  const ids = getPersonalRecipients(me?.personalNotify);
+  const list = players.filter(p => !p.isGuest && p.authUserId && p.id !== me?.id).sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  mountPickDialog(renderPickDialog({
+    title: 'Kto ma dostawać powiadomienia?',
+    sections: [{ title: '', tiles: list.map(p => renderPickTile({
+      id: p.id, attr: 'data-personal-pick', avatar: renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm'), name: p.displayName,
+      active: ids.includes(Number(p.id)), check: true,
+    })) }],
+    closeAction: 'personal-close-picker',
+    emptyText: 'Nikt poza Tobą nie ma jeszcze konta.',
+    cls: ' pick-dialog--personal',
+    footer: `<div class="pick-dialog__foot"><button type="button" class="btn btn--primary" data-action="personal-close-picker">Gotowe${ids.length ? ` (${ids.length})` : ''}</button></div>`,
+  }));
 }
 
 document.addEventListener('click', e => {
@@ -3554,10 +3592,26 @@ document.addEventListener('click', e => {
     setPersonalNotify({ on: !getCurrentPlayer()?.personalNotify?.on });
     return;
   }
-  const pick = e.target.closest?.('[data-action="personal-pick"]');
+  if (e.target.closest?.('[data-action="personal-open-picker"]')) {
+    personalPickerOpen = true;
+    mountPersonalPicker();
+    return;
+  }
+  if (e.target.closest?.('[data-action="personal-close-picker"]')) {
+    personalPickerOpen = false;
+    mountPersonalPicker();
+    return;
+  }
+  const pick = e.target.closest?.('[data-personal-pick]');
   if (pick) {
-    const id = Number(pick.dataset.playerId);
-    setPersonalNotify({ toPlayerId: planPlayerIdEq(id, getCurrentPlayer()?.personalNotify?.toPlayerId) ? null : id });
+    const id = Number(pick.dataset.personalPick);
+    const ids = getPersonalRecipients(getCurrentPlayer()?.personalNotify);
+    setPersonalNotify({ toPlayerIds: ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id] });
+    const list = document.querySelector('.pick-dialog .plan-picker__list');
+    const top = list?.scrollTop || 0;
+    mountPersonalPicker();
+    const next = document.querySelector('.pick-dialog .plan-picker__list');
+    if (next) next.scrollTop = top;
     return;
   }
   if (e.target.closest?.('[data-action="personal-share-app"]')) void sharePersonalAppLink();
