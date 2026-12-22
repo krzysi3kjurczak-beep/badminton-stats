@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v388 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v388`; `index.html` → `APP_CACHE_VER = '388'` |
-| **Skrypty** | `js/app.js?v=388`, `js/cloud.js?v=388`, `js/push.js?v=388`, `css/styles.css?v=388` |
+| **Ostatni push** | v389 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v389`; `index.html` → `APP_CACHE_VER = '389'` |
+| **Skrypty** | `js/app.js?v=389`, `js/cloud.js?v=389`, `js/push.js?v=389`, `css/styles.css?v=389` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -738,6 +738,7 @@ matchSeriesExpanded: Set<seriesId>
 | v386 | Powiadomienie zawodnika o własnym meczu z przebiegiem (`OWN_MATCH_STORY`, meta z `describePersonalMatch`: pewnie/na styk/odrobione/prowadzenie stracone, seria). `plan-reminders` wdrożona w Supabase 22.12.2026. |
 | v387 | Zrzut ekranu: aparat obok dzwonka (`#shot-btn`, widoczny dla wszystkich poza welcome i trybem sędziego), `captureAppView` (html-to-image 1.11.13 w `js/vendor/`, ładowane leniwie; zdjęcia wstawiane jako dane, nieudane pomijane; sticky pasek przypinany na czas zrzutu), zapis `BadmintonApp_RRRR-MM-DD_GG-MM-SS.png` (Android: pobranie, iPhone: arkusz udostępniania), kopia lokalna w IndexedDB `badminton-shots` (maks. 60, bez Supabase), przytrzymanie / „Zobacz” → Moje zrzuty; krok w samouczku + jednorazowa podpowiedź (`badminton-shot-hint`). |
 | v388 | Samouczek: profil wspomina powiadomienia osobiste, krok Powiadomienia — ranking i różowe od bliskich z reakcjami. |
+| v389 | Komunikat o zrzucie na dole nad menu, szeroki i prostokątny (u góry zasłaniała go systemowa ikona pobierania). |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
