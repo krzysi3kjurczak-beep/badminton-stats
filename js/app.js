@@ -3955,6 +3955,22 @@ function schedulePlanReminderChecks() {
   setTimeout(ensurePersonalNotifyDefault, 8000);
 }
 
+/** v370: wynik od strony odbiorcy i z kim grał, np. „3:1 · rywal: Milan”. */
+function getMatchResultLine(n) {
+  const m = matches.find(x => Number(x.id) === Number(n.matchId));
+  const inA = m?.teamA.some(id => planPlayerIdEq(id, n.playerId));
+  if (!m || (!inA && !m.teamB.some(id => planPlayerIdEq(id, n.playerId)))) {
+    // mecz usunięty z ligi: strony nie znamy, ale wiemy, kto wygrał
+    const pts = String(n.meta?.scoreLine || '').split(':').map(Number);
+    if (pts.length !== 2 || pts.some(Number.isNaN)) return n.meta?.scoreLine || '';
+    pts.sort((a, b) => (n.type === 'match_finished_lost' ? a - b : b - a));
+    return pts.join(':');
+  }
+  const rivals = inA ? m.teamB : m.teamA;
+  const score = inA ? `${m.scoreA}:${m.scoreB}` : `${m.scoreB}:${m.scoreA}`;
+  return `${score} · ${rivals.length > 1 ? 'rywale' : 'rywal'}: ${rivals.map(id => getPlayerName(id, m)).join(' i ')}`;
+}
+
 function getPlanNotificationCopy(n) {
   const session = findPlannedSessionByToken(n.token) || getPlannedSession(n.sessionId);
   const when = session ? formatPlanWhen(session) : (n.meta?.when || '');
@@ -4056,28 +4072,16 @@ function getPlanNotificationCopy(n) {
     };
   }
   if (n.type === 'match_finished_won') {
-    const score = n.meta?.scoreLine || '';
-    return {
-      title: 'Mecz wygrany!',
-      body: `Gratulacje! Wynik ${score}`,
-      bannerHtml: `<strong>Gratulacje!</strong> Wygrałeś/aś mecz ${escAttr(score)}`,
-    };
+    const line = getMatchResultLine(n);
+    return { title: 'Mecz wygrany!', body: `Gratulacje! ${line}`, bannerHtml: `<strong>Gratulacje!</strong> ${escAttr(line)}` };
   }
   if (n.type === 'match_finished_lost') {
-    const score = n.meta?.scoreLine || '';
-    return {
-      title: 'Mecz zakończony',
-      body: `Przegrany mecz ${score}`.trim(),
-      bannerHtml: `Mecz zakończony — wynik ${escAttr(score)}`,
-    };
+    const line = getMatchResultLine(n);
+    return { title: 'Mecz przegrany', body: line, bannerHtml: escAttr(line) };
   }
   if (n.type === 'match_finished_draw') {
-    const score = n.meta?.scoreLine || '';
-    return {
-      title: 'Mecz zakończony',
-      body: `Remis ${score}`,
-      bannerHtml: `Remis — wynik ${escAttr(score)}`,
-    };
+    const line = getMatchResultLine(n);
+    return { title: 'Remis', body: line, bannerHtml: escAttr(line) };
   }
   if (n.type === 'achievement') {
     const team = n.meta?.teamId ? getTeam(n.meta.teamId) : null;
@@ -10285,6 +10289,7 @@ function resetH2HView() {
   h2hEntityView = 'players';
   h2hPickerOpen = null;
   h2hFormatView = 'combined';
+  mountH2HPicker();
 }
 
 function clearH2HSelection() {
@@ -15413,7 +15418,7 @@ function renderStatsPlayersContent() {
         return `
         <button class="leaderboard__row leaderboard__row--btn" data-action="stats-open-player" data-player-id="${p.id}" type="button">
           <span class="leaderboard__rank ${rank === 1 ? 'leaderboard__rank--1' : ''}">${rank}</span>
-          <span class="leaderboard__name">${escAttr(p.displayName)}${p.isGuest ? '<span class="leaderboard__guest-tag">gość</span>' : ''}</span>
+          <span class="leaderboard__name">${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-xs')}<span class="leaderboard__who">${escAttr(p.displayName)}${p.isGuest ? '<span class="leaderboard__guest-tag">gość</span>' : ''}</span></span>
           <span class="leaderboard__col leaderboard__col--sets"><strong>${stats.setsWon}</strong> z ${stats.setsPlayed}</span>
           <span class="leaderboard__col leaderboard__col--share">${stats.setWinRate != null ? `${stats.setWinRate}%` : '—'}</span>
           <span class="leaderboard__col leaderboard__col--matches">${stats.matchesWon}</span>
@@ -15613,7 +15618,7 @@ function renderH2HSharedTeamsComparison(tA, tB, sharedIds) {
       })}
       <div class="h2h-shared">
         <span class="h2h-shared__avatars">${sharedIds.map(id => renderAvatarHtml(getPlayerName(id), getPlayerAvatarUrl(id), 'avatar-sm')).join('')}</span>
-        <p class="h2h-shared__text"><strong>${who}</strong> jest w obu drużynach, więc nie mogą zagrać przeciwko sobie. Poniżej porównanie ich statystyk.</p>
+        <p class="h2h-shared__text">Te drużyny nie mogą zagrać przeciwko sobie, bo w obu gra <strong>${who}</strong>. Poniżej porównanie statystyk obu drużyn.</p>
       </div>
       ${played
         ? renderH2HComparisonStats(a, b, { scope: 'h2h-team', pointsLabel: 'Punkty w deblu', separate: true })
@@ -15696,117 +15701,111 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, separate = false }
   `).join('')}</div>`;
 }
 
-function renderH2HPlayerPickerMenu(side, selectedId) {
-  // v344: osoba wybrana po drugiej stronie w ogóle nie pojawia się na liście
-  const other = side === 'a' ? h2hPlayerB : h2hPlayerA;
-  const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'pl');
-  const pool = players.filter(p => p.id !== other).sort(byName);
-  const option = p => {
-    const active = p.id === selectedId;
-    return `<button type="button" class="dropdown-picker__option${active ? ' dropdown-picker__option--active' : ''}" data-action="h2h-pick-player" data-h2h-side="${side}" data-player-id="${p.id}" role="option" aria-selected="${active ? 'true' : 'false'}"><span class="dropdown-picker__label">${escAttr(p.displayName)}</span></button>`;
-  };
-  const section = (title, list) => (list.length ? `<div class="dropdown-picker__section">${title}</div>${list.map(option).join('')}` : '');
-  return section('Zawodnicy', pool.filter(p => !p.isGuest)) + section('Goście', pool.filter(p => p.isGuest));
-}
+/** v370: wybór do konfrontacji — okno z kafelkami jak przy nowym meczu; szukanie, gdy osób jest dużo. */
+const H2H_SEARCH_FROM = 13;
 
-function h2hPickerOpensUpward(_side) {
-  return false;
-}
-
-function ensureH2HPickerVisible() {
-  const pickers = document.getElementById('h2h-pickers');
-  if (!pickers) return;
-  const picker = pickers.querySelector('.dropdown-picker--open');
-  if (!picker) return;
-  const menu = picker.querySelector('.dropdown-picker__menu');
-  if (!menu) return;
-
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      const padding = 16;
-      const topBar = document.querySelector('.top-bar');
-      const topLimit = (topBar?.getBoundingClientRect().bottom ?? 0) + padding;
-      const bottomNav = document.querySelector('.bottom-nav');
-      const bottomLimit = (bottomNav?.getBoundingClientRect().top ?? window.innerHeight) - padding;
-      const menuRect = menu.getBoundingClientRect();
-
-      if (menuRect.bottom > bottomLimit) {
-        window.scrollBy({ top: menuRect.bottom - bottomLimit, behavior: 'smooth' });
-      } else if (menuRect.top < topLimit) {
-        window.scrollBy({ top: menuRect.top - topLimit, behavior: 'smooth' });
-      }
-    });
-  });
-}
-
-function renderH2HPlayerPicker(side, selectedId) {
-  const open = h2hPickerOpen === side;
-  const flip = h2hPickerOpensUpward(side);
-  const player = selectedId ? getPlayer(selectedId) : null;
-  const label = side === 'a' ? 'Zawodnik A' : 'Zawodnik B';
-  const triggerContent = player
-    ? `<span class="dropdown-picker__label">${escAttr(player.displayName)}</span>${player.isGuest ? '<span class="dropdown-picker__meta">gość</span>' : ''}`
-    : '<span class="dropdown-picker__placeholder">— wybierz zawodnika —</span>';
-  return `
-    <div class="h2h-picker">
-      <span class="h2h-picker__label">${label}</span>
-      <div class="dropdown-picker${open ? ' dropdown-picker--open' : ''}${flip ? ' dropdown-picker--flip' : ''}" data-h2h-picker="${side}">
-        <button type="button" class="dropdown-picker__trigger" data-action="toggle-h2h-picker" data-h2h-side="${side}" aria-expanded="${open ? 'true' : 'false'}" aria-haspopup="listbox">
-          <span class="dropdown-picker__value">${triggerContent}</span>
-          <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
-        </button>
-        ${open ? `<div class="dropdown-picker__menu" role="listbox" aria-label="Zawodnicy">${renderH2HPlayerPickerMenu(side, selectedId)}</div>` : ''}
-      </div>
-    </div>`;
-}
-
-function renderH2HTeamPickerMenu(side, selectedId) {
-  const other = side === 'a' ? h2hTeamB : h2hTeamA;
-  const sorted = teams.filter(t => t.id !== other).sort((a, b) => getTeamDisplayLines(a).title.localeCompare(getTeamDisplayLines(b).title, 'pl'));
-  if (!sorted.length) {
-    return '<div class="dropdown-picker__section">Brak zapisanych drużyn.</div>';
+function renderH2HPickerDialog() {
+  const side = h2hPickerOpen;
+  const isTeams = h2hEntityView === 'teams';
+  const [own, other] = isTeams
+    ? (side === 'a' ? [h2hTeamA, h2hTeamB] : [h2hTeamB, h2hTeamA])
+    : (side === 'a' ? [h2hPlayerA, h2hPlayerB] : [h2hPlayerB, h2hPlayerA]);
+  const tile = (id, avatar, name, meta = '') => `<button type="button" class="pick-tile${id === own ? ' pick-tile--active' : ''}" data-h2h-pick="${id}" data-search="${escAttr(normalizeSearchText(`${name} ${meta}`))}">
+        ${avatar}<span class="pick-tile__name">${escAttr(name)}</span>${meta ? `<span class="pick-tile__meta">${escAttr(meta)}</span>` : ''}
+      </button>`;
+  const grid = (title, tiles) => (tiles.length ? `<div data-h2h-section>${title ? `<div class="pick-grid__section">${title}</div>` : ''}<div class="pick-grid">${tiles.join('')}</div></div>` : '');
+  let body;
+  let count;
+  if (isTeams) {
+    const list = teams.filter(t => t.id !== other).map(t => ({ t, ...getTeamDisplayLines(t) })).sort((a, b) => a.title.localeCompare(b.title, 'pl'));
+    count = list.length;
+    body = grid('', list.map(({ t, title, subtitle }) => tile(t.id, renderTeamEntityAvatar(t, 'avatar-sm'), title, subtitle || '')));
+  } else {
+    const list = players.filter(p => p.id !== other).sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+    count = list.length;
+    const tiles = guest => list.filter(p => !!p.isGuest === guest).map(p => tile(p.id, renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm'), p.displayName));
+    body = grid('Zawodnicy', tiles(false)) + grid('Goście', tiles(true));
   }
-  return sorted.map(t => {
-    const active = t.id === selectedId;
-    const { title, subtitle } = getTeamDisplayLines(t);
-    return `<button type="button" class="dropdown-picker__option${active ? ' dropdown-picker__option--active' : ''}" data-action="h2h-pick-team" data-h2h-side="${side}" data-team-id="${t.id}" role="option" aria-selected="${active ? 'true' : 'false'}"><span class="dropdown-picker__label">${escAttr(title)}</span>${subtitle ? `<span class="dropdown-picker__meta">${escAttr(subtitle)}</span>` : ''}</button>`;
-  }).join('');
-}
-
-function renderH2HTeamPicker(side, selectedId) {
-  const open = h2hPickerOpen === side;
-  const flip = h2hPickerOpensUpward(side);
-  const team = selectedId ? getTeam(selectedId) : null;
-  const label = side === 'a' ? 'Drużyna A' : 'Drużyna B';
-  const triggerContent = team
-    ? (() => {
-      const { title, subtitle } = getTeamDisplayLines(team);
-      return `<span class="dropdown-picker__label">${escAttr(title)}</span>${subtitle ? `<span class="dropdown-picker__meta">${escAttr(subtitle)}</span>` : ''}`;
-    })()
-    : '<span class="dropdown-picker__placeholder">— wybierz drużynę —</span>';
+  const title = isTeams
+    ? (side === 'a' ? 'Pierwsza drużyna' : 'Druga drużyna')
+    : (side === 'a' ? 'Pierwszy zawodnik' : 'Drugi zawodnik');
   return `
-    <div class="h2h-picker">
-      <span class="h2h-picker__label">${label}</span>
-      <div class="dropdown-picker${open ? ' dropdown-picker--open' : ''}${flip ? ' dropdown-picker--flip' : ''}" data-h2h-picker="${side}">
-        <button type="button" class="dropdown-picker__trigger" data-action="toggle-h2h-picker" data-h2h-side="${side}" aria-expanded="${open ? 'true' : 'false'}" aria-haspopup="listbox">
-          <span class="dropdown-picker__value">${triggerContent}</span>
-          <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
-        </button>
-        ${open ? `<div class="dropdown-picker__menu" role="listbox" aria-label="Drużyny">${renderH2HTeamPickerMenu(side, selectedId)}</div>` : ''}
+    <div class="plan-picker plan-picker--center h2h-dialog${isTeams ? ' h2h-dialog--teams' : ''}" role="dialog" aria-label="${title}">
+      <button type="button" class="plan-picker__backdrop" data-action="h2h-close-picker" aria-label="Zamknij"></button>
+      <div class="plan-picker__panel plan-picker__panel--dialog plan-overlay-glass">
+        <button class="match-info-glass__close" data-action="h2h-close-picker" type="button" aria-label="Zamknij">${PLAN_OVERLAY_CLOSE}</button>
+        <div class="plan-picker__head"><strong>${title}</strong></div>
+        ${count >= H2H_SEARCH_FROM ? '<input class="profile-card__input h2h-dialog__search" type="search" placeholder="Szukaj" aria-label="Szukaj" autocomplete="off">' : ''}
+        <div class="plan-picker__list plan-picker__list--scroll">
+          ${body || `<p class="match-detail__empty">${isTeams ? 'Brak zapisanych drużyn.' : 'Brak zawodników.'}</p>`}
+          <p class="match-detail__empty h2h-dialog__none" hidden>Nikogo nie znaleziono.</p>
+        </div>
       </div>
     </div>`;
 }
+
+function normalizeSearchText(s) {
+  return String(s).toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function mountH2HPicker() {
+  let root = document.getElementById('h2h-dialog-root');
+  if (!h2hPickerOpen) { root?.remove(); return; }
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'h2h-dialog-root';
+    document.body.appendChild(root);
+  }
+  root.innerHTML = renderH2HPickerDialog();
+}
+
+document.addEventListener('click', e => {
+  if (e.target.closest?.('[data-action="h2h-close-picker"]')) {
+    h2hPickerOpen = null;
+    mountH2HPicker();
+    return;
+  }
+  const btn = e.target.closest?.('[data-h2h-pick]');
+  if (!btn || !h2hPickerOpen) return;
+  const id = parseInt(btn.dataset.h2hPick, 10);
+  const isTeams = h2hEntityView === 'teams';
+  if (h2hPickerOpen === 'a') { if (isTeams) h2hTeamA = id; else h2hPlayerA = id; }
+  else if (isTeams) h2hTeamB = id;
+  else h2hPlayerB = id;
+  const [a, b] = isTeams ? [h2hTeamA, h2hTeamB] : [h2hPlayerA, h2hPlayerB];
+  // po pierwszym wyborze od razu pytamy o drugi
+  h2hPickerOpen = !a ? 'a' : !b ? 'b' : null;
+  refreshH2HScreenDOM({ refreshComparison: true });
+});
+document.addEventListener('input', e => {
+  if (!e.target.classList?.contains('h2h-dialog__search')) return;
+  const q = normalizeSearchText(e.target.value.trim());
+  const root = document.getElementById('h2h-dialog-root');
+  root.querySelectorAll('[data-h2h-pick]').forEach(t => { t.hidden = !t.dataset.search.includes(q); });
+  root.querySelectorAll('[data-h2h-section]').forEach(s => { s.hidden = !s.querySelector('[data-h2h-pick]:not([hidden])'); });
+  root.querySelector('.h2h-dialog__none').hidden = !!root.querySelector('[data-h2h-pick]:not([hidden])');
+});
+
+
+
+function renderH2HSlot(side) {
+  const isTeams = h2hEntityView === 'teams';
+  const id = isTeams ? (side === 'a' ? h2hTeamA : h2hTeamB) : (side === 'a' ? h2hPlayerA : h2hPlayerB);
+  const item = id ? (isTeams ? getTeam(id) : getPlayer(id)) : null;
+  const inner = !item
+    ? `<span class="pick-tile__plus" aria-hidden="true">+</span><span class="h2h-slot__name">Wybierz</span>`
+    : isTeams
+      ? `${renderTeamEntityAvatar(item, 'avatar-sm')}<span class="h2h-slot__name">${escAttr(getTeamDisplayLines(item).title)}</span>`
+      : `${renderAvatarHtml(item.displayName, getPlayerAvatarUrl(item.id), 'avatar-sm')}<span class="h2h-slot__name">${escAttr(item.displayName)}</span>`;
+  return `<button type="button" class="h2h-slot${item ? '' : ' h2h-slot--empty'}" data-action="toggle-h2h-picker" data-h2h-side="${side}" aria-haspopup="dialog">${inner}</button>`;
+}
+
+
 
 function renderH2HPickersBlock() {
-  const pickers = h2hEntityView === 'teams'
-    ? `${renderH2HTeamPicker('a', h2hTeamA)}${renderH2HTeamPicker('b', h2hTeamB)}`
-    : `${renderH2HPlayerPicker('a', h2hPlayerA)}${renderH2HPlayerPicker('b', h2hPlayerB)}`;
-  const clearBtn = h2hHasSelection()
-    ? `<button type="button" class="h2h-clear-btn btn btn--outline btn--full" data-action="clear-h2h-selection" aria-label="Wyczyść wybór zawodników lub drużyn">Wyczyść wybór</button>`
-    : '';
   return `
-    <div class="h2h-pickers" id="h2h-pickers">${pickers}</div>
-    ${clearBtn}`;
+    <div class="h2h-pickers" id="h2h-pickers">${renderH2HSlot('a')}<span class="h2h-pickers__vs" aria-hidden="true">vs</span>${renderH2HSlot('b')}</div>
+    ${h2hHasSelection() ? '<button type="button" class="h2h-clear-btn" data-action="clear-h2h-selection">Wyczyść wybór</button>' : ''}`;
 }
 
 function renderH2HComparisonBlock() {
@@ -15822,25 +15821,11 @@ function refreshH2HScreenDOM({ refreshComparison = false } = {}) {
   syncH2HEntityToggleButtons();
   const wrap = document.getElementById('h2h-pickers-wrap');
   if (wrap) wrap.innerHTML = renderH2HPickersBlock();
-  else {
-    const pickers = document.getElementById('h2h-pickers');
-    if (pickers) {
-      pickers.innerHTML = h2hEntityView === 'teams'
-        ? `${renderH2HTeamPicker('a', h2hTeamA)}${renderH2HTeamPicker('b', h2hTeamB)}`
-        : `${renderH2HPlayerPicker('a', h2hPlayerA)}${renderH2HPlayerPicker('b', h2hPlayerB)}`;
-    }
-    const clearBtn = document.querySelector('.h2h-clear-btn');
-    if (clearBtn && !h2hHasSelection()) clearBtn.remove();
-    else if (!clearBtn && h2hHasSelection()) {
-      document.getElementById('h2h-pickers')?.insertAdjacentHTML('afterend',
-        '<button type="button" class="h2h-clear-btn btn btn--outline btn--full" data-action="clear-h2h-selection" aria-label="Wyczyść wybór zawodników lub drużyn">Wyczyść wybór</button>');
-    }
-  }
   if (refreshComparison) {
     const comp = document.getElementById('h2h-comparison');
     if (comp) comp.innerHTML = renderH2HComparisonBlock();
   }
-  if (h2hPickerOpen) ensureH2HPickerVisible();
+  mountH2HPicker();
   return true;
 }
 
@@ -19679,6 +19664,14 @@ document.querySelectorAll('.bottom-nav__item').forEach(btn => {
   });
 });
 
+// v370: logo i nazwa aplikacji → lista meczów (ekran startowy)
+document.getElementById('home-btn')?.addEventListener('click', () => {
+  if (needsWelcomeScreen() || shouldShowPlayerAuthChrome() || isRefereeUiLocked()) return;
+  matchesRosterTab = 'matches';
+  document.querySelector('.bottom-nav__item[data-tab="matches"]')?.click();
+  window.scrollTo({ top: 0 });
+});
+
 // ===== v363: przewodnik po aplikacji (podświetlenie + okienko z tekstem) =====
 const APP_TOUR_STEPS = [
   {
@@ -19701,7 +19694,7 @@ const APP_TOUR_STEPS = [
     target: '.bottom-nav__item[data-tab="matches"]',
     tab: 'matches',
     title: 'Mecze',
-    text: 'Wyniki i mecze na żywo. W zakładce Planowanie umawiacie się na grę.',
+    text: 'Wyniki i mecze na żywo. W zakładce Zaplanowane umawiacie się na grę.',
   },
   {
     target: '#fab',
@@ -19931,11 +19924,6 @@ document.addEventListener('click', e => {
   }
   const hasMatchPicker = newMatchDraft?.openTeamPickerSide || newMatchDraft?.openPlayerPickerSlot;
   const hasTeamPicker = newTeamDraft?.openPlayerPickerSlot;
-  if (h2hPickerOpen && !e.target.closest('.dropdown-picker')) {
-    h2hPickerOpen = null;
-    updateH2HPickersDOM();
-    return;
-  }
   if (matchFilterPickerOpen && !e.target.closest('[data-match-filter-picker]')) {
     matchFilterPickerOpen = null;
     updateMatchFiltersDOM();
@@ -21026,29 +21014,6 @@ content?.addEventListener('click', async e => {
     const side = e.target.closest('[data-action="toggle-h2h-picker"]').dataset.h2hSide;
     h2hPickerOpen = h2hPickerOpen === side ? null : side;
     updateH2HPickersDOM();
-    return;
-  }
-
-  if (e.target.closest('[data-action="h2h-pick-team"]')) {
-    const btn = e.target.closest('[data-action="h2h-pick-team"]');
-    const side = btn.dataset.h2hSide;
-    const id = parseInt(btn.dataset.teamId, 10);
-    if (isNaN(id)) return;
-    if (side === 'a') h2hTeamA = id;
-    else if (side === 'b') h2hTeamB = id;
-    h2hPickerOpen = null;
-    refreshH2HScreenDOM({ refreshComparison: true });
-    return;
-  }
-
-  if (e.target.closest('[data-action="h2h-pick-player"]')) {
-    const btn = e.target.closest('[data-action="h2h-pick-player"]');
-    const side = btn.dataset.h2hSide;
-    const id = parseInt(btn.dataset.playerId, 10);
-    if (side === 'a') h2hPlayerA = id;
-    else if (side === 'b') h2hPlayerB = id;
-    h2hPickerOpen = null;
-    refreshH2HScreenDOM({ refreshComparison: true });
     return;
   }
 
@@ -22691,7 +22656,7 @@ const BACK_OVERLAY_ACTIONS = [
   'app-confirm-cancel', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
-  'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker',
+  'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker',
   'dismiss-watch-prompt', 'dismiss-referee-prompt', 'close-notif-center', 'close-match-info',
   'close-roster-rotation', 'close-set-edit', 'close-set-play', 'cancel-match-edit',
   'close-new-team', 'close-new-match', 'close-new-planned', 'close-plan-edit',
