@@ -63,7 +63,7 @@ const SUBTITLES = {
   players: 'Zawodnicy i drużyny',
   profile: 'Profil',
   'stats-global': 'Statystyki globalne',
-  'stats-players': 'Ranking zawodników',
+  'stats-players': 'Rankingi',
   'stats-h2h': 'Konfrontacja',
   'match-detail': 'Mecz',
   'add-set': 'Nowy set',
@@ -474,6 +474,10 @@ let newTeamDraft = null;
 
 let currentTab = 'matches';
 let statsSubView = null;
+/** v372: rankingi — zawodnicy | drużyny; który wariant kolumny widać w pionie. */
+let rankingEntityView = 'players';
+let rankingColShare = false;
+let rankingColPoints = false;
 let h2hPlayerA = null;
 let h2hPlayerB = null;
 let h2hTeamA = null;
@@ -1697,6 +1701,7 @@ function saveUiState() {
     sessionStorage.setItem(UI_STATE_KEY, JSON.stringify({
       currentTab,
       statsSubView,
+      rankingEntityView,
       openPlayerId: currentTab === 'players' ? openPlayerId : null,
       openTeamId: currentTab === 'players' ? openTeamId : null,
       playersRosterTab: currentTab === 'players' ? playersRosterTab : 'players',
@@ -1725,6 +1730,7 @@ function restoreUiState() {
     const data = JSON.parse(raw);
     if (data.currentTab) currentTab = data.currentTab;
     if (data.statsSubView) statsSubView = data.statsSubView;
+    if (data.rankingEntityView === 'teams') rankingEntityView = 'teams';
     if (data.openPlayerId && currentTab === 'players') openPlayerId = data.openPlayerId;
     else openPlayerId = null;
     if (data.openTeamId && currentTab === 'players') openTeamId = data.openTeamId;
@@ -10113,6 +10119,8 @@ function applyStatsSeasonChange() {
     done = true;
   } else if (openTeamId && document.getElementById('team-detail-stats')) {
     document.getElementById('team-detail-stats').outerHTML = renderTeamDetailStatsCard(openTeamId);
+    restoreStatsPage();
+    refreshRankCard();
     done = true;
   } else {
     done = refreshStatsFormatUi();
@@ -15093,6 +15101,8 @@ function refreshPlayerDetailStatsSection(playerId) {
   const block = document.getElementById('player-detail-stats');
   if (!block) return false;
   block.outerHTML = renderPlayerDetailStatsBlock(playerId);
+  restoreStatsPage();
+  refreshRankCard();
   return true;
 }
 
@@ -15318,37 +15328,40 @@ function renderStatsGlobalContent() {
 
 function renderStatsPlayersContent() {
   const pool = getStatsSeasonMatches();
-  const sorted = sortPlayersForRanking(
-    players
-      .map(p => ({ p, stats: computePlayerStats(p.id, pool) }))
-      .filter(x => playerHasVisibleStats(x.stats))
-      .filter(x => playerHasVisibleStats(pickParticipantStatsBucket(x.stats, statsFormatView))),
-    statsFormatView,
-  );
-  return `
-    <p class="section-label">Ranking zawodników</p>
-    <p class="ranking-hint">Liczy się liczba wygranych setów, a następnie skuteczność setów i wygrane mecze.</p>
-    ${sorted.length ? `
-    <div class="leaderboard leaderboard--stats">
-      <div class="leaderboard__head" aria-hidden="true">
-        <span class="leaderboard__rank">#</span>
-        <span class="leaderboard__name">Zawodnik</span>
-        <span class="leaderboard__col leaderboard__col--sets">Wygrane sety</span>
-        <span class="leaderboard__col leaderboard__col--share">Skuteczność</span>
-        <span class="leaderboard__col leaderboard__col--matches">Wygrane mecze</span>
-      </div>
-      ${sorted.map(({ p, stats: fullStats, rank }) => {
-        const stats = pickParticipantStatsBucket(fullStats, statsFormatView);
-        return `
-        <button class="leaderboard__row leaderboard__row--btn" data-action="stats-open-player" data-player-id="${p.id}" type="button">
-          <span class="leaderboard__rank ${rank === 1 ? 'leaderboard__rank--1' : ''}">${rank}</span>
-          <span class="leaderboard__name">${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-xs')}<span class="leaderboard__who">${escAttr(p.displayName)}${p.isGuest ? '<span class="leaderboard__guest-tag">gość</span>' : ''}</span></span>
-          <span class="leaderboard__col leaderboard__col--sets"><strong>${stats.setsWon}</strong> z ${stats.setsPlayed}</span>
-          <span class="leaderboard__col leaderboard__col--share">${stats.setWinRate != null ? `${stats.setWinRate}%` : '—'}</span>
-          <span class="leaderboard__col leaderboard__col--matches">${stats.matchesWon}</span>
+  const isTeams = rankingEntityView === 'teams';
+  const format = isTeams ? 'combined' : statsFormatView;
+  const sorted = isTeams ? getTeamRanking(pool) : getPlayerRanking(pool, format);
+  const swap = '<svg class="leaderboard__swap" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h15l-4-4"/><path d="M20 15H5l4 4"/></svg>';
+  const head = (group, main, alt, altOn) => `
+          <button type="button" class="leaderboard__col leaderboard__toggle leaderboard__cell--main" data-action="ranking-swap" data-swap="${group}" aria-label="${main}, pokaż: ${alt}"${altOn ? ' tabindex="-1"' : ''}>${main}${swap}</button>
+          <button type="button" class="leaderboard__col leaderboard__toggle leaderboard__cell--alt" data-action="ranking-swap" data-swap="${group}" aria-label="${alt}, pokaż: ${main}"${altOn ? '' : ' tabindex="-1"'}>${alt}${swap}</button>`;
+  const row = x => {
+    const st = pickParticipantStatsBucket(x.stats, format);
+    const who = isTeams
+      ? { attrs: `data-action="stats-open-team" data-team-id="${x.team.id}"`, avatar: renderTeamEntityAvatar(x.team, 'avatar-xs') }
+      : { attrs: `data-action="stats-open-player" data-player-id="${x.p.id}"`, avatar: renderAvatarHtml(x.p.displayName, getPlayerAvatarUrl(x.p.id), 'avatar-xs') };
+    return `
+        <button class="leaderboard__row leaderboard__row--btn" ${who.attrs} type="button">
+          <span class="leaderboard__rank ${x.rank === 1 ? 'leaderboard__rank--1' : ''}">${x.rank}</span>
+          <span class="leaderboard__name">${who.avatar}<span class="leaderboard__who">${escAttr(x.p.displayName)}</span>${x.p.isGuest ? '<span class="leaderboard__guest-tag">gość</span>' : ''}</span>
+          <span class="leaderboard__col leaderboard__col--sets leaderboard__sets leaderboard__cell--main"><strong>${st.setsWon}</strong> z ${st.setsPlayed}</span>
+          <span class="leaderboard__col leaderboard__sets leaderboard__cell--alt">${st.setWinRate != null ? `${st.setWinRate}%` : '—'}</span>
+          <span class="leaderboard__col leaderboard__matches leaderboard__cell--main">${st.matchesWon}</span>
+          <span class="leaderboard__col leaderboard__matches leaderboard__cell--alt">${st.totalPoints}</span>
         </button>`;
-      }).join('')}
-    </div>` : `<p class="match-detail__empty">${statsFormatEmptyMessage(statsFormatView)}</p>`}
+  };
+  return `
+    <p class="ranking-hint">Kolejność: wygrane sety, skuteczność setów, wygrane mecze, zdobyte punkty.<span class="ranking-hint__swap"> Dotknij nagłówka kolumny, aby ją przełączyć.</span></p>
+    ${sorted.length ? `
+    <div class="leaderboard leaderboard--stats${rankingColShare ? ' leaderboard--share' : ''}${rankingColPoints ? ' leaderboard--points' : ''}" id="ranking-table">
+      <div class="leaderboard__head">
+        <span class="leaderboard__rank">#</span>
+        <span class="leaderboard__name">${isTeams ? 'Drużyna' : 'Zawodnik'}</span>
+        <span class="leaderboard__pair leaderboard__sets">${head('sets', 'Wygrane sety', 'Skutecz&shy;ność', rankingColShare)}</span>
+        <span class="leaderboard__pair leaderboard__matches">${head('matches', 'Wygrane mecze', 'Zdobyte punkty', rankingColPoints)}</span>
+      </div>
+      ${sorted.map(row).join('')}
+    </div>` : `<p class="match-detail__empty">${isTeams ? `Brak meczów drużyn${statsSeasonSuffix()}.` : statsFormatEmptyMessage(format)}</p>`}
   `;
 }
 
@@ -15403,7 +15416,7 @@ function statsFormatEmptyMessage(formatView) {
   return `Brak rozegranych meczów${suffix}.`;
 }
 
-function renderParticipantStatsRows(stats, { extended = true, formatView = 'combined', team = false } = {}) {
+function renderParticipantStatsRows(stats, { formatView = 'combined', team = false } = {}) {
   const rivals = team || formatView === 'doubles';
   if (!playerHasVisibleStats(stats)) {
     return `<p class="match-detail__empty">${statsFormatEmptyMessage(formatView)}</p>`;
@@ -15421,63 +15434,93 @@ function renderParticipantStatsRows(stats, { extended = true, formatView = 'comb
         ...(stats.matchesDrawn > 0 ? [['Remisy', stats.matchesDrawn]] : []),
         ['Rozegrane sety', stats.setsPlayed],
         ['Wygrane sety', stats.setsWon],
+        [timeLabel, formatDuration(stats.totalPlaySec)],
       ],
     },
   ];
-  if (extended) {
-    const effectiveness = [];
-    if (stats.matchWinRate != null) effectiveness.push(['Skuteczność meczów', `${stats.matchWinRate}%`]);
-    if (stats.setWinRate != null) effectiveness.push(['Skuteczność setów', `${stats.setWinRate}%`]);
-    if (effectiveness.length) sections.push({ title: 'Skuteczność', rows: effectiveness });
+  const effectiveness = [];
+  if (stats.matchWinRate != null) effectiveness.push(['Skuteczność meczów', `${stats.matchWinRate}%`]);
+  if (stats.setWinRate != null) effectiveness.push(['Skuteczność setów', `${stats.setWinRate}%`]);
+  if (effectiveness.length) sections.push({ title: 'Skuteczność', rows: effectiveness });
 
-    sections.push({
+  const margins = [];
+  if (stats.maxMargin > 0) margins.push(['Najwyższa przewaga', stats.maxMargin]);
+  if (stats.avgMargin != null) margins.push(['Średnia przewaga', stats.avgMargin]);
+  margins.push(['Wygrane na przewagi', stats.marginSets]);
+  const points = [
+    {
       title: 'Punkty i tempo',
       rows: [
         [pointsLabel, stats.totalPoints],
         ['Śr. punktów / set', stats.avgPointsPerSet],
         ['Tempo (pkt/min)', stats.tempo],
       ],
-    });
+    },
+    { title: 'Przewagi', rows: margins },
+  ];
+  const flow = [{
+    title: 'Serwis na start seta',
+    rows: [
+      ['Wygrane przy swoim serwisie', stats.serveWins],
+      [rivals ? 'Wygrane przy serwisie rywali' : 'Wygrane przy serwisie rywala', stats.serveWinsNoShuttle],
+    ],
+  }];
+  if (stats.pbpSets > 0) flow.push({ title: 'Punkt po punkcie', note: pbpSectionNote(stats.pbpSets), rows: pbpStatRows(stats, rivals) });
 
-    const margins = [];
-    if (stats.maxMargin > 0) margins.push(['Najwyższa przewaga', stats.maxMargin]);
-    if (stats.avgMargin != null) margins.push(['Średnia przewaga', stats.avgMargin]);
-    margins.push(['Wygrane na przewagi', stats.marginSets]);
-    sections.push({ title: 'Przewagi', rows: margins });
-
-    sections.push({
-      title: 'Serwis na start seta',
-      rows: [
-        ['Wygrane przy swoim serwisie', stats.serveWins],
-        [rivals ? 'Wygrane przy serwisie rywali' : 'Wygrane przy serwisie rywala', stats.serveWinsNoShuttle],
-      ],
-    });
-
-    sections.push({
-      title: 'Czas',
-      rows: [[timeLabel, formatDuration(stats.totalPlaySec)]],
-    });
-
-    if (stats.pbpSets > 0) {
-      sections.push({ title: 'Punkt po punkcie', note: pbpSectionNote(stats.pbpSets), rows: pbpStatRows(stats, rivals) });
-    }
-  } else {
-    sections.push({
-      title: 'Czas i tempo',
-      rows: [
-        [timeLabel, formatDuration(stats.totalPlaySec)],
-        ['Tempo (pkt/min)', stats.tempo],
-      ],
-    });
-  }
-  return sections.map(section => `
+  // v372: strony przesuwane w bok zamiast jednej długiej listy; bez setów na żywo „Serwis” idzie do punktów
+  const pages = flow.length > 1
+    ? [['Wyniki', sections], ['Punkty', points], ['Przebieg gry', flow]]
+    : [['Wyniki', sections], ['Punkty i serwis', [...points, ...flow]]];
+  const group = section => `
     <div class="participant-stats-group">
       <p class="participant-stats-group__label">${section.title}</p>
       ${section.note ? `<p class="participant-stats-group__note">${section.note}</p>` : ''}
       ${section.rows.map(([label, value]) => renderPlayerStatRow(label, value, 'participant')).join('')}
+    </div>`;
+  return `
+    <div class="stats-tabs" role="tablist">
+      ${pages.map(([label], i) => `<button type="button" class="stats-tabs__btn${i ? '' : ' stats-tabs__btn--on'}" data-stats-page="${i}" role="tab" aria-selected="${i ? 'false' : 'true'}">${label}</button>`).join('')}
     </div>
-  `).join('');
+    <div class="stats-pages">
+      ${pages.map(([, list]) => `<div class="stats-page">${list.map(group).join('')}</div>`).join('')}
+    </div>`;
 }
+
+/** Strona statystyk zostaje po odświeżeniu; nowy zawodnik / drużyna zaczyna od pierwszej. */
+let statsPageIndex = 0;
+let statsPageKey = '';
+
+function markStatsPage(index) {
+  document.querySelectorAll('.stats-tabs__btn').forEach((b, i) => {
+    b.classList.toggle('stats-tabs__btn--on', i === index);
+    b.setAttribute('aria-selected', i === index ? 'true' : 'false');
+  });
+}
+
+function restoreStatsPage() {
+  const key = `${openPlayerId}|${openTeamId}`;
+  if (key !== statsPageKey) { statsPageKey = key; statsPageIndex = 0; }
+  const el = document.querySelector('.stats-pages');
+  if (!el || !statsPageIndex) return;
+  statsPageIndex = Math.min(statsPageIndex, el.children.length - 1);
+  el.scrollLeft = statsPageIndex * el.clientWidth;
+  markStatsPage(statsPageIndex);
+}
+
+document.addEventListener('scroll', e => {
+  const el = e.target;
+  if (!el?.classList?.contains('stats-pages') || !el.clientWidth) return;
+  const page = Math.round(el.scrollLeft / el.clientWidth);
+  if (page === statsPageIndex) return;
+  statsPageIndex = page;
+  markStatsPage(page);
+}, { capture: true, passive: true });
+document.addEventListener('click', e => {
+  const btn = e.target.closest?.('[data-stats-page]');
+  if (!btn) return;
+  const el = document.querySelector('.stats-pages');
+  el?.scrollTo({ left: Number(btn.dataset.statsPage) * el.clientWidth, behavior: 'smooth' });
+});
 
 function renderH2HStickyBar(avatarA, nameA, avatarB, nameB) {
   return `
@@ -15892,12 +15935,59 @@ function renderH2HCard(idA, idB, winsA, winsB) {
   return `<div class="match-card match-card--static">${renderMatchFace(fake)}</div>`;
 }
 
-/** v347: < 0 → a wyżej, 0 → to samo miejsce (ex aequo; także wszyscy bez wygranego seta). */
+/** < 0 → a wyżej, 0 → to samo miejsce (ex aequo tylko przy równych wszystkich czterech wartościach). */
 function compareRankingStats(sa, sb) {
-  // v359: wygrane sety (premiują granie) → skuteczność setów → wygrane mecze
-  if (!sa.setsWon && !sb.setsWon) return 0;
+  // wygrane sety (premiują granie) → skuteczność setów → wygrane mecze → zdobyte punkty (v372)
   const share = x => (x.setsPlayed ? x.setsWon / x.setsPlayed : 0);
-  return (sb.setsWon - sa.setsWon) || (share(sb) - share(sa)) || (sb.matchesWon - sa.matchesWon);
+  return (sb.setsWon - sa.setsWon) || (share(sb) - share(sa)) || (sb.matchesWon - sa.matchesWon)
+    || ((sb.totalPoints || 0) - (sa.totalPoints || 0));
+}
+
+/** v372: miejsca zawodników w wybranym formacie (tylko ci, którzy w nim grali). */
+function getPlayerRanking(pool, formatView, all = players.map(p => ({ p, stats: computePlayerStats(p.id, pool) }))) {
+  return sortPlayersForRanking(
+    all.filter(x => playerHasVisibleStats(pickParticipantStatsBucket(x.stats, formatView))).map(x => ({ ...x })),
+    formatView,
+  );
+}
+
+function getTeamRanking(pool) {
+  return sortPlayersForRanking(
+    teams
+      .map(t => ({ team: t, p: { displayName: getTeamDisplayLines(t).title }, stats: computeTeamStats(t.id, pool) }))
+      .filter(x => playerHasVisibleStats(x.stats)),
+  );
+}
+
+/** v372: miejsce w rankingu w profilu — jeden niski pasek; dotknięcie otwiera ranking. */
+function renderRankCard(type, id) {
+  const pool = getStatsSeasonMatches();
+  const cell = (label, list, entry, format) => `
+        <button type="button" class="rank-card__cell" data-action="open-ranking" data-ranking-entity="${type}s" data-stats-format="${format}">
+          <span class="rank-card__label">${label}</span>
+          <span class="rank-card__value${entry?.rank === 1 ? ' rank-card__value--1' : ''}">${entry ? `${entry.rank}. <small>z ${list.length}</small>` : '—'}</span>
+        </button>`;
+  let cells;
+  if (type === 'team') {
+    const list = getTeamRanking(pool);
+    cells = cell('Ranking drużyn', list, list.find(x => x.team.id === id), 'combined');
+  } else {
+    const all = players.map(p => ({ p, stats: computePlayerStats(p.id, pool) }));
+    cells = [['combined', 'Łącznie'], ['singles', 'Singiel'], ['doubles', 'Debel']].map(([format, label]) => {
+      const list = getPlayerRanking(pool, format, all);
+      return cell(label, list, list.find(x => x.p.id === id), format);
+    }).join('');
+  }
+  return `
+    <div class="rank-card rank-card--${type}" id="rank-card">
+      <p class="rank-card__title">Miejsce w rankingu · ${isAllSeasonsView() ? 'wszystkie sezony' : `sezon ${getActiveStatsSeason()}`}</p>
+      <div class="rank-card__cells">${cells}</div>
+    </div>`;
+}
+
+function refreshRankCard() {
+  const el = document.getElementById('rank-card');
+  if (el) el.outerHTML = openTeamId ? renderRankCard('team', openTeamId) : renderRankCard('player', openPlayerId);
 }
 
 function sortPlayersForRanking(list, formatView = 'combined') {
@@ -15921,7 +16011,7 @@ function renderStatsMenu() {
       </button>
       <button class="menu-card" data-stats-view="players" type="button">
         <div class="menu-card__icon">${STATS_RANKING_ICON}</div>
-        <div class="menu-card__text"><h2>Ranking zawodników</h2><p>Kto wygrał najwięcej setów</p></div>
+        <div class="menu-card__text"><h2>Rankingi</h2><p>Najlepsi zawodnicy i najlepsze drużyny</p></div>
         <svg class="menu-card__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
       </button>
       <button class="menu-card" data-stats-view="h2h" type="button">
@@ -15945,15 +16035,58 @@ function renderStatsGlobal() {
 }
 
 function renderStatsPlayers() {
+  const isTeams = rankingEntityView === 'teams';
   return `
-    <div class="sub-screen">
+    <div class="sub-screen ranking-screen">
       <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Statystyki</button></div>
-      ${renderSeasonBar()}
-      ${renderStatsFormatToggle(statsFormatView)}
+      <div class="ranking-controls">
+        ${renderToggleBar([{ id: 'players', label: 'Zawodnicy' }, { id: 'teams', label: 'Drużyny' }], rankingEntityView, 'set-ranking-entity', 'ranking-entity')}
+        ${renderSeasonBar()}
+        ${isTeams ? '' : renderStatsFormatToggle(statsFormatView)}
+      </div>
       <div id="stats-format-content">${renderStatsPlayersContent()}</div>
     </div>
   `;
 }
+
+document.addEventListener('click', e => {
+  const swap = e.target.closest?.('[data-action="ranking-swap"]');
+  if (swap) {
+    if (swap.dataset.swap === 'sets') rankingColShare = !rankingColShare;
+    else rankingColPoints = !rankingColPoints;
+    const table = document.getElementById('ranking-table');
+    table?.classList.toggle('leaderboard--share', rankingColShare);
+    table?.classList.toggle('leaderboard--points', rankingColPoints);
+    return;
+  }
+  const entity = e.target.closest?.('[data-action="set-ranking-entity"]');
+  if (entity) {
+    rankingEntityView = entity.dataset.rankingEntity === 'teams' ? 'teams' : 'players';
+    render();
+    return;
+  }
+  const team = e.target.closest?.('[data-action="stats-open-team"]');
+  if (team) {
+    currentTab = 'players';
+    playersRosterTab = 'teams';
+    openPlayerId = null;
+    openTeamId = parseInt(team.dataset.teamId, 10);
+    statsSubView = null;
+    render();
+    return;
+  }
+  const rank = e.target.closest?.('[data-action="open-ranking"]');
+  if (rank) {
+    rankingEntityView = rank.dataset.rankingEntity === 'teams' ? 'teams' : 'players';
+    statsFormatView = rank.dataset.statsFormat;
+    openPlayerId = null;
+    openTeamId = null;
+    currentTab = 'stats';
+    statsSubView = 'players';
+    seasonViewKey = null; // zostaje sezon wybrany w profilu
+    render();
+  }
+});
 
 function renderStatsH2H() {
   return `
@@ -16724,6 +16857,7 @@ function renderTeamDetail(teamId) {
       <p class="section-label team-detail__roster-label">Skład</p>
       <div class="player-grid team-detail__roster">${team.playerIds.map(renderMemberCard).join('')}</div>
 
+      ${renderRankCard('team', teamId)}
       ${renderTeamAchievementsCard(teamId)}
 
       ${renderSeasonBar()}
@@ -16777,6 +16911,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
         </button>
       ` : ''}
 
+      ${spectatorBack ? '' : renderRankCard('player', playerId)}
       ${renderPlayerAchievementsCard(playerId)}
 
       ${renderSeasonBar()}
@@ -18967,6 +19102,8 @@ function updateAppChrome() {
   fab?.classList.toggle('fab--visible', fabVisible);
   if (!fabVisible) playersFabMenuOpen = false;
   updateFabMenu();
+  document.getElementById('app')?.classList.toggle('app--ranking', currentTab === 'stats' && statsSubView === 'players' && !profileOpen);
+  restoreStatsPage();
   document.getElementById('app')?.classList.toggle('app--nav-elevated', shouldElevateBottomNav());
   updateInstallBanner();
 }

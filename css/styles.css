@@ -10363,15 +10363,6 @@ body {
 .season-record__run-who small { color: var(--text-muted); font-size: 0.7rem; }
 .season-record__run strong { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 
-/* 13 (v345): ranking — wygrane sety „38 z 50” i skuteczność */
-.leaderboard--stats .leaderboard__head,
-.leaderboard--stats .leaderboard__row { grid-template-columns: 22px minmax(0, 1fr) 62px 62px 46px; gap: 6px; padding-left: 8px; padding-right: 12px; }
-.leaderboard--stats .leaderboard__col--sets,
-.leaderboard--stats .leaderboard__col--share,
-.leaderboard--stats .leaderboard__col--matches { text-align: right; white-space: nowrap; }
-.leaderboard--stats .leaderboard__head .leaderboard__col { font-size: 0.66rem; letter-spacing: 0; text-transform: none; color: var(--text-muted); white-space: normal; line-height: 1.2; }
-.leaderboard--stats .leaderboard__col--sets strong { font-size: 1.1rem; color: var(--accent); }
-
 .plan-date { margin-bottom: 12px; }
 .plan-date .date-picker-field { margin-bottom: 0; }
 
@@ -10947,9 +10938,6 @@ button { font-family: inherit; }
 .pick-dialog [hidden] { display: none; }
 .pick-dialog--teams .pick-tile__meta { display: block; text-align: center; line-height: 1.25; }
 /* v370: ranking ze zdjęciami, klikalne logo */
-.leaderboard--stats .leaderboard__name { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.leaderboard--stats .leaderboard__row .avatar-xs { flex-shrink: 0; }
-.leaderboard__who { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .top-bar__brand { padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .top-bar__brand:active { opacity: 0.7; }
 
@@ -10961,3 +10949,77 @@ button { font-family: inherit; }
 .match-filters__people:disabled { opacity: 0.45; }
 .match-filters__people .dropdown-picker__value { align-items: center; flex-wrap: nowrap; gap: 0; }
 .match-filters__people .dropdown-picker__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* v372: rankingi — przełączane kolumny, przyklejony nagłówek, poziomo wszystkie kolumny */
+.ranking-controls { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.ranking-controls .stats-format-toggle, .ranking-controls .season-bar { margin: 0; }
+.ranking-screen .ranking-hint { margin: 0 0 6px; }
+.leaderboard--stats .leaderboard__head,
+.leaderboard--stats .leaderboard__row { grid-template-columns: 22px minmax(0, 1fr) 72px 66px; gap: 6px; padding-left: 8px; padding-right: 8px; }
+.leaderboard--stats .leaderboard__head {
+  position: sticky; top: calc(var(--top-height) + env(safe-area-inset-top, 0px)); z-index: 5;
+  margin: 0 -16px; padding: 6px 25px; border-radius: 0; background: var(--bg-base); border-bottom: 1px solid var(--border);
+}
+.leaderboard--stats .leaderboard__name { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: normal; }
+.leaderboard--stats .leaderboard__row .leaderboard__name > :first-child { flex-shrink: 0; }
+.leaderboard--stats .leaderboard__row .avatar-xs { border-width: 1px; border-color: rgba(255, 255, 255, 0.18); }
+.leaderboard__who { min-width: 0; font-size: 0.92rem; line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.leaderboard--stats .leaderboard__guest-tag { display: none; }
+.leaderboard--stats .leaderboard__col { text-align: center; white-space: nowrap; }
+.leaderboard--stats .leaderboard__col--sets strong { font-size: 1.1rem; color: var(--accent); }
+.leaderboard__pair { display: contents; }
+.leaderboard--stats .leaderboard__toggle {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; align-self: stretch;
+  padding: 5px 2px; border: 1px solid rgba(61, 214, 140, 0.35); border-radius: 8px; background: rgba(61, 214, 140, 0.08);
+  color: var(--text-primary); font-size: 0.66rem; line-height: 1.15; letter-spacing: 0; text-transform: none; white-space: normal; cursor: pointer;
+}
+.leaderboard__toggle:active { background: rgba(61, 214, 140, 0.2); }
+.leaderboard__swap { color: var(--accent); }
+.leaderboard--stats:not(.leaderboard--share) .leaderboard__sets.leaderboard__cell--alt,
+.leaderboard--stats:not(.leaderboard--share) .leaderboard__sets .leaderboard__cell--alt,
+.leaderboard--share .leaderboard__sets.leaderboard__cell--main,
+.leaderboard--share .leaderboard__sets .leaderboard__cell--main,
+.leaderboard--stats:not(.leaderboard--points) .leaderboard__matches.leaderboard__cell--alt,
+.leaderboard--stats:not(.leaderboard--points) .leaderboard__matches .leaderboard__cell--alt,
+.leaderboard--points .leaderboard__matches.leaderboard__cell--main,
+.leaderboard--points .leaderboard__matches .leaderboard__cell--main { display: none; }
+
+@media (orientation: landscape) and (max-height: 600px) {
+  #app.app--ranking { max-width: none; padding-top: 0; }
+  .app--ranking .bottom-nav { max-width: none; }
+  .app--ranking .top-bar,
+  .app--ranking .content { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .ranking-controls { flex-flow: row wrap; align-items: center; gap: 10px 16px; }
+  .ranking-controls .stats-format-toggle { flex: 1 1 200px; }
+  .ranking-hint__swap, .leaderboard__swap { display: none; }
+  .leaderboard--stats .leaderboard__head,
+  .leaderboard--stats .leaderboard__row { grid-template-columns: 28px minmax(0, 1fr) repeat(4, minmax(72px, 104px)); }
+  .leaderboard--stats .leaderboard__sets.leaderboard__col,
+  .leaderboard--stats .leaderboard__matches.leaderboard__col { display: block !important; }
+  .leaderboard--stats .leaderboard__toggle { display: flex !important; padding: 0; border: 0; background: none; color: var(--text-muted); font-size: 0.72rem; pointer-events: none; }
+  .leaderboard--stats .leaderboard__guest-tag { display: inline; margin: 0; }
+}
+
+/* v372: miejsce w rankingu w profilu */
+.player-detail .rank-card, .player-detail .achievements-card { margin-top: 14px; }
+.rank-card { padding: 10px 12px 12px; border-radius: var(--radius-md); background: var(--bg-surface); border: 1px solid var(--border); }
+.rank-card__title { margin: 0 0 8px; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); }
+.rank-card__cells { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.rank-card__cell {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 6px; border: 0;
+  border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-primary); cursor: pointer;
+}
+.rank-card__cell:active { opacity: 0.8; }
+.rank-card__label { font-size: 0.7rem; color: var(--text-secondary); }
+.rank-card__value { font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rank-card__value small { font-size: 0.7rem; font-weight: 500; color: var(--text-muted); }
+.rank-card__value--1 { color: var(--gold); }
+.rank-card--team .rank-card__cell { flex-direction: row; justify-content: space-between; padding: 8px 12px; }
+
+/* v372: statystyki w trzech przesuwanych stronach */
+.stats-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 4px 0 12px; border-bottom: 1px solid var(--border); }
+.stats-tabs__btn { padding: 9px 2px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-secondary); font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+.stats-tabs__btn--on { color: var(--accent); border-bottom-color: var(--accent); }
+.stats-pages { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -4px; }
+.stats-pages::-webkit-scrollbar { display: none; }
+.stats-page { flex: 0 0 100%; min-width: 0; box-sizing: border-box; padding: 0 4px; scroll-snap-align: start; scroll-snap-stop: always; }
