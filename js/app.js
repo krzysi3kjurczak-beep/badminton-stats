@@ -17802,7 +17802,7 @@ async function captureAppViewRaw(lib) {
 }
 
 // v393: w zrzucie bez dolnego menu i pływających przycisków (plus, komunikaty)
-var SHOT_SKIP_IDS = ['toast', 'app-tour', 'shot-float', 'shot-gallery', 'shot-flash', 'fab-anchor', 'referee-ask'];
+var SHOT_SKIP_IDS = ['toast', 'app-tour', 'shot-float', 'shot-gallery', 'shot-flash', 'fab-anchor', 'referee-ask', 'shot-suggest'];
 var SHOT_SKIP_CLASSES = ['bottom-nav', 'fab-anchor', 'fab', 'fab-menu'];
 
 async function saveShotsToDevice(shots) {
@@ -19817,7 +19817,180 @@ function updateAppChrome() {
   restoreStatsPage();
   document.getElementById('app')?.classList.toggle('app--nav-elevated', shouldElevateBottomNav());
   updateInstallBanner();
+  scheduleShotSuggest();
 }
+
+/* v397: dymek „zrób zrzut na pamiątkę” — tylko dla zalogowanego zawodnika, gdy jego sukces jest na ekranie. */
+const SHOT_SUGGEST_KEY = 'badminton-shot-suggest';
+const SHOT_SUGGEST_MS = 4000;
+const SHOT_SUGGEST_RECENT_MS = 12 * 3600000;
+let shotSuggestTimer = null;
+let shotSuggestHideTimer = null;
+
+function shotSuggestSeen() {
+  try { return JSON.parse(localStorage.getItem(SHOT_SUGGEST_KEY) || '[]'); } catch { return []; }
+}
+function markShotSuggestSeen(key) {
+  const list = shotSuggestSeen().filter(k => k !== key);
+  list.push(key);
+  try { localStorage.setItem(SHOT_SUGGEST_KEY, JSON.stringify(list.slice(-300))); } catch { /* pełna pamięć */ }
+}
+
+function scheduleShotSuggest() {
+  clearTimeout(shotSuggestTimer);
+  shotSuggestTimer = setTimeout(() => {
+    try { maybeShowShotSuggest(); } catch (err) { console.warn('shot suggest', err); }
+  }, 900);
+}
+
+function canShowShotSuggest() {
+  const btn = document.getElementById('shot-btn');
+  return userSession.loggedIn && userSession.playerId != null && getSessionRole() === 'player'
+    && btn && !btn.hidden && !document.getElementById('shot-suggest')
+    && !document.getElementById('app-tour') && !document.getElementById('app-confirm')
+    && !document.getElementById('referee-ask')?.classList.contains('referee-ask--open')
+    && !document.getElementById('app')?.classList.contains('app--referee')
+    && !notifCenterOpen && !profileOpen && !shotGalleryOpen && !setPlayOpen && !document.hidden;
+}
+
+/** Bieżąca seria zwycięstw zawodnika kończąca się na meczu m (0, jeśli m przegrany). */
+function playerWinStreakAt(pid, m) {
+  const list = matches
+    .filter(x => x.status === 'finished' && playerSideInMatch(pid, x) && (x.createdAt || 0) <= (m.createdAt || 0))
+    .sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
+  let streak = 0;
+  list.forEach(x => {
+    const side = playerSideInMatch(pid, x);
+    const won = ensureMatchResultFields(x).result !== 'draw' && (side === 'A' ? x.scoreA > x.scoreB : x.scoreB > x.scoreA);
+    streak = won ? streak + 1 : 0;
+  });
+  return streak;
+}
+
+function findShotSuggestion() {
+  const me = Number(userSession.playerId);
+  const seen = new Set(shotSuggestSeen());
+  if (currentTab === 'matches' && openMatchId && !setDetailN) {
+    const m = matches.find(x => Number(x.id) === Number(openMatchId));
+    const side = m && m.status === 'finished' && m.isArchive !== true ? playerSideInMatch(me, m) : null;
+    if (!side || Date.now() - (m.updatedAt || m.createdAt || 0) > SHOT_SUGGEST_RECENT_MS) return null;
+    const won = ensureMatchResultFields(m).result !== 'draw' && (side === 'A' ? m.scoreA > m.scoreB : m.scoreB > m.scoreA);
+    const prev = computePlayerAchievements(me, matches.filter(x => x.id !== m.id));
+    const fresh = ACHIEVEMENTS.find(x => computePlayerAchievements(me, matches).has(x.id) && !prev.has(x.id));
+    const keyM = `m-${m.id}`;
+    if (fresh && !seen.has(`ach-${fresh.id}`)) {
+      return {
+        key: `ach-${fresh.id}`, extraKey: keyM, icon: fresh.icon, emoji: true,
+        title: `Nowa odznaka: ${fresh.title}!`,
+        text: 'Otwórz ją i zrób zrzut na pamiątkę.',
+        cta: 'Pokaż odznakę', achId: fresh.id,
+      };
+    }
+    if (!won || seen.has(keyM)) return null;
+    const my = side === 'A' ? m.scoreA : m.scoreB;
+    const opp = side === 'A' ? m.scoreB : m.scoreA;
+    const streak = playerWinStreakAt(me, m);
+    if ([3, 5, 10, 15, 20].includes(streak)) {
+      return { key: keyM, title: `${streak} ${plCountLabel(streak, { one: 'zwycięstwo', few: 'zwycięstwa', many: 'zwycięstw' })} z rzędu!`, text: 'Taka seria zasługuje na zrzut na pamiątkę.', cta: 'Zrób zrzut' };
+    }
+    const sets = (m.sets || []).filter(x => x.status === 'finished');
+    const clean = sets.length >= 2 && sets.every(x => (side === 'A' ? x.scoreA > x.scoreB : x.scoreB > x.scoreA));
+    return {
+      key: keyM,
+      title: `Gratulacje, wygrana ${my}:${opp}!`,
+      text: clean ? 'Bez straty seta — zrób zrzut na pamiątkę.' : 'Zrób zrzut wyniku na pamiątkę.',
+      cta: 'Zrób zrzut',
+    };
+  }
+  if (currentTab === 'players' && Number(openPlayerId) === me && !openTeamId && !isAllSeasonsView()
+    && document.getElementById('rank-card')) {
+    const season = getActiveStatsSeason();
+    const key = `rank1-${season}`;
+    if (!seen.has(key) && isPlayerRankLeader(me, getStatsSeasonMatches())) {
+      return { key, title: `Prowadzisz w rankingu sezonu ${season}!`, text: 'Zrób zrzut swojego 1. miejsca na pamiątkę.', cta: 'Zrób zrzut' };
+    }
+  }
+  return null;
+}
+
+const SHOT_SUGGEST_TROPHY = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>';
+
+function maybeShowShotSuggest() {
+  if (!canShowShotSuggest()) return;
+  const s = findShotSuggestion();
+  if (!s) return;
+  markShotSuggestSeen(s.key);
+  if (s.extraKey) markShotSuggestSeen(s.extraKey);
+  showShotSuggest(s);
+}
+
+function showShotSuggest(s) {
+  hideShotSuggest(true);
+  const btn = document.getElementById('shot-btn');
+  const r = btn.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.id = 'shot-suggest';
+  el.className = 'shot-suggest';
+  el.setAttribute('role', 'status');
+  el.style.top = `${Math.round(r.bottom + 14)}px`;
+  el.innerHTML = `
+    <div class="shot-suggest__box">
+      <span class="shot-suggest__icon${s.emoji ? ' shot-suggest__icon--emoji' : ''}" aria-hidden="true">${s.emoji ? escAttr(s.icon) : SHOT_SUGGEST_TROPHY}</span>
+      <div class="shot-suggest__body">
+        <p class="shot-suggest__title">${escAttr(s.title)}</p>
+        <p class="shot-suggest__text">${escAttr(s.text)}</p>
+        <div class="shot-suggest__actions">
+          <button type="button" class="shot-suggest__later" data-shot-suggest="later">Nie teraz</button>
+          <button type="button" class="shot-suggest__go" data-shot-suggest="go"${s.achId ? ` data-ach-id="${escAttr(s.achId)}"` : ''}>${SHOT_ICON_SMALL}${escAttr(s.cta)}</button>
+        </div>
+      </div>
+    </div>
+    <span class="shot-suggest__arrow" style="left:${Math.round(r.left + r.width / 2 - 7 - 12)}px"></span>`;
+  document.getElementById('app')?.appendChild(el);
+  btn.classList.add('top-bar__shot-btn--hint');
+  requestAnimationFrame(() => el.classList.add('shot-suggest--in'));
+  shotSuggestHideTimer = setTimeout(() => hideShotSuggest(), SHOT_SUGGEST_MS);
+}
+
+function hideShotSuggest(instant = false) {
+  clearTimeout(shotSuggestHideTimer);
+  document.getElementById('shot-btn')?.classList.remove('top-bar__shot-btn--hint');
+  const el = document.getElementById('shot-suggest');
+  if (!el) return;
+  if (instant) { el.remove(); return; }
+  el.classList.remove('shot-suggest--in');
+  setTimeout(() => el.remove(), 220);
+}
+
+const SHOT_ICON_SMALL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+
+/** Odznaka: najpierw otwórz profil z podświetloną odznaką, potem zrzut. */
+function openAchievementForShot(achId) {
+  currentTab = 'players';
+  playersRosterTab = 'players';
+  openMatchId = null;
+  openPlannedSessionId = null;
+  openTeamId = null;
+  openPlayerId = Number(userSession.playerId);
+  profileOpen = false;
+  notifCenterOpen = false;
+  render();
+  setTimeout(() => focusNotifTarget({ sel: '.achievements-card', achId }), 250);
+  setTimeout(() => void takeAppShot(), 1300);
+}
+
+document.addEventListener('click', e => {
+  const el = document.getElementById('shot-suggest');
+  if (!el) return;
+  const b = e.target.closest?.('[data-shot-suggest]');
+  if (!b) { hideShotSuggest(); return; }
+  e.stopPropagation();
+  e.preventDefault();
+  hideShotSuggest(true);
+  if (b.dataset.shotSuggest !== 'go') return;
+  if (b.dataset.achId) openAchievementForShot(b.dataset.achId);
+  else setTimeout(() => void takeAppShot(), 60);
+}, true);
 
 function isStandaloneApp() {
   return window.matchMedia('(display-mode: standalone)').matches

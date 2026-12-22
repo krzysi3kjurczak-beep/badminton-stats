@@ -10069,3 +10069,21 @@ body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area
 .shot-gallery__tile img { pointer-events: none; }
 .top-bar__actions { gap: 0; }
 .top-bar__notif-btn { width: 38px; }
+
+/* v397: dymek „zrób zrzut na pamiątkę” */
+.shot-suggest { position: fixed; left: 12px; right: 12px; z-index: 1250; opacity: 0; transform: translateY(-6px); transition: opacity .2s ease, transform .2s ease; pointer-events: none; }
+.shot-suggest--in { opacity: 1; transform: none; pointer-events: auto; }
+.shot-suggest__arrow { position: absolute; top: -7px; width: 14px; height: 14px; background: #1b2622; border-left: 1px solid rgba(61, 214, 140, .45); border-top: 1px solid rgba(61, 214, 140, .45); transform: rotate(45deg); }
+.shot-suggest__box { display: flex; gap: 10px; align-items: flex-start; max-width: 420px; margin-left: auto; padding: 12px 12px 10px; border: 1px solid rgba(61, 214, 140, .45); border-radius: 14px; background: #1b2622; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
+.shot-suggest__icon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; background: rgba(245, 200, 66, .14); color: var(--gold); }
+.shot-suggest__icon--emoji { font-size: 1.15rem; }
+.shot-suggest__body { flex: 1; min-width: 0; }
+.shot-suggest__title { margin: 0; font-size: .86rem; font-weight: 700; color: var(--text-primary); }
+.shot-suggest__text { margin: 2px 0 0; font-size: .78rem; line-height: 1.4; color: var(--text-secondary); }
+.shot-suggest__actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.shot-suggest__later, .shot-suggest__go { border: 0; border-radius: 10px; padding: 6px 10px; font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.shot-suggest__later { background: transparent; color: var(--text-muted); }
+.shot-suggest__go { display: inline-flex; align-items: center; gap: 5px; background: var(--accent); color: #0f1419; }
+.top-bar__shot-btn--hint { color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.top-bar__notif-btn { width: 36px; }
+.shot-suggest__arrow { z-index: 1; border-radius: 3px 0 0 0; }
