@@ -4958,6 +4958,7 @@ function mountNotifCenterPanel() {
 }
 
 function updateHeaderNotifBtn() {
+  updateShotBtn();
   if (!notifCenterBtn) return;
   const show = userSession.loggedIn && hasAuthAccount() && !isSpectatorReadOnly()
     && !(needsWelcomeScreen() && !rolePickerOpen && !isWatchFlowActive());
@@ -17462,6 +17463,332 @@ function escAttr(s) {
 
 let toastTimer = null;
 
+// ===== v387: zrzut ekranu aplikacji =====
+// var: updateHeaderNotifBtn() woła updateShotBtn() już przy starcie, zanim kod dojdzie do tego miejsca
+var shotBtn = document.getElementById('shot-btn');
+var SHOT_DB = 'badminton-shots';
+var SHOT_KEEP = 60; // tyle zrzutów trzymamy w telefonie (najstarsze znikają; kopia zostaje w galerii)
+var SHOT_HINT_KEY = 'badminton-shot-hint';
+var shotBusy = false;
+var shotGalleryOpen = false;
+var shotViewId = null;
+var shotHintTimer = null;
+
+function updateShotBtn() {
+  shotBtn = shotBtn || document.getElementById('shot-btn');
+  if (!shotBtn) return;
+  const show = !(needsWelcomeScreen() && !rolePickerOpen && !isWatchFlowActive()) && !isRefereeUiLocked();
+  shotBtn.hidden = !show;
+  if (show) scheduleShotHint();
+}
+
+/** Kto przeszedł samouczek przed v387, dostaje raz podpowiedź o aparacie. */
+function scheduleShotHint() {
+  if (shotHintTimer || appTourStep >= 0) return;
+  try { if (localStorage.getItem(SHOT_HINT_KEY)) return; } catch (_) { return; }
+  if (userSession.loggedIn && !userSession.tourDoneAt) {
+    try { localStorage.setItem(SHOT_HINT_KEY, '1'); } catch (_) {}
+    return; // pełny samouczek i tak pokaże ten krok
+  }
+  shotHintTimer = setTimeout(() => {
+    if (appTourStep >= 0 || shotBtn?.hidden || notifCenterOpen || document.querySelector('.pick-dialog, #app-confirm')) { shotHintTimer = null; return; }
+    try { localStorage.setItem(SHOT_HINT_KEY, '1'); } catch (_) {}
+    appTourOnly = [{ ...APP_TOUR_STEPS.find(s => s.target === '#shot-btn'), title: 'Nowość: zrzut ekranu' }];
+    appTourStep = 0;
+    renderAppTour();
+  }, 2500);
+}
+
+function loadHtmlToImage() {
+  if (window.htmlToImage) return Promise.resolve(window.htmlToImage);
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'js/vendor/html-to-image.js';
+    s.onload = () => resolve(window.htmlToImage);
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+function shotFileName(d = new Date()) {
+  const p = n => String(n).padStart(2, '0');
+  return `BadmintonApp_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.png`;
+}
+
+function isAppleMobile() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+var SHOT_BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
+/** Zdjęcia na ekranie zamieniamy na chwilę w dane (nieudane = puste), bo jedno złe zdjęcie psuło cały zrzut. */
+async function inlineShotImages() {
+  const imgs = [...document.querySelectorAll('img')].filter(img => {
+    const src = img.currentSrc || img.src;
+    return !!src && !src.startsWith('data:') && !src.startsWith('blob:');
+  });
+  const restore = [];
+  await Promise.all(imgs.map(async img => {
+    const src = img.currentSrc || img.src;
+    let data = null;
+    try {
+      const res = await fetch(src, { cache: 'force-cache', mode: 'cors' });
+      const type = res.headers.get('content-type') || '';
+      if (res.ok && type.startsWith('image/')) data = await blobToDataUrl(await res.blob());
+    } catch (_) {}
+    restore.push([img, img.getAttribute('src'), img.getAttribute('srcset')]);
+    if (!data) { img.dataset.shotSkip = '1'; return; } // nieudane: tylko pominięte w zrzucie, ekran się nie zmienia
+    img.removeAttribute('srcset');
+    img.src = data;
+  }));
+  return () => restore.forEach(([img, src, srcset]) => {
+    delete img.dataset.shotSkip;
+    if (src != null && img.getAttribute('src') !== src) img.setAttribute('src', src);
+    if (srcset != null) img.setAttribute('srcset', srcset);
+  });
+}
+
+/** Tylko widok aplikacji (to, co jest na ekranie), bez paska przeglądarki. */
+async function captureAppView() {
+  const lib = await loadHtmlToImage();
+  const restore = await inlineShotImages();
+  const unpin = pinTopBarForShot();
+  try {
+    return await captureAppViewRaw(lib);
+  } finally {
+    unpin();
+    restore();
+  }
+}
+
+/** Górny pasek jest „sticky” — w zrzucie przewiniętej strony by zniknął; na chwilę przypinamy go na stałe (z miejscem pod spodem). */
+function pinTopBarForShot() {
+  const bar = document.querySelector('.top-bar');
+  if (!bar || getComputedStyle(bar).position !== 'sticky') return () => {};
+  const r = bar.getBoundingClientRect();
+  const spacer = document.createElement('div');
+  spacer.style.height = `${r.height}px`;
+  bar.parentNode.insertBefore(spacer, bar);
+  const prev = bar.getAttribute('style');
+  Object.assign(bar.style, { position: 'fixed', top: '0px', left: `${r.left}px`, width: `${r.width}px` });
+  return () => {
+    spacer.remove();
+    if (prev == null) bar.removeAttribute('style'); else bar.setAttribute('style', prev);
+  };
+}
+
+async function captureAppViewRaw(lib) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const y = window.scrollY || document.documentElement.scrollTop || 0;
+  const bg = getComputedStyle(document.body).backgroundColor || '#0f1419';
+  return lib.toBlob(document.body, {
+    width: w,
+    height: h,
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    backgroundColor: bg,
+    cacheBust: false,
+    imagePlaceholder: SHOT_BLANK,
+    style: { margin: '0', marginTop: `${-y}px`, height: `${document.documentElement.scrollHeight}px` },
+    filter: node => !(node.dataset?.shotSkip || node.id === 'toast' || node.id === 'app-tour' || node.id === 'shot-float' || node.id === 'shot-gallery' || node.id === 'shot-flash'),
+  });
+}
+
+async function saveShotToDevice(blob, name) {
+  const file = new File([blob], name, { type: 'image/png' });
+  // iPhone: jedyna droga do Zdjęć to arkusz „Zapisz obraz”
+  if (isAppleMobile() && navigator.canShare?.({ files: [file] })) {
+    await navigator.share({ files: [file] });
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function openShotDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(SHOT_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('shots', { keyPath: 'id' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function shotDb(mode, fn) {
+  const db = await openShotDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('shots', mode);
+    const out = fn(tx.objectStore('shots'));
+    tx.oncomplete = () => { db.close(); resolve(out?.result ?? out); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+
+async function listShots() {
+  const all = await shotDb('readonly', st => st.getAll());
+  return (all || []).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+async function storeShot(blob, name) {
+  const shot = { id: Date.now(), name, createdAt: Date.now(), blob };
+  await shotDb('readwrite', st => st.put(shot));
+  const all = await listShots();
+  if (all.length > SHOT_KEEP) await shotDb('readwrite', st => all.slice(SHOT_KEEP).forEach(x => st.delete(x.id)));
+  return shot;
+}
+
+function showShotFloat(text, withView = true) {
+  document.getElementById('shot-float')?.remove();
+  const el = document.createElement('div');
+  el.id = 'shot-float';
+  el.className = 'shot-float';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<span>${escAttr(text)}</span>${withView ? '<button type="button" class="shot-float__btn" data-action="shot-gallery-open">Zobacz</button>' : ''}`;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('shot-float--visible'));
+  setTimeout(() => {
+    el.classList.remove('shot-float--visible');
+    setTimeout(() => el.remove(), 260);
+  }, 2500);
+}
+
+async function takeAppShot() {
+  if (shotBusy) return;
+  shotBusy = true;
+  shotBtn?.classList.add('top-bar__shot-btn--busy');
+  try {
+    const name = shotFileName();
+    const blob = await captureAppView();
+    if (!blob) throw new Error('empty');
+    const flash = document.createElement('div');
+    flash.id = 'shot-flash';
+    flash.className = 'shot-flash';
+    document.body.appendChild(flash);
+    setTimeout(() => flash.remove(), 450);
+    try { await storeShot(blob, name); } catch (_) {}
+    try {
+      await saveShotToDevice(blob, name);
+    } catch (err) {
+      if (err?.name === 'AbortError') { showShotFloat('Zrzut zapisany tylko w aplikacji'); return; }
+      throw err;
+    }
+    showShotFloat('Zrzut ekranu zapisany w galerii');
+  } catch (_) {
+    showToast('Nie udało się zrobić zrzutu', 'warn');
+  } finally {
+    shotBusy = false;
+    shotBtn?.classList.remove('top-bar__shot-btn--busy');
+  }
+}
+
+var shotUrls = [];
+function releaseShotUrls() {
+  shotUrls.forEach(u => URL.revokeObjectURL(u));
+  shotUrls = [];
+}
+
+async function renderShotGallery() {
+  let root = document.getElementById('shot-gallery');
+  if (!shotGalleryOpen) { root?.remove(); releaseShotUrls(); return; }
+  const shots = await listShots().catch(() => []);
+  releaseShotUrls();
+  const url = s => { const u = URL.createObjectURL(s.blob); shotUrls.push(u); return u; };
+  const view = shotViewId != null ? shots.find(s => s.id === shotViewId) : null;
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'shot-gallery';
+    root.className = 'shot-gallery';
+    document.body.appendChild(root);
+  }
+  const close = '<button type="button" class="icon-btn" data-action="shot-gallery-close" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+  root.innerHTML = view ? `
+    <div class="shot-gallery__view">
+      <div class="shot-gallery__head">
+        <button type="button" class="shot-gallery__back" data-action="shot-view-back">‹ Zrzuty</button>
+        ${close}
+      </div>
+      <img class="shot-gallery__img" src="${url(view)}" alt="${escAttr(view.name)}">
+      <p class="shot-gallery__name">${escAttr(view.name)}</p>
+      <div class="shot-gallery__actions">
+        <button class="btn btn--secondary" data-action="shot-save" data-shot-id="${view.id}" type="button">Zapisz w galerii</button>
+        <button class="btn btn--danger" data-action="shot-delete" data-shot-id="${view.id}" type="button">Usuń</button>
+      </div>
+    </div>` : `
+    <div class="shot-gallery__panel" role="dialog" aria-label="Moje zrzuty">
+      <div class="shot-gallery__head">
+        <h2 class="shot-gallery__title">Moje zrzuty</h2>
+        ${close}
+      </div>
+      <p class="shot-gallery__note">Zrzuty są zapisane tylko na tym telefonie, nie na koncie.</p>
+      ${shots.length ? `<div class="shot-gallery__grid">${shots.map(s => `<button type="button" class="shot-gallery__tile" data-action="shot-view" data-shot-id="${s.id}"><img src="${url(s)}" alt="${escAttr(s.name)}" loading="lazy"><span>${escAttr(formatNotifRelativeTime(s.createdAt))}</span></button>`).join('')}</div>`
+        : '<p class="match-detail__empty">Nie masz jeszcze zrzutów. Dotknij aparatu u góry, żeby zrobić pierwszy.</p>'}
+    </div>`;
+}
+
+function openShotGallery() {
+  shotGalleryOpen = true;
+  shotViewId = null;
+  void renderShotGallery();
+}
+
+document.addEventListener('click', async e => {
+  const a = e.target.closest?.('[data-action^="shot-"]');
+  if (!a) return;
+  const act = a.dataset.action;
+  if (act === 'shot-gallery-open') { document.getElementById('shot-float')?.remove(); openShotGallery(); return; }
+  if (act === 'shot-gallery-close') { shotGalleryOpen = false; shotViewId = null; void renderShotGallery(); return; }
+  if (act === 'shot-view') { shotViewId = Number(a.dataset.shotId); void renderShotGallery(); return; }
+  if (act === 'shot-view-back') { shotViewId = null; void renderShotGallery(); return; }
+  const id = Number(a.dataset.shotId);
+  const shot = (await listShots().catch(() => [])).find(s => s.id === id);
+  if (!shot) return;
+  if (act === 'shot-save') {
+    try { await saveShotToDevice(shot.blob, shot.name); showShotFloat('Zrzut ekranu zapisany w galerii', false); } catch (_) {}
+  } else if (act === 'shot-delete') {
+    const ok = await showAppConfirm({ title: 'Usunąć zrzut?', message: 'Zniknie z aplikacji. Kopia w galerii telefonu zostanie.', confirmLabel: 'Usuń', danger: true });
+    if (!ok) return;
+    await shotDb('readwrite', st => st.delete(id)).catch(() => {});
+    shotViewId = null;
+    void renderShotGallery();
+  }
+});
+
+// dotknięcie = zrzut, przytrzymanie = moje zrzuty
+if (shotBtn) {
+  let pressTimer = null;
+  let longPressed = false;
+  shotBtn.addEventListener('pointerdown', () => {
+    longPressed = false;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      longPressed = true;
+      if (navigator.vibrate) navigator.vibrate(15);
+      openShotGallery();
+    }, 550);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => shotBtn.addEventListener(ev, () => clearTimeout(pressTimer)));
+  shotBtn.addEventListener('contextmenu', e => e.preventDefault());
+  shotBtn.addEventListener('click', e => {
+    if (longPressed) { e.preventDefault(); longPressed = false; return; }
+    void takeAppShot();
+  });
+}
+
 function showToast(message, type = 'info') {
   let el = document.getElementById('toast');
   if (!el) {
@@ -19828,12 +20155,23 @@ const APP_TOUR_STEPS = [
     text: 'Gracze i pary deblowe. Plusem zaprosisz znajomego albo dodasz gościa bez konta.',
   },
   {
+    target: '#shot-btn',
+    title: 'Zrzut ekranu',
+    text: 'Aparat zapisuje widok aplikacji w galerii telefonu. Przytrzymaj go, żeby zobaczyć swoje zrzuty — są tylko na tym telefonie.',
+  },
+  {
     target: '#notif-center-btn',
     title: 'Powiadomienia',
     text: 'Zaproszenia do gry, wyniki meczów i zdobyte osiągnięcia. Gotowe — miłej gry!',
   },
 ];
 let appTourStep = -1;
+/** v387: pojedyncza podpowiedź o nowej funkcji (zamiast całego samouczka). */
+let appTourOnly = null;
+
+function getAppTourSteps() {
+  return appTourOnly || APP_TOUR_STEPS;
+}
 
 function isTourTargetVisible(el) {
   if (!el || el.hidden) return false;
@@ -19843,6 +20181,7 @@ function isTourTargetVisible(el) {
 
 function startAppTour() {
   if (!userSession.loggedIn) return;
+  appTourOnly = null;
   profileOpen = false;
   notifCenterOpen = false;
   openMatchId = null;
@@ -19857,6 +20196,7 @@ function startAppTour() {
 
 function finishAppTour() {
   appTourStep = -1;
+  appTourOnly = null;
   document.getElementById('app-tour')?.remove();
   if (!userSession.tourDoneAt) {
     userSession.tourDoneAt = Date.now();
@@ -19865,9 +20205,9 @@ function finishAppTour() {
 }
 
 function goAppTourStep(n) {
-  if (n >= APP_TOUR_STEPS.length) { finishAppTour(); return; }
+  if (n >= getAppTourSteps().length) { finishAppTour(); return; }
   appTourStep = Math.max(0, n);
-  const step = APP_TOUR_STEPS[appTourStep];
+  const step = getAppTourSteps()[appTourStep];
   if (step.tab && currentTab !== step.tab) {
     resetTabToDefault(step.tab);
     currentTab = step.tab;
@@ -19878,7 +20218,7 @@ function goAppTourStep(n) {
 
 function renderAppTour() {
   if (appTourStep < 0) return;
-  const step = APP_TOUR_STEPS[appTourStep];
+  const step = getAppTourSteps()[appTourStep];
   let root = document.getElementById('app-tour');
   if (!root) {
     root = document.createElement('div');
@@ -19888,8 +20228,8 @@ function renderAppTour() {
   }
   const target = step.target ? document.querySelector(step.target) : null;
   const visible = isTourTargetVisible(target);
-  const last = appTourStep === APP_TOUR_STEPS.length - 1;
-  const dots = APP_TOUR_STEPS.map((_, i) => `<span class="app-tour__dot${i === appTourStep ? ' app-tour__dot--on' : ''}"></span>`).join('');
+  const last = appTourStep === getAppTourSteps().length - 1;
+  const dots = getAppTourSteps().map((_, i) => `<span class="app-tour__dot${i === appTourStep ? ' app-tour__dot--on' : ''}"></span>`).join('');
   const foot = step.welcome ? `
       <button class="btn btn--primary btn--full" data-tour="next" type="button">Pokaż mi aplikację</button>
       <button class="app-tour__skip app-tour__skip--later" data-tour="skip" type="button">Nie teraz — znajdę to w profilu</button>` : `
@@ -19916,7 +20256,7 @@ function renderAppTour() {
 function positionAppTour() {
   const root = document.getElementById('app-tour');
   if (!root || appTourStep < 0) return;
-  const step = APP_TOUR_STEPS[appTourStep];
+  const step = getAppTourSteps()[appTourStep];
   const target = step.target ? document.querySelector(step.target) : null;
   const card = root.querySelector('.app-tour__card');
   const spot = root.querySelector('.app-tour__spot');
