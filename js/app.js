@@ -14746,17 +14746,25 @@ function renderMatchInviteRow(m) {
   const showRefereeRequest = canRequestRef;
   if (!showWatch && !showRefereeInvite && !adminRefInvite && !showRefereeRequest) return '';
 
-  const solo = [showWatch, showRefereeInvite || adminRefInvite, showRefereeRequest].filter(Boolean).length === 1;
+  // v425: górny rząd = kibicowanie / zaproszenie grającego / „Sędziuj”; fioletowe zaproszenie admina zawsze niżej,
+  // wyśrodkowane, szerokości jednego przycisku z górnego rzędu
+  const topCount = [showWatch, showRefereeInvite, showRefereeRequest].filter(Boolean).length;
+  const rowCls = topCount === 1 ? ' match-invite-row--solo' : topCount === 3 ? ' match-invite-row--three' : '';
+  const adminBtn = adminRefInvite ? `
+      <button class="match-invite-row__btn match-invite-row__btn--referee match-invite-row__btn--admin-invite admin-only" data-action="share-referee-invite" type="button">
+        ${WHISTLE_ICON}
+        Zaproś do sędziowania
+      </button>` : '';
 
   return `
-    <div class="match-invite-row${solo ? ' match-invite-row--solo' : ''}${[showWatch, showRefereeInvite || adminRefInvite, showRefereeRequest].filter(Boolean).length === 3 ? ' match-invite-row--three' : ''}">
+    <div class="match-invite-row${rowCls}${adminRefInvite ? ' match-invite-row--with-admin' : ''}">
       ${showWatch ? `
       <button class="match-invite-row__btn match-invite-row__btn--watch" data-action="share-watch-invite" type="button">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
         Zaproś do kibicowania
       </button>` : ''}
-      ${showRefereeInvite || adminRefInvite ? `
-      <button class="match-invite-row__btn match-invite-row__btn--referee${adminRefInvite ? ' admin-only' : ''}" data-action="share-referee-invite" type="button">
+      ${showRefereeInvite ? `
+      <button class="match-invite-row__btn match-invite-row__btn--referee" data-action="share-referee-invite" type="button">
         ${WHISTLE_ICON}
         Zaproś do sędziowania
       </button>` : ''}
@@ -14765,6 +14773,7 @@ function renderMatchInviteRow(m) {
         ${WHISTLE_ICON}
         ${canRefereeWithoutConsent(m) ? 'Sędziuj' : 'Poproś o sędziowanie'}
       </button>` : ''}
+      ${adminBtn}
     </div>`;
 }
 
@@ -14816,9 +14825,14 @@ function renderMatchActionsHtml(m) {
   const playSetLabel = reopenMatchEdit ? 'Dodaj set' : `Rozpocznij set ${nextSetN}`;
   // v411: w trwającej serii debla kończy się całą grę (powiadomienia idą dopiero wtedy)
   const endLabel = archive || editing ? 'Zapisz mecz' : (resolveMatchSeriesId(m) != null ? 'Zakończ grę' : 'Zakończ mecz');
-  const endBtn = cls => `<button class="btn ${cls} match-actions__end${canEnd ? '' : ' btn--disabled'}" data-action="end-match" type="button"${canEnd ? '' : ' disabled'}>${archive || editing ? '' : FINISH_FLAG_ICON}<span>${endLabel}</span></button>`;
+  // v425: niedostępne „Zakończ mecz” (np. bez setów) w ogóle się nie pokazuje — nie myli
+  const endBtn = cls => canEnd ? `<button class="btn ${cls} match-actions__end" data-action="end-match" type="button">${archive || editing ? '' : FINISH_FLAG_ICON}<span>${endLabel}</span></button>` : '';
   const rotation = renderRosterRotationBtn(m);
-  const pair = cls => `<div class="match-actions__pair${rotation ? '' : ' match-actions__pair--single'}">${rotation}${endBtn(cls)}</div>`;
+  const pair = cls => {
+    const end = endBtn(cls);
+    if (!rotation && !end) return '';
+    return `<div class="match-actions__pair${rotation && end ? '' : ' match-actions__pair--single'}">${rotation}${end}</div>`;
+  };
 
   if ((active || editing) && editable) {
     return `
@@ -20148,13 +20162,7 @@ function renderAdminPanel() {
         ${BUG_ICON}
         Zgłoszone błędy (${getAdminBugReports().length})
       </button>
-      <div class="admin-panel__group">
-        <select class="profile-card__input admin-panel__select" id="admin-delete-player-select" aria-label="Zawodnik do usunięcia">
-          <option value="">Wybierz zawodnika…</option>
-          ${deletable.map(p => `<option value="${p.id}"${getPlayerLiveMatch(p.id) ? ' disabled' : ''}>${escAttr(p.displayName)}${p.isGuest ? ' (gość)' : ''}</option>`).join('')}
-        </select>
-        <button class="admin-action admin-action--danger" data-action="admin-delete-player" type="button">${ADMIN_TRASH_ICON}Usuń zawodnika</button>
-      </div>
+      ${renderAdminDeletePlayerGroup(deletable)}
       <button class="admin-action admin-action--danger" data-action="open-reset-stats" type="button">${ADMIN_TRASH_ICON}Wyzeruj ligę (mecze, drużyny, goście)</button>
       ${cloudOn ? `
       <button class="admin-action admin-action--danger" data-action="open-delete-account" type="button">
@@ -20163,6 +20171,70 @@ function renderAdminPanel() {
       </button>` : ''}
     </div>`;
 }
+
+/* v424: usuwanie zawodnika — wybór z kafelków (fiolet), jeden naraz, potem PIN jak dotąd */
+let adminDeletePickId = null;
+let adminDeletePickerOpen = false;
+
+function renderAdminDeletePlayerGroup(deletable) {
+  const p = adminDeletePickId != null && deletable.some(x => Number(x.id) === Number(adminDeletePickId)) ? getPlayer(adminDeletePickId) : null;
+  if (!p) {
+    adminDeletePickId = null;
+    return `<div class="admin-panel__group"><button class="admin-action admin-action--danger" data-action="admin-delete-pick-open" type="button">${ADMIN_TRASH_ICON}Usuń zawodnika</button></div>`;
+  }
+  return `
+      <div class="admin-panel__group">
+        <div class="admin-del-pick">
+          ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}
+          <span class="admin-del-pick__name">${escAttr(p.displayName)}${p.isGuest ? '<small>gość</small>' : ''}</span>
+          <button class="admin-del-pick__change" data-action="admin-delete-pick-open" type="button">Zmień</button>
+        </div>
+        <button class="admin-action admin-action--danger" data-action="admin-delete-player" type="button">${ADMIN_TRASH_ICON}Usuń zawodnika ${escAttr(p.displayName)}</button>
+      </div>`;
+}
+
+function mountAdminDeletePicker() {
+  if (!adminDeletePickerOpen) { mountPickDialog(''); return; }
+  const list = players
+    .filter(p => p.id !== userSession.playerId && canDeletePlayer(p))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  const tile = p => renderPickTile({
+    id: p.id, attr: 'data-admin-del-pick', avatar: renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm'), name: p.displayName,
+    meta: getPlayerLiveMatch(p.id) ? 'gra teraz' : '', active: Number(adminDeletePickId) === Number(p.id), disabled: !!getPlayerLiveMatch(p.id),
+  });
+  mountPickDialog(renderPickDialog({
+    title: 'Którego zawodnika usunąć?',
+    sections: [
+      { title: 'Z kontem', tiles: list.filter(p => !p.isGuest).map(tile) },
+      { title: 'Goście', tiles: list.filter(p => p.isGuest).map(tile) },
+    ],
+    closeAction: 'admin-delete-pick-close',
+    emptyText: 'Nie ma zawodników do usunięcia.',
+    cls: ' pick-dialog--admin',
+  }));
+}
+
+document.addEventListener('click', e => {
+  if (!isAppAdmin()) return;
+  if (e.target.closest?.('[data-action="admin-delete-pick-open"]')) {
+    if (!adminPanelUnlocked) return;
+    adminDeletePickerOpen = true;
+    mountAdminDeletePicker();
+    return;
+  }
+  if (e.target.closest?.('[data-action="admin-delete-pick-close"]')) {
+    adminDeletePickerOpen = false;
+    mountAdminDeletePicker();
+    return;
+  }
+  const pick = e.target.closest?.('[data-admin-del-pick]');
+  if (pick && !pick.disabled) {
+    adminDeletePickId = Number(pick.dataset.adminDelPick);
+    adminDeletePickerOpen = false;
+    mountAdminDeletePicker();
+    render();
+  }
+});
 
 /** v365: archiwum widzi tylko admin — także plany zarchiwizowane przez innych i te po terminie. */
 function renderAdminArchive() {
@@ -20328,7 +20400,7 @@ document.addEventListener('click', e => {
     promptDeletePlannedSession(findPlannedSessionRaw(el.dataset.sessionId));
   } else if (action === 'admin-delete-player') {
     if (!adminPanelUnlocked) return;
-    const id = parseInt(document.getElementById('admin-delete-player-select')?.value || '', 10);
+    const id = Number(adminDeletePickId);
     const p = getPlayer(id);
     if (!p) { showToast('Wybierz zawodnika', 'warn'); return; }
     if (getPlayerLiveMatch(id)) { showToast('Zawodnik gra teraz mecz', 'warn'); return; }
@@ -21745,7 +21817,7 @@ function renderAuthGateChrome(appEl) {
 function render() {
   clearStuckOverlays();
   if (!profileOpen) { adminPanelUnlocked = false; adminUnlockOpen = false; }
-  if (!adminPanelUnlocked) { adminArchiveOpen = false; adminBugsOpen = false; }
+  if (!adminPanelUnlocked) { adminArchiveOpen = false; adminBugsOpen = false; adminDeletePickId = null; }
   if (planInAppInviteSessionId || planAssignPicker || leagueInAppInviteOpen) {
     const onPlanDetail = currentTab === 'matches' && matchesRosterTab === 'planning' && openPlannedSessionId;
     if (!onPlanDetail) closePlanOverlays();

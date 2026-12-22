@@ -10334,3 +10334,21 @@ body.referee-ui .serve-picker__choice--selected { border-color: rgba(96, 165, 25
 body.referee-ui .serve-picker__choice--drawing { border-color: rgba(96, 165, 250, 0.85); background: rgba(96, 165, 250, 0.16); box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.25); }
 .app-confirm--referee .btn--danger { background: #3b82f6; border-color: #3b82f6; color: #fff; }
 body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: #93c5fd; }
+/* v424: panel admina — więcej oddechu; wybór zawodnika do usunięcia z kafelków (fiolet) */
+.admin-panel--open { gap: 14px; padding: 16px 16px 18px; }
+.admin-panel__head { margin-bottom: 4px; }
+.admin-panel__group { gap: 12px; padding: 14px 0; }
+.admin-del-pick { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--admin); border-radius: 12px; background: rgba(139, 92, 246, 0.1); }
+.admin-del-pick__name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; }
+.admin-del-pick__name small { font-size: 0.72rem; font-weight: 500; color: var(--text-muted); }
+.admin-del-pick__change { padding: 6px 12px; border: 1px solid var(--admin-border); border-radius: 999px; background: none; color: var(--admin); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+.pick-dialog--admin .pick-tile--active { border-color: var(--admin); background: rgba(139, 92, 246, 0.16); }
+.pick-dialog--admin .plan-picker__head strong,
+.pick-dialog--admin .pick-grid__section { color: var(--admin); }
+.pick-dialog--admin .plan-overlay-glass { border-color: var(--admin-border); }
+.pick-dialog--admin .pick-dialog__search:focus { border-color: var(--admin); }
+/* v425: fioletowe zaproszenie admina w osobnym rzędzie pod spodem, wyśrodkowane, szerokość jednego przycisku */
+.match-invite-row--with-admin { flex-wrap: wrap; justify-content: center; }
+.match-invite-row--with-admin > .match-invite-row__btn { flex: 1 1 calc(50% - 5px); }
+.match-invite-row--with-admin > .match-invite-row__btn--admin-invite { flex: 0 0 calc(50% - 5px); }
+.match-invite-row--with-admin.match-invite-row--three > .match-invite-row__btn:nth-child(3) { flex-basis: 100%; }
