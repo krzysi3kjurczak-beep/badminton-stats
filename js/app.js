@@ -17942,15 +17942,29 @@ function playShotAnimation(blob) {
   img.src = url;
   img.style.bottom = `${bottom}px`;
   document.body.appendChild(img);
-  requestAnimationFrame(() => requestAnimationFrame(() => {
+  const go = () => {
     const r = img.getBoundingClientRect();
-    const s = 36 / r.width;
+    if (!r.width) return;
+    const s = 22 / r.width;
     const dx = btn.left + btn.width / 2 - (r.left + r.width / 2);
     const dy = btn.top + btn.height / 2 - (r.top + r.height / 2);
-    img.style.transform = `translate(${dx}px, ${dy}px) scale(${s})`;
-    img.style.opacity = '0.2';
-  }));
-  setTimeout(() => { img.remove(); URL.revokeObjectURL(url); }, 760);
+    // najpierw „zdjęcie” lekko się cofa, potem zwija się do ikony galerii
+    const anim = img.animate([
+      { transform: 'none', borderRadius: '16px', opacity: 1 },
+      { transform: 'scale(0.86)', borderRadius: '18px', opacity: 1, offset: 0.28 },
+      { transform: `translate(${dx * 0.55}px, ${dy * 0.55}px) scale(${Math.max(s * 4, 0.3)})`, borderRadius: '24px', opacity: 1, offset: 0.7 },
+      { transform: `translate(${dx}px, ${dy}px) scale(${s})`, borderRadius: '40px', opacity: 0.85 },
+    ], { duration: 900, easing: 'cubic-bezier(.55,0,.35,1)', fill: 'forwards' });
+    anim.onfinish = () => {
+      img.remove();
+      URL.revokeObjectURL(url);
+      const g = document.getElementById('shots-btn');
+      g?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)', color: 'var(--accent)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' });
+    };
+  };
+  if (img.complete) requestAnimationFrame(go);
+  else img.onload = () => requestAnimationFrame(go);
+  setTimeout(() => { if (img.isConnected) { img.remove(); URL.revokeObjectURL(url); } }, 2500);
 }
 
 async function takeAppShot() {
@@ -19822,7 +19836,12 @@ function updateAppChrome() {
 
 /* v397: dymek „zrób zrzut na pamiątkę” — tylko dla zalogowanego zawodnika, gdy jego sukces jest na ekranie. */
 const SHOT_SUGGEST_KEY = 'badminton-shot-suggest';
-const SHOT_SUGGEST_MS = 4000;
+const SHOT_SUGGEST_MS = 6000;
+let shotSuggestView = '';
+
+function shotSuggestViewKey() {
+  return [currentTab, openMatchId, openPlayerId, openTeamId, openPlannedSessionId, matchesRosterTab, playersRosterTab, statsSubView, setDetailN, setPlayOpen, profileOpen, notifCenterOpen, shotGalleryOpen].join('|');
+}
 const SHOT_SUGGEST_RECENT_MS = 12 * 3600000;
 let shotSuggestTimer = null;
 let shotSuggestHideTimer = null;
@@ -19837,6 +19856,8 @@ function markShotSuggestSeen(key) {
 }
 
 function scheduleShotSuggest() {
+  // zmiana widoku przy otwartym dymku → płynnie znika
+  if (document.getElementById('shot-suggest') && shotSuggestViewKey() !== shotSuggestView) hideShotSuggest();
   clearTimeout(shotSuggestTimer);
   shotSuggestTimer = setTimeout(() => {
     try { maybeShowShotSuggest(); } catch (err) { console.warn('shot suggest', err); }
@@ -19947,19 +19968,56 @@ function showShotSuggest(s) {
     </div>
     <span class="shot-suggest__arrow" style="left:${Math.round(r.left + r.width / 2 - 7 - 12)}px"></span>`;
   document.getElementById('app')?.appendChild(el);
+  shotSuggestView = shotSuggestViewKey();
   btn.classList.add('top-bar__shot-btn--hint');
+  bindShotSuggestSwipe(el);
   requestAnimationFrame(() => el.classList.add('shot-suggest--in'));
   shotSuggestHideTimer = setTimeout(() => hideShotSuggest(), SHOT_SUGGEST_MS);
 }
 
-function hideShotSuggest(instant = false) {
+function hideShotSuggest(instant = false, dir = 0) {
   clearTimeout(shotSuggestHideTimer);
   document.getElementById('shot-btn')?.classList.remove('top-bar__shot-btn--hint');
   const el = document.getElementById('shot-suggest');
   if (!el) return;
   if (instant) { el.remove(); return; }
-  el.classList.remove('shot-suggest--in');
+  el.id = '';
+  if (dir) {
+    el.style.transition = 'transform .2s ease, opacity .2s ease';
+    el.style.transform = `translateX(${dir * 110}%)`;
+    el.style.opacity = '0';
+  } else el.classList.remove('shot-suggest--in');
   setTimeout(() => el.remove(), 220);
+}
+
+/** Przesunięcie dymka w bok = zrzucenie. */
+function bindShotSuggestSwipe(el) {
+  let x0 = null;
+  let dx = 0;
+  el.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    x0 = e.clientX; dx = 0;
+    clearTimeout(shotSuggestHideTimer);
+    el.style.transition = 'none';
+  });
+  el.addEventListener('pointermove', e => {
+    if (x0 == null) return;
+    dx = e.clientX - x0;
+    el.style.transform = `translateX(${dx}px)`;
+    el.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / 260));
+  });
+  const end = () => {
+    if (x0 == null) return;
+    x0 = null;
+    if (Math.abs(dx) > 70) { hideShotSuggest(false, Math.sign(dx)); return; }
+    el.style.transition = '';
+    el.style.transform = '';
+    el.style.opacity = '';
+    if (Math.abs(dx) > 6) el.dataset.swiped = '1';
+    shotSuggestHideTimer = setTimeout(() => hideShotSuggest(), SHOT_SUGGEST_MS / 2);
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
 }
 
 const SHOT_ICON_SMALL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
@@ -19983,7 +20041,11 @@ document.addEventListener('click', e => {
   const el = document.getElementById('shot-suggest');
   if (!el) return;
   const b = e.target.closest?.('[data-shot-suggest]');
-  if (!b) { hideShotSuggest(); return; }
+  if (!b) {
+    if (el.contains(e.target)) { if (el.dataset.swiped) { delete el.dataset.swiped; return; } }
+    hideShotSuggest();
+    return;
+  }
   e.stopPropagation();
   e.preventDefault();
   hideShotSuggest(true);

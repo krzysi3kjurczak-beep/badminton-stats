@@ -10087,3 +10087,7 @@ body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area
 .top-bar__shot-btn--hint { color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .top-bar__notif-btn { width: 36px; }
 .shot-suggest__arrow { z-index: 1; border-radius: 3px 0 0 0; }
+.top-bar__shot-btn--hint { box-shadow: none; color: var(--accent); }
+.shot-suggest { touch-action: pan-y; }
+.shot-suggest:not(.shot-suggest--in) { transition-duration: .18s; }
+.shot-fly { transition: none; }
