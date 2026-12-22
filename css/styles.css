@@ -10295,3 +10295,8 @@ html, body { overflow-x: clip; }
 /* v417: trzy przyciski (kibicowanie, zaproszenie sędziego, Sędziuj) — „Sędziuj” w drugim rzędzie na całą szerokość */
 .match-invite-row--three { flex-wrap: wrap; }
 .match-invite-row--three > .match-invite-row__btn:last-child { flex-basis: 100%; }
+/* v418: admin — zmiana nazwy gościa w jego profilu */
+.guest-rename__open { gap: 8px; }
+.guest-rename { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--admin-border); border-radius: var(--radius-md); background: rgba(167, 139, 250, 0.06); }
+.guest-rename__input:focus { border-color: var(--admin); outline: none; }
+.guest-rename__btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v417 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v417`; `index.html` → `APP_CACHE_VER = '417'` |
-| **Skrypty** | `js/app.js?v=417`, `js/cloud.js?v=417`, `js/push.js?v=417`, `css/styles.css?v=417` |
+| **Ostatni push** | v418 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v418`; `index.html` → `APP_CACHE_VER = '418'` |
+| **Skrypty** | `js/app.js?v=418`, `js/cloud.js?v=418`, `js/push.js?v=418`, `css/styles.css?v=418` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -846,6 +846,7 @@ matchSeriesExpanded: Set<seriesId>
 | v415 | Krzyżyk zamknięcia w szczegółach seta znów działa (był przykryty nagłówkiem). |
 | v416 | Fioletowe okienko zgłoszenia z robaczkiem; centrum zgłoszonych błędów w panelu admina (zaznaczanie, usuwanie, miotełka); spokojniejsza wysyłka zgłoszenia; zaproszenie sędziego także dla założyciela meczu, który nie gra. |
 | v417 | Przycisk Sędziuj bez zgody dla założyciela meczu i gdy grają sami goście; zwycięski wynik biały, złoty tylko przy wygranej użytkownika telefonu. |
+| v418 | Admin: fioletowy przycisk zmiany nazwy gościa na górze jego profilu. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
@@ -892,6 +893,7 @@ matchSeriesExpanded: Set<seriesId>
 35. **Zgłoś błąd (v411, v416)** — okienko po otwarciu fioletowe z robaczkiem (`appAlert(…, 'bug')`); w panelu admina „Zgłoszone błędy” (`renderAdminBugs`, `adminBugsOpen`): dotknięcie zaznacza, „Zaznacz wszystkie”, kosz usuwa zaznaczone, miotełka wszystkie — usunięte dostają `bugDoneAt` (niezależnie od usuwania z centrum powiadomień). Wysyłka: najpierw chowa klawiaturę i okno, powiadomienie po 0,4 s. → `bug_report` (fiolet) do zawodników z `player.appAdmin` (ustawia `ensureAdminPlayerFlag` na telefonie admina). Gdy admin jeszcze się nie zalogował po v411, zgłoszenie nie ma adresata — zostaje link mailto
 38. **Sędziuj bez zgody (v417)**: `canRefereeWithoutConsent` — założyciel meczu albo mecz bez żadnego grającego z kontem (np. dwóch gości): przycisk „Sędziuj” od razu ustawia `refereePlayerId` (bez prośby). Pozostali: „Poproś o sędziowanie” jak dotąd
 39. **Złoty zwycięzca (v417)**: w karcie meczu (`match-hero__row--win`) zwycięzca jest biały; złoto (`--mywin`) tylko, gdy wygrał zalogowany na tym telefonie (`isUserSideInMatch`, `isUserMatchWin`)
+40. **Nazwa gościa (v418)**: admin w profilu gościa ma fioletowy przycisk „Edytuj nazwę gościa” (`renderGuestRenameAdmin`, `guestRenameId`) → pole + Anuluj/Zapisz (Enter zapisuje); `renamePlayer` sprawdza unikalność, podbija `updatedAt` i zapisuje od razu do chmury
 37. **Zaproś do sędziowania (v416)** widzi grający **albo założyciel meczu, który sam nie gra** (oraz admin, fioletowo); „Poproś o sędziowanie” — tylko gdy zaproszenia nie ma
 36. **Ikony push (v411)**: tekstu powiadomienia systemowego nie da się pokolorować — kolor kategorii niesie ikona `icons/notif-{pink,gold,violet,blue}.png` (`notifIconFor` w `sw.js` i `push.js`)
 32. **`syncNavGuards`** cofa historię tylko o własne wpisy (`history.state.bmBack`) — inaczej `history.go(-n)` wychodził poza aplikację i wyglądało to jak samoczynne przeładowanie

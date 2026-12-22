@@ -10260,9 +10260,57 @@ function renamePlayer(id, newName) {
   const player = getPlayer(id);
   if (!player) return { ok: false, error: 'Nie znaleziono zawodnika' };
   player.displayName = trimmed;
-  saveState();
+  touchPlayerUpdated(player);
+  saveState({ immediatePush: true });
   return { ok: true };
 }
+
+/* v418: admin zmienia nazwę gościa prosto z jego profilu */
+let guestRenameId = null;
+
+function renderGuestRenameAdmin(player) {
+  if (!player?.isGuest || !isAppAdmin() || isSpectatorReadOnly()) return '';
+  if (Number(guestRenameId) !== Number(player.id)) {
+    return `<button class="btn btn--admin btn--full guest-rename__open" data-action="guest-rename-open" data-player-id="${player.id}" type="button">${EDIT_ICON}<span>Edytuj nazwę gościa</span></button>`;
+  }
+  return `
+      <div class="guest-rename">
+        <input class="profile-card__input guest-rename__input" id="guest-rename-input" type="text" maxlength="40" value="${escAttr(player.displayName)}" aria-label="Nowa nazwa gościa" autocomplete="off">
+        <div class="guest-rename__btns">
+          <button class="btn btn--outline" data-action="guest-rename-cancel" type="button">Anuluj</button>
+          <button class="btn btn--admin" data-action="guest-rename-save" data-player-id="${player.id}" type="button">Zapisz</button>
+        </div>
+      </div>`;
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-action="guest-rename-open"], [data-action="guest-rename-cancel"], [data-action="guest-rename-save"]');
+  if (!b || !isAppAdmin()) return;
+  const act = b.dataset.action;
+  if (act === 'guest-rename-open') {
+    guestRenameId = Number(b.dataset.playerId);
+    render();
+    setTimeout(() => { const i = document.getElementById('guest-rename-input'); i?.focus(); i?.select(); }, 60);
+  } else if (act === 'guest-rename-cancel') {
+    guestRenameId = null;
+    render();
+  } else {
+    const id = Number(b.dataset.playerId);
+    const p = getPlayer(id);
+    if (!p?.isGuest) return;
+    const res = renamePlayer(id, document.getElementById('guest-rename-input')?.value || '');
+    if (!res.ok) { showToast(res.error || 'Nie udało się zmienić nazwy', 'error'); return; }
+    guestRenameId = null;
+    showToast('Zmieniono nazwę gościa', 'success');
+    render();
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target?.id !== 'guest-rename-input') return;
+  e.preventDefault();
+  document.querySelector('[data-action="guest-rename-save"]')?.click();
+});
 
 /** v344: jedna postać daty w całej aplikacji: „16 grudnia, środa” (rok tylko, gdy inny niż bieżący). */
 function formatDate(iso, { weekday = true } = {}) {
@@ -18130,6 +18178,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
         ${player.isGuest ? '<span class="player-detail__badge">Gość · bez konta</span>' : ''}
         ${renderEntityLiveLink(liveMatch, { profile: true })}
       </div>
+      ${renderGuestRenameAdmin(player)}
 
       ${isMe ? `
         <button class="btn btn--primary btn--full" data-action="player-edit-profile" type="button">
