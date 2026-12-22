@@ -18,8 +18,11 @@
   --accent: #3dd68c;
   --accent-dim: rgba(61, 214, 140, 0.15);
   --accent-glow: rgba(61, 214, 140, 0.25);
-  --rival-a: #248f58;
-  --rival-b: #3a75b5;
+  --side-a: #d9dfe7;
+  --side-b: #66768c;
+  --side-b-text: #8d9bb0;
+  --rival-a: var(--side-a);
+  --rival-b: var(--side-b);
   --serve-color: #e8954a;
   --gold: #f5c842;
   --break: #ff9248;
@@ -9878,9 +9881,6 @@ button { font-family: inherit; }
 .app--referee .top-bar { background-image: none; }
 .app--referee .bottom-nav__item--active,
 .match-page--referee .back-btn { color: #60a5fa; }
-.match-page--referee .avatar-frame,
-.overlay-layer--referee .avatar-frame,
-.serve-picker-layer--referee .avatar-frame { border-color: rgba(96, 165, 250, 0.7); }
 .match-page--referee .match-board--lg { border-color: rgba(96, 165, 250, 0.55); box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.12); }
 .match-page--referee .match-detail__live,
 .match-page--referee .live-badge,
@@ -9898,3 +9898,18 @@ button { font-family: inherit; }
 .serve-picker-layer--referee .btn--primary { background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%); border-color: #60a5fa; color: #fff; }
 .overlay-layer--referee .set-play__side { border-color: rgba(96, 165, 250, 0.35); }
 .overlay-layer--referee .set-play__serve-mark { box-shadow: 0 0 0 2px #60a5fa; }
+
+/* v377: kolory stron meczu — jasna (A) i ciemna (B) szarość: paski, obwódki zdjęć, nazwy w statystykach */
+.avatar-border--side-a.avatar-xs, .avatar-border--side-a.avatar-sm, .avatar-border--side-a.avatar-md, .avatar-border--side-a.avatar-lg { border-color: var(--side-a); }
+.avatar-border--side-b.avatar-xs, .avatar-border--side-b.avatar-sm, .avatar-border--side-b.avatar-md, .avatar-border--side-b.avatar-lg { border-color: var(--side-b); }
+.match-info-glass__scoreboard .match-board__side--a .match-board__names,
+.match-info-glass__scoreboard .set-detail-face__side--a .match-board__names,
+.h2h-hero > .h2h-hero__side:first-child .h2h-hero__name,
+.h2h-sticky__side:not(.h2h-sticky__side--b) .h2h-sticky__name { color: var(--side-a); }
+.match-info-glass__scoreboard .match-board__side--b .match-board__names,
+.match-info-glass__scoreboard .set-detail-face__side--b .match-board__names,
+.h2h-hero > .h2h-hero__side:last-child .h2h-hero__name,
+.h2h-sticky__side--b .h2h-sticky__name { color: var(--side-b-text); }
+.info-stat:not(:has(.info-stat__bar)) .info-stat__head { padding-bottom: 2px; }
+.h2h-slot[data-h2h-side="a"] .h2h-slot__name { color: var(--side-a); }
+.h2h-slot[data-h2h-side="b"] .h2h-slot__name { color: var(--side-b-text); }

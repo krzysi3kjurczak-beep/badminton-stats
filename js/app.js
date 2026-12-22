@@ -7486,12 +7486,14 @@ function accumulatePbpForSide(raw, m, side) {
   });
 }
 
+const COMEBACK_MIN = 3; // mniejsza strata to zwykła wymiana punktów
+
 function pbpStatRows(st, team = false) {
   if (!st?.pbpSets) return [];
   const rows = [
     ['Najdłuższa seria punktów', st.pbpBestStreak],
   ];
-  if (st.pbpBestComeback > 0) rows.push(['Odrobiona strata', `${st.pbpBestComeback} pkt`]);
+  if (st.pbpBestComeback >= COMEBACK_MIN) rows.push(['Odrobiona strata', `${st.pbpBestComeback} pkt`]);
   if (st.pbpServeRate != null) rows.push(['Punkty przy swoim serwisie', `${st.pbpServeRate}%`]);
   if (st.pbpRecvRate != null) rows.push([team ? 'Punkty przy serwisie rywali' : 'Punkty przy serwisie rywala', `${st.pbpRecvRate}%`]);
   rows.push(['Lotki setowe', st.pbpSetPoints]);
@@ -7533,6 +7535,7 @@ function renderSetPbpRows(m, set) {
   if (!a || !b) return '';
   return `<div class="info-stats set-detail__bars">
     ${renderInfoStatRow('Najdłuższa seria punktów', a.streak, b.streak)}
+    ${Math.max(a.comeback, b.comeback) >= COMEBACK_MIN ? renderInfoStatRow('Odrobiona strata', a.comeback ? `${a.comeback} pkt` : '—', b.comeback ? `${b.comeback} pkt` : '—', null, 'match-side') : ''}
     ${renderInfoStatRow('Lotki setowe', a.setPoints, b.setPoints)}
     ${renderInfoStatRow('Obronione lotki setowe', a.setPointsSaved, b.setPointsSaved)}
   </div>
@@ -9563,6 +9566,7 @@ function avatarShapeClass(shape) {
 }
 
 function avatarBorderClass(border) {
+  if (border === 'side-a' || border === 'side-b') return `avatar-border--${border}`; // v377: kolor strony meczu
   return border === 'plain' ? 'avatar-border--plain' : 'avatar-border--accent';
 }
 
@@ -9615,7 +9619,7 @@ function renderTeamEntityAvatar(team, sizeClass = 'avatar-sm', opts = {}) {
 }
 
 function renderSideAvatars(m, side, sizeClass = 'avatar-sm', opts = {}) {
-  const border = opts.border ?? 'accent';
+  const border = opts.border ?? (side === 'A' ? 'side-a' : 'side-b');
   const linkPlayers = !!opts.linkPlayers;
   const ids = side === 'A' ? m.teamA : m.teamB;
   if (ids.length === 1) {
@@ -12137,6 +12141,7 @@ function renderMatchCard(m, { compact = false, hideDate = false } = {}) {
 }
 
 function parseInfoStatPair(valA, valB) {
+  if (/%$/.test(String(valA).trim()) || /%$/.test(String(valB).trim())) return { hasFill: false, pctA: 0, pctB: 0, pct: true };
   const numA = parseFloat(String(valA).replace(',', '.'));
   const numB = parseFloat(String(valB).replace(',', '.'));
   const validA = !Number.isNaN(numA);
@@ -12152,7 +12157,7 @@ function parseInfoStatPair(valA, valB) {
 
 function renderInfoStatRow(label, valA, valB, help = null, scope = null) {
   const helpObj = help || (scope ? getStatHelp(label, scope) : null);
-  const { pctA, pctB, hasFill } = parseInfoStatPair(valA, valB);
+  const { pctA, pctB, hasFill, pct } = parseInfoStatPair(valA, valB);
   const helpHtml = helpObj ? renderStatHelp(helpObj.id, helpObj.text, helpObj.title) : '';
   return `
     <div class="info-stat">
@@ -12161,11 +12166,11 @@ function renderInfoStatRow(label, valA, valB, help = null, scope = null) {
         <span class="info-stat__label"><span class="info-stat__label-text">${label}</span>${helpHtml}</span>
         <span class="info-stat__val info-stat__val--right">${valB}</span>
       </div>
-      <div class="info-stat__bar${hasFill ? '' : ' info-stat__bar--empty'}" aria-hidden="true">
+      ${pct ? '' : `<div class="info-stat__bar${hasFill ? '' : ' info-stat__bar--empty'}" aria-hidden="true">`}
         ${hasFill ? `
         <span class="info-stat__bar-a" style="width:${pctA.toFixed(1)}%"></span>
         <span class="info-stat__bar-b" style="width:${pctB.toFixed(1)}%"></span>` : ''}
-      </div>
+      ${pct ? '' : '</div>'}
     </div>
   `;
 }
@@ -15354,7 +15359,7 @@ function renderH2HSharedTeamsComparison(tA, tB, sharedIds) {
   const nameB = getTeamDisplayLines(tB).title;
   const who = sharedIds.map(id => escAttr(getPlayerName(id))).join(' i ');
   const played = a.matchesPlayed || b.matchesPlayed;
-  const avatar = (t, cls) => renderTeamEntityAvatar(t, cls, { border: 'accent' });
+  const avatar = (t, cls) => renderTeamEntityAvatar(t, cls, { border: t === tA ? 'side-a' : 'side-b' });
   return `
     ${renderSeasonBar()}
     <div class="h2h-result">
@@ -15560,8 +15565,8 @@ function renderH2HSlot(side) {
   const inner = !item
     ? `<span class="pick-tile__plus" aria-hidden="true">+</span><span class="h2h-slot__name">Wybierz</span>`
     : isTeams
-      ? `${renderTeamEntityAvatar(item, 'avatar-sm')}<span class="h2h-slot__name">${escAttr(getTeamDisplayLines(item).title)}</span>`
-      : `${renderAvatarHtml(item.displayName, getPlayerAvatarUrl(item.id), 'avatar-sm')}<span class="h2h-slot__name">${escAttr(item.displayName)}</span>`;
+      ? `${renderTeamEntityAvatar(item, 'avatar-sm', { border: `side-${side}` })}<span class="h2h-slot__name">${escAttr(getTeamDisplayLines(item).title)}</span>`
+      : `${renderAvatarHtml(item.displayName, getPlayerAvatarUrl(item.id), 'avatar-sm', { border: `side-${side}` })}<span class="h2h-slot__name">${escAttr(item.displayName)}</span>`;
   return `<button type="button" class="h2h-slot${item ? '' : ' h2h-slot--empty'}" data-action="toggle-h2h-picker" data-h2h-side="${side}" aria-haspopup="dialog">${inner}</button>`;
 }
 
@@ -15647,10 +15652,10 @@ function renderH2HTeamComparison(idA, idB) {
   return `
     ${filterBar}
     <div class="h2h-result">
-      ${renderH2HStickyBar(renderTeamEntityAvatar(tA, 'avatar-xs', { border: 'accent' }), escAttr(titleA), renderTeamEntityAvatar(tB, 'avatar-xs', { border: 'accent' }), escAttr(titleB))}
+      ${renderH2HStickyBar(renderTeamEntityAvatar(tA, 'avatar-xs', { border: 'side-a' }), escAttr(titleA), renderTeamEntityAvatar(tB, 'avatar-xs', { border: 'side-b' }), escAttr(titleB))}
       ${renderH2HHero({
-        avatarA: renderTeamEntityAvatar(tA, 'avatar-lg', { border: 'accent' }), nameA: titleA, scoreA: a.matchesWon,
-        avatarB: renderTeamEntityAvatar(tB, 'avatar-lg', { border: 'accent' }), nameB: titleB, scoreB: b.matchesWon,
+        avatarA: renderTeamEntityAvatar(tA, 'avatar-lg', { border: 'side-a' }), nameA: titleA, scoreA: a.matchesWon,
+        avatarB: renderTeamEntityAvatar(tB, 'avatar-lg', { border: 'side-b' }), nameB: titleB, scoreB: b.matchesWon,
         label: 'wygrane mecze',
       })}
       ${renderH2HComparisonStats(a, b, {
@@ -15687,10 +15692,10 @@ function renderH2HComparison(idA, idB) {
       ${renderStatsFormatToggle(h2hFormatView, 'set-h2h-format')}
       ${formatEmpty ? `<p class="match-detail__empty">${statsFormatEmptyMessage(h2hFormatView)}</p>` : `
     <div class="h2h-result">
-      ${renderH2HStickyBar(renderAvatarHtml(pA.displayName, getPlayerAvatarUrl(idA), 'avatar-xs'), escAttr(pA.displayName), renderAvatarHtml(pB.displayName, getPlayerAvatarUrl(idB), 'avatar-xs'), escAttr(pB.displayName))}
+      ${renderH2HStickyBar(renderAvatarHtml(pA.displayName, getPlayerAvatarUrl(idA), 'avatar-xs', { border: 'side-a' }), escAttr(pA.displayName), renderAvatarHtml(pB.displayName, getPlayerAvatarUrl(idB), 'avatar-xs', { border: 'side-b' }), escAttr(pB.displayName))}
       ${renderH2HHero({
-        avatarA: renderAvatarHtml(pA.displayName, getPlayerAvatarUrl(idA), 'avatar-lg'), nameA: pA.displayName, scoreA: a.matchesWon,
-        avatarB: renderAvatarHtml(pB.displayName, getPlayerAvatarUrl(idB), 'avatar-lg'), nameB: pB.displayName, scoreB: b.matchesWon,
+        avatarA: renderAvatarHtml(pA.displayName, getPlayerAvatarUrl(idA), 'avatar-lg', { border: 'side-a' }), nameA: pA.displayName, scoreA: a.matchesWon,
+        avatarB: renderAvatarHtml(pB.displayName, getPlayerAvatarUrl(idB), 'avatar-lg', { border: 'side-b' }), nameB: pB.displayName, scoreB: b.matchesWon,
         label: 'wygrane mecze',
       })}
       ${renderH2HComparisonStats(a, b, {
