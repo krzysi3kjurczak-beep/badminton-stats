@@ -10145,3 +10145,9 @@ body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area
 #notif-center-root .notif-center__item[data-notif-id] { touch-action: pan-y; overflow: hidden; }
 .notif-center__item--swiping { background: rgba(248, 113, 113, 0.06); }
 .notif-center__item--swipe-ready { background: rgba(248, 113, 113, 0.16); box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.45); }
+
+/* v403: pusty widok zaplanowanych gier */
+.plan-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 16px 20px; text-align: center; }
+.plan-empty__icon { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: var(--accent); background: rgba(61, 214, 140, 0.1); }
+.plan-empty__text { margin: 0; color: var(--text-secondary, #8b98a5); font-size: 0.95rem; }
+.plan-empty__btn { margin-top: 4px; min-width: 160px; }

@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v402';
+const CACHE = 'badminton-stats-v403';
 
 const ASSETS = [
   './',
@@ -16,6 +16,8 @@ const ASSETS = [
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/icon-maskable-192.png',
+  './icons/icon-maskable-512.png',
   './icons/logo-mark.png',
   './icons/logo-hero.png',
   './icons/invite-banner.svg',

@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v402 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v402`; `index.html` → `APP_CACHE_VER = '402'` |
-| **Skrypty** | `js/app.js?v=402`, `js/cloud.js?v=402`, `js/push.js?v=402`, `css/styles.css?v=402` |
+| **Ostatni push** | v403 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v403`; `index.html` → `APP_CACHE_VER = '403'` |
+| **Skrypty** | `js/app.js?v=403`, `js/cloud.js?v=403`, `js/push.js?v=403`, `css/styles.css?v=403` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -801,6 +801,7 @@ matchSeriesExpanded: Set<seriesId>
 | v400 | Zaznaczanie zrzutów bez przebudowy siatki (zdjęcia się nie przeładowują); samouczek: osobne kroki „Zrzut ekranu” i „Moje zrzuty”, jednorazowa podpowiedź o nowościach (klucz badminton-shot-hint-2). |
 | v401 | Dymek zrzutu lżejszy: osiągnięcia liczone raz (nie dla każdej odznaki), mecz z już pokazanym dymkiem pomijany od razu, ranking sprawdzany tylko po zmianie danych. |
 | v402 | Ekran nie gaśnie przy meczu/secie na żywo (Wake Lock); cofnięcie punktu strzałką lub przesunięciem wyniku w dół; karta „Ty kontra …” na profilu rywala → Konfrontacja (wstecz do rywala); podsumowanie miesiąca (monthly_summary, tylko gdy grał); ramka na zrzucie pamiątkowym; powiadomienia: usuwanie przesunięciem, oznaczanie tylko po zaznaczeniu, nowe koperty i teksty; dokumentacja odświeżona. |
+| v403 | Nowa ikona aplikacji (pełne tło, osobna maskable dla Androida, favicony); profil: zdjęcie i imię na górze, Bezpieczeństwo pod spodem; pusta lista zaplanowanych gier z przyciskiem „Zaplanuj grę”. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
@@ -855,8 +856,8 @@ matchSeriesExpanded: Set<seriesId>
 - [ ] Share: Messengers nie zawsze wspierają obrazek+link programowo (schowek + deep link to workaround)
 - [ ] Reset hasła e-mail — brak dedykowanego UI w apce
 - [ ] Testy automatyczne — brak
-- [ ] **Ikona aplikacji (propozycja v402, czeka na decyzję):** obecna `icon-512.png` ma zaokrąglone rogi „wpieczone” w obrazek i tę samą grafikę jako `maskable` — iPhone dorysowuje czarne rogi, Android w kole przycina fale. Propozycja: pełny kwadrat z ciemnym tłem (iPhone, „any”), osobna `maskable` z logo w bezpiecznej strefie (~66%), przezroczysta wersja na pulpit Windows. Podgląd: `_logo-preview.html` (lokalny, nie w repo)
-- [ ] **Serwis zwycięzcy seta (zasada BWF)** — odłożone; teraz serwis zmienia się naprzemiennie (`getAlternatingFirstServer`). Pytać użytkownika przy każdej liście propozycji
+- [x] **Ikona aplikacji (v403):** pełny kwadrat z ciemnym tłem (`icon-192/512/180`, bez wpieczonych rogów — iPhone nie dorysowuje czarnych), osobne `icon-maskable-192/512` z lotką w bezpiecznej strefie (Android). Generowane z `icons/logo-shuttle.png` (przycięta do treści, ~86% / 74% ikony). iPhone pokaże nową ikonę dopiero po ponownym dodaniu do ekranu głównego
+- [ ] **Serwis zwycięzcy seta (zasada BWF)** — odłożone, użytkownik na razie nie chce (22.12.2026); teraz serwis zmienia się naprzemiennie (`getAlternatingFirstServer`). Pytać użytkownika przy każdej liście propozycji
 - [ ] Zrzuty między urządzeniami — świadomie brak (wymagałoby Supabase Storage i transferu)
 
 ### Ustalenia MVP ligi

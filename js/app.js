@@ -6146,7 +6146,11 @@ function renderPlanningListHtml() {
   const active = getActivePlanningSessions();
   return active.length
     ? active.map(renderPlannedSessionCard).join('')
-    : '<p class="match-detail__empty">Brak zaplanowanych gier. Dotknij +, aby utworzyć pierwszą.</p>';
+    : `<div class="plan-empty">
+        <span class="plan-empty__icon" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M12 12.5v5M9.5 15h5"/></svg></span>
+        <p class="plan-empty__text">Nie ma jeszcze zaplanowanych gier.</p>
+        ${hasAuthAccount() && !isSpectatorMode() ? '<button class="btn btn--primary plan-empty__btn" data-action="plan-empty-new" type="button">Zaplanuj grę</button>' : ''}
+      </div>`;
 }
 
 function renderPlanningList() {
@@ -20160,7 +20164,6 @@ function renderProfile() {
   return `
     <div class="profile-panel sub-screen">
       ${renderProfileSyncBadge()}
-      ${hasPin() ? '' : renderSecurityCard(cloudUser)}
       <div class="profile-card">
         <div class="profile-card__avatar-row">
           <div class="profile-avatar-stack">
@@ -20184,9 +20187,9 @@ function renderProfile() {
         </button>
       </div>
 
-      ${renderProfileNotificationsCard()}
+      ${renderSecurityCard(cloudUser)}
 
-      ${hasPin() ? renderSecurityCard(cloudUser) : ''}
+      ${renderProfileNotificationsCard()}
 
       <button class="profile-tour" data-action="start-app-tour" type="button">
         <span class="profile-tour__icon" aria-hidden="true">🏸</span>
@@ -23738,6 +23741,10 @@ avatarInput?.addEventListener('change', async e => {
   } catch (_) {
     appAlert('Nie udało się dodać zdjęcia. Spróbuj innego pliku.');
   }
+});
+
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-action="plan-empty-new"]')) fab?.click();
 });
 
 fab?.addEventListener('click', () => {
