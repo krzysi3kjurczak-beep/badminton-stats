@@ -5316,6 +5316,10 @@ function buildPlanIcs(session) {
     `SUMMARY:${esc(ev.title)}`,
     `LOCATION:${esc(ev.location)}`,
     `DESCRIPTION:${esc(ev.details)}`,
+    // v376: przypomnienia — dzień i 2 godziny przed grą
+    ...[['P1D', 'Jutro badminton'], ['PT2H', 'Za 2 godziny badminton']].flatMap(([t, txt]) => [
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER:-${t}`, `DESCRIPTION:${esc(txt)}`, 'END:VALARM',
+    ]),
     'END:VEVENT', 'END:VCALENDAR',
   ].map(fold).join('\r\n')}\r\n`;
 }
@@ -10799,6 +10803,13 @@ function computeServeDuelSec() {
   return 0;
 }
 
+/** v376: czas do tempa — bez wyboru serwującego na starcie 1. seta (tak samo jak tempo seta). */
+function computeTempoPlaySec(m) {
+  const serve = (m.sets || []).filter(s => s.status === 'finished' && s.n === 1 && (s.durationSec || 0) > 0)
+    .reduce((sum, s) => sum + Math.min(s.serveSec || 0, s.durationSec), 0);
+  return Math.max(0, computeRallyPlaySec(m) - serve);
+}
+
 function computeRallyPlaySec(m) {
   if (isManualArchiveMatch(m)) return 0;
   let sec = setsPlayDuration(m);
@@ -11115,7 +11126,7 @@ function computeSideStats(m) {
   stats.b.avgPts = n ? (stats.b.points / n).toFixed(1) : '0';
   stats.a.avgMargin = stats.a.marginCount ? (stats.a.marginSum / stats.a.marginCount).toFixed(1) : null;
   stats.b.avgMargin = stats.b.marginCount ? (stats.b.marginSum / stats.b.marginCount).toFixed(1) : null;
-  const playSec = computeRallyPlaySec(m);
+  const playSec = computeTempoPlaySec(m);
   const playMin = playSec / 60;
   stats.a.tempo = playMin > 0 ? (stats.a.points / playMin).toFixed(1) : '0.0';
   stats.b.tempo = playMin > 0 ? (stats.b.points / playMin).toFixed(1) : '0.0';
@@ -11153,7 +11164,7 @@ function computeMatchStats(m) {
     return best;
   }, null);
   const totalPoints = finishedSets.reduce((sum, s) => sum + s.scoreA + s.scoreB, 0);
-  const rallySec = computeRallyPlaySec(m) || playDur;
+  const rallySec = computeTempoPlaySec(m) || playDur;
   const tempo = rallySec > 0 ? (totalPoints / (rallySec / 60)).toFixed(1) : '0.0';
   return {
     totalDur, playDur, restDur, avgDur, avgBreakDur, avgPtsPerSet, deuceSets, longestSet, shortestSet, highestMarginSet, tempo,
