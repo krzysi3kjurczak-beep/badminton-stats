@@ -67,6 +67,7 @@ const SUBTITLES = {
   'stats-global': 'Statystyki globalne',
   'stats-players': 'Rankingi',
   'stats-h2h': 'Konfrontacja',
+  'stats-month': 'Podsumowanie miesiąca',
   'match-detail': 'Mecz',
   'add-set': 'Nowy set',
   'new-match': 'Nowy mecz',
@@ -3298,6 +3299,7 @@ const NOTIFICATION_TYPE_CATEGORIES = {
   match_finished_draw: 'matches',
   referee_assigned: 'matches',
   win_streak: 'progress',
+  monthly_summary: 'progress',
   achievement: 'progress',
   rank_up: 'progress',
   referee_request: 'referee',
@@ -4467,6 +4469,12 @@ function getPlanNotificationCopy(n) {
     const body = `Jesteś teraz na ${to}. miejscu (wcześniej ${from}.) · sezon ${season}`;
     return { title, body, bannerHtml: `Jesteś teraz na <strong>${escAttr(to)}. miejscu</strong> (wcześniej ${escAttr(from)}.)` };
   }
+  if (n.type === 'monthly_summary') {
+    const s = n.meta || {};
+    const name = monthSummaryName(s.month);
+    const body = `${s.played} ${plCountLabel(s.played, { one: 'mecz', few: 'mecze', many: 'meczów' })} · ${s.won} ${plCountLabel(s.won, { one: 'wygrana', few: 'wygrane', many: 'wygranych' })} · sety ${s.setsW}:${s.setsL}${s.streak >= 2 ? ` · seria ${s.streak}` : ''}`;
+    return { title: `📅 Twój ${name}`, body, bannerHtml: `Twój <strong>${escAttr(name)}</strong>: ${escAttr(body)}` };
+  }
   if (n.type === 'win_streak') {
     const streak = n.meta?.streak || 5;
     return {
@@ -4742,6 +4750,9 @@ function getPlanNotificationIcon(type) {
   if (type === 'rank_up') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>';
   }
+  if (type === 'monthly_summary') {
+    return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 15h2M14 15h2"/></svg>';
+  }
   if (type === 'match_finished_won' || type === 'win_streak' || type === 'achievement') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4zM5 5H3v1a3 3 0 003 3M19 5h2v1a3 3 0 01-3 3"/></svg>';
   }
@@ -4754,7 +4765,7 @@ function getPlanNotificationIcon(type) {
   return BELL_ICON;
 }
 
-const GOLD_NOTIF_TYPES = ['match_finished_won', 'achievement', 'win_streak', 'rank_up'];
+const GOLD_NOTIF_TYPES = ['match_finished_won', 'achievement', 'win_streak', 'rank_up', 'monthly_summary'];
 
 function formatNotifRelativeTime(ts) {
   if (!ts) return '';
@@ -4844,6 +4855,67 @@ function deletePlanNotificationsByIds(ids) {
   exitNotifListSelectMode();
 }
 
+/* v402: przesunięcie powiadomienia w lewo lub w prawo = usunięcie (poza trybem zaznaczania). */
+(() => {
+  let drag = null;
+  const SWIPE_DELETE_PX = 90;
+  const reset = el => {
+    el.style.transition = 'transform .2s ease, opacity .2s ease, background-color .2s ease';
+    el.style.transform = '';
+    el.style.opacity = '';
+    el.classList.remove('notif-center__item--swiping');
+    setTimeout(() => { el.style.transition = ''; }, 220);
+  };
+  document.addEventListener('pointerdown', e => {
+    const item = e.target.closest?.('#notif-center-root .notif-center__item[data-notif-id]');
+    if (!item || !notifCenterOpen || notifListSelectMode || e.target.closest('[data-action="notif-react"]')) { drag = null; return; }
+    drag = { el: item, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId };
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (!drag.active) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; } // przewijanie listy
+      if (Math.abs(dx) < 12) return;
+      drag.active = true;
+      if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+      drag.el.classList.add('notif-center__item--swiping');
+      drag.el.style.transition = 'none';
+    }
+    drag.dx = dx;
+    drag.el.style.transform = `translateX(${dx}px)`;
+    drag.el.style.opacity = String(Math.max(0.25, 1 - Math.abs(dx) / 320));
+    drag.el.classList.toggle('notif-center__item--swipe-ready', Math.abs(dx) >= SWIPE_DELETE_PX);
+  });
+  const end = () => {
+    if (!drag) return;
+    const { el, dx, active } = drag;
+    drag = null;
+    if (!active) return;
+    suppressNextClick = true;
+    setTimeout(() => { suppressNextClick = false; }, 350);
+    if (Math.abs(dx) < SWIPE_DELETE_PX) { reset(el); return; }
+    const id = Number(el.dataset.notifId);
+    el.style.transition = 'transform .2s ease, opacity .2s ease';
+    el.style.transform = `translateX(${Math.sign(dx) * 110}%)`;
+    el.style.opacity = '0';
+    setTimeout(() => {
+      // zwinięcie wysokości, potem usunięcie z danych
+      el.style.transition = 'height .18s ease, padding .18s ease';
+      el.style.height = `${el.offsetHeight}px`;
+      requestAnimationFrame(() => { el.style.height = '0px'; el.style.paddingTop = '0px'; el.style.paddingBottom = '0px'; });
+      setTimeout(() => {
+        deletePlanNotificationsByIds([id]);
+        refreshNotifCenterUi();
+        showToast('Usunięto powiadomienie', 'success');
+      }, 190);
+    }, 200);
+  };
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
+})();
+
 function dismissNotifFloat() {
   clearTimeout(notifFloatTimer);
   notifFloatTimer = null;
@@ -4877,8 +4949,11 @@ function showNotifFloatingBanner(notif) {
 }
 
 /** v375: koperta — zamknięta (nowe) / otwarta (przeczytane); klapka obraca się przy kliknięciu. */
+/** v402: dwie osobne ikony — zamknięta koperta (nieprzeczytane) i otwarta z klapką do góry (przeczytane). */
 function renderEnvelopeIcon(open) {
-  return `<svg class="env-icon${open ? ' env-icon--open' : ''}" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="9" width="18" height="11" rx="2"/><path class="env-icon__flap" d="M3.6 9.6L12 15.2l8.4-5.6"/></svg>`;
+  return open
+    ? '<svg class="env-icon env-icon--open" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.2L12 4l9 6.2V19a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M3 10.2l9 6.1 9-6.1"/></svg>'
+    : '<svg class="env-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6l8.5 6.4L20.5 6"/></svg>';
 }
 
 const CHECK_SMALL_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>';
@@ -4917,7 +4992,7 @@ function renderNotifListSelectActions() {
       <div class="notif-select-actions" role="toolbar" aria-label="Akcje dla zaznaczonych">
         <div class="shot-tools">
           ${renderNotifTool('notif-list-select-cancel', SELECT_CANCEL_ICON, 'Anuluj', { cls: ' notif-tool--muted' })}
-          ${renderNotifTool(readAction, renderEnvelopeIcon(readAction !== 'notif-list-mark-read'), readAction === 'notif-list-mark-read' ? 'Przeczytane' : 'Nieprzeczytane', { disabled: !n })}
+          ${n ? renderNotifTool(readAction, renderEnvelopeIcon(readAction === 'notif-list-mark-read'), readAction === 'notif-list-mark-read' ? 'Oznacz jako przeczytane' : 'Oznacz jako nieprzeczytane') : ''}
           ${renderNotifTool('notif-list-select-delete', TRASH_ICON.replace('width="18" height="18"', 'width="22" height="22"'), 'Usuń', { disabled: !n, cls: ' notif-tool--danger' })}
         </div>
       </div>`;
@@ -4949,7 +5024,6 @@ function renderNotifCenterPanel() {
       <div class="notif-center-panel__bar">
         <span class="notif-center-panel__count">${unread ? `${unread} ${plCountLabel(unread, { one: 'nowe', few: 'nowe', many: 'nowych' })}` : 'Wszystkie przeczytane'}</span>
         <div class="notif-select-bar__tools">
-          ${renderNotifTool('mark-all-notifications-read', renderEnvelopeIcon(false), 'Przeczytane', { disabled: !unread })}
           ${renderNotifTool('notif-list-clear', TRASH_ICON, 'Wyczyść', { cls: ' notif-tool--danger' })}
         </div>
       </div>`;
@@ -4973,7 +5047,8 @@ function runEnvelopeAction(btn, fn) {
   const icon = btn.querySelector('.env-icon');
   if (!icon) { fn(); return; }
   btn.disabled = true;
-  icon.classList.toggle('env-icon--open');
+  // krótka podmiana na przeciwną kopertę, żeby było widać zmianę
+  icon.outerHTML = renderEnvelopeIcon(!icon.classList.contains('env-icon--open'));
   setTimeout(fn, 280);
 }
 
@@ -5249,6 +5324,13 @@ function openPlanNotification(notifId) {
     openTeamId = team ? team.id : null;
     openPlayerId = team ? null : Number(n.type === 'personal_achievement' ? n.fromPlayerId : n.playerId);
     pendingNotifScroll = { sel: '.achievements-card', achId: n.meta?.achId };
+  } else if (n.type === 'monthly_summary') {
+    currentTab = 'stats';
+    openMatchId = null;
+    openPlannedSessionId = null;
+    if (statsSubView === 'h2h') resetH2HView();
+    statsSubView = 'month';
+    monthSummaryMeta = { ...(n.meta || {}), playerId: Number(n.playerId) };
   } else if (n.type === 'rank_up') {
     currentTab = 'players';
     openMatchId = null;
@@ -8231,18 +8313,42 @@ function ensureLivePhaseTimer(m) {
   }, 1000);
 }
 
-async function requestWakeLock() {
-  try {
-    if ('wakeLock' in navigator) {
-      wakeLockRef = await navigator.wakeLock.request('screen');
-    }
-  } catch (_) { /* brak wsparcia lub odrzucone */ }
+/** v402: ekran nie gaśnie, gdy na ekranie jest mecz na żywo (rozgrzewka, set, przerwa, losowanie serwisu).
+ *  W innych widokach blokada jest zwalniana i telefon gaśnie jak zwykle. Po powrocie do apki blokada wraca. */
+let wakeLockPending = false;
+
+function shouldKeepScreenOn() {
+  if (document.hidden) return false;
+  if (setPlayOpen || servePickerMatchId != null) return true;
+  if (currentTab !== 'matches' || !openMatchId || profileOpen) return false;
+  const m = matches.find(x => Number(x.id) === Number(openMatchId));
+  return !!m && m.status === 'active';
 }
 
-function releaseWakeLock() {
-  wakeLockRef?.release?.();
-  wakeLockRef = null;
+async function syncWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+  const want = shouldKeepScreenOn();
+  if (want && !wakeLockRef && !wakeLockPending) {
+    wakeLockPending = true;
+    try {
+      const ref = await navigator.wakeLock.request('screen');
+      wakeLockRef = ref;
+      ref.addEventListener?.('release', () => { if (wakeLockRef === ref) wakeLockRef = null; });
+      if (!shouldKeepScreenOn()) { ref.release?.(); wakeLockRef = null; }
+    } catch (_) { /* brak wsparcia, oszczędzanie baterii albo karta w tle */ }
+    wakeLockPending = false;
+  } else if (!want && wakeLockRef) {
+    const ref = wakeLockRef;
+    wakeLockRef = null;
+    try { await ref.release?.(); } catch (_) { /* już zwolniona */ }
+  }
 }
+
+document.addEventListener('visibilitychange', () => { void syncWakeLock(); });
+
+function requestWakeLock() { setTimeout(() => void syncWakeLock(), 0); }
+
+function releaseWakeLock() { setTimeout(() => void syncWakeLock(), 0); }
 
 function getLiveSetElapsed(m) {
   if (!m.liveSet) return 0;
@@ -10659,7 +10765,164 @@ function computeH2HStats(idA, idB, pool = getStatsSeasonMatches()) {
   return raw;
 }
 
+/** v402: „Ty kontra …” na profilu rywala — dotknięcie otwiera Konfrontację z oboma zawodnikami. */
+let h2hReturnPlayerId = null;
+
+/* v402: podsumowanie miesiąca — 1. dnia (albo przy pierwszym wejściu w nowym miesiącu) powiadomienie
+   tylko dla zalogowanego zawodnika i tylko, gdy w poprzednim miesiącu rozegrał choć jeden mecz. */
+let monthSummaryMeta = null;
+let monthSummaryChecked = false;
+
+function monthSummaryName(month) {
+  const d = new Date(`${month}-15T12:00:00`);
+  if (Number.isNaN(d.getTime())) return 'miesiąc';
+  const name = d.toLocaleDateString('pl-PL', { month: 'long' });
+  return d.getFullYear() !== new Date().getFullYear() ? `${name} ${d.getFullYear()}` : name;
+}
+
+function previousMonthKey(now = new Date()) {
+  const d = new Date(now.getFullYear(), now.getMonth() - 1, 15);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function computeMonthSummary(pid, month) {
+  const list = matches
+    .filter(m => m.status === 'finished' && String(m.date || '').slice(0, 7) === month && playerSideInMatch(pid, m))
+    .sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
+  if (!list.length) return null;
+  const s = { month, played: list.length, won: 0, lost: 0, draw: 0, setsW: 0, setsL: 0, points: 0, streak: 0, partnerId: null, rivalId: null, days: 0 };
+  let run = 0;
+  const partners = {};
+  const rivals = {};
+  const days = new Set();
+  list.forEach(m => {
+    const side = playerSideInMatch(pid, m);
+    const mine = side === 'A' ? m.scoreA : m.scoreB;
+    const opp = side === 'A' ? m.scoreB : m.scoreA;
+    if (mine > opp) { s.won += 1; run += 1; } else { run = 0; if (mine < opp) s.lost += 1; else s.draw += 1; }
+    s.streak = Math.max(s.streak, run);
+    s.setsW += mine || 0;
+    s.setsL += opp || 0;
+    (m.sets || []).filter(x => x.status === 'finished').forEach(x => { s.points += (side === 'A' ? x.scoreA : x.scoreB) || 0; });
+    days.add(m.date);
+    (side === 'A' ? m.teamA : m.teamB).forEach(id => { if (id !== pid) partners[id] = (partners[id] || 0) + 1; });
+    (side === 'A' ? m.teamB : m.teamA).forEach(id => { rivals[id] = (rivals[id] || 0) + 1; });
+  });
+  const top = obj => Object.entries(obj).sort((x, y) => y[1] - x[1])[0];
+  const p = top(partners);
+  const r = top(rivals);
+  if (p) { s.partnerId = Number(p[0]); s.partnerN = p[1]; }
+  if (r) { s.rivalId = Number(r[0]); s.rivalN = r[1]; }
+  s.days = days.size;
+  return s;
+}
+
+/** Wołane po wczytaniu ligi z chmury — wtedy wiemy, czy powiadomienie już istnieje (także usunięte). */
+function maybeQueueMonthlySummary() {
+  if (monthSummaryChecked || !userSession.loggedIn || userSession.playerId == null || getSessionRole() !== 'player') return;
+  monthSummaryChecked = true;
+  const pid = Number(userSession.playerId);
+  const month = previousMonthKey();
+  const key = `month-${month}`;
+  if (planNotifications.some(n => planPlayerIdEq(n.playerId, pid) && n.type === 'monthly_summary' && n.meta?.month === month)) return;
+  const s = computeMonthSummary(pid, month);
+  if (!s) return; // nic nie rozegrał — bez podsumowania
+  queueLeagueNotification({ playerIds: [pid], type: 'monthly_summary', dedupeKey: key, meta: s });
+}
+
+function renderStatsMonthSummary(s) {
+  const name = monthSummaryName(s.month);
+  const pct = s.played ? Math.round((s.won / s.played) * 100) : 0;
+  const person = (id, n, label) => {
+    const p = id != null ? getPlayer(id) : null;
+    if (!p) return '';
+    return `<div class="month-card__person">${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span><small>${label}</small>${escAttr(p.displayName)} <em>· ${n}×</em></span></div>`;
+  };
+  const tile = (value, label, accent = false) => `<div class="month-card__tile${accent ? ' month-card__tile--accent' : ''}"><strong>${value}</strong><span>${label}</span></div>`;
+  return `
+    <div class="sub-screen month-screen">
+      <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Statystyki</button></div>
+      <div class="month-card">
+        <p class="month-card__kicker">Podsumowanie miesiąca</p>
+        <h2 class="month-card__title">Twój ${escAttr(name)}</h2>
+        <div class="month-card__hero">
+          <span class="month-card__big">${s.won}<small>:${s.lost}</small></span>
+          <span class="month-card__hero-label">bilans meczów${s.draw ? ` · remisy: ${s.draw}` : ''}</span>
+        </div>
+        <div class="month-card__grid">
+          ${tile(s.played, plCountLabel(s.played, { one: 'mecz', few: 'mecze', many: 'meczów' }))}
+          ${tile(`${pct}%`, 'wygranych', pct >= 50)}
+          ${tile(`${s.setsW}:${s.setsL}`, 'sety')}
+          ${tile(s.points, 'zdobyte punkty')}
+          ${tile(s.streak, 'najlepsza seria', s.streak >= 3)}
+          ${tile(s.days, plCountLabel(s.days, { one: 'dzień gry', few: 'dni gry', many: 'dni gry' }))}
+        </div>
+        ${person(s.partnerId, s.partnerN, 'Najczęściej w parze')}
+        ${person(s.rivalId, s.rivalN, 'Najczęstszy rywal')}
+      </div>
+    </div>`;
+}
+
+function renderRivalH2HCard(rivalId) {
+  const me = userSession.loggedIn ? Number(userSession.playerId) : null;
+  const rival = getPlayer(rivalId);
+  if (!me || !rival || me === Number(rivalId) || isSpectatorReadOnly()) return '';
+  const pool = getStatsSeasonMatches().filter(m => m.status === 'finished');
+  const h = computeH2HStats(me, Number(rivalId), pool);
+  if (!h?.matches.length) return '';
+  const a = h.combined.a;
+  const b = h.combined.b;
+  const draws = a.matchesDrawn || 0;
+  const recent = [...h.matches].sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)).slice(0, 5);
+  const dots = recent.map(m => {
+    const side = playerSideInMatch(me, m);
+    const mine = side === 'A' ? m.scoreA : m.scoreB;
+    const opp = side === 'A' ? m.scoreB : m.scoreA;
+    const r = mine > opp ? 'w' : mine < opp ? 'l' : 'd';
+    return `<span class="rival-card__res rival-card__res--${r}" title="${mine}:${opp}">${mine}:${opp}</span>`;
+  }).join('');
+  const lead = a.matchesWon > b.matchesWon ? 'Prowadzisz' : a.matchesWon < b.matchesWon ? `Prowadzi ${escAttr(rival.displayName)}` : 'Na razie po równo';
+  return `
+    <button type="button" class="profile-card rival-card" data-action="open-rival-h2h" data-player-id="${rival.id}">
+      <span class="rival-card__head">
+        <span class="rival-card__title">Ty kontra ${escAttr(rival.displayName)}</span>
+        <span class="rival-card__season">${isAllSeasonsView() ? 'wszystkie sezony' : `sezon ${getActiveStatsSeason()}`}</span>
+      </span>
+      <span class="rival-card__score">
+        <span class="rival-card__num${a.matchesWon > b.matchesWon ? ' rival-card__num--lead' : ''}">${a.matchesWon}</span>
+        <span class="rival-card__sep">:</span>
+        <span class="rival-card__num${b.matchesWon > a.matchesWon ? ' rival-card__num--lead' : ''}">${b.matchesWon}</span>
+      </span>
+      <span class="rival-card__label">wygrane mecze</span>
+      <span class="rival-card__sub">${lead}${draws ? ` · ${draws} ${plCountLabel(draws, { one: 'remis', few: 'remisy', many: 'remisów' })}` : ''} · sety ${a.setsWon}:${b.setsWon}</span>
+      <span class="rival-card__recent" aria-label="Ostatnie wyniki">${dots}</span>
+      <span class="rival-card__more">Pełna konfrontacja <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>
+    </button>`;
+}
+
+function openRivalH2H(rivalId) {
+  resetH2HView();
+  h2hEntityView = 'players';
+  h2hPlayerA = Number(userSession.playerId);
+  h2hPlayerB = Number(rivalId);
+  h2hFormatView = 'combined';
+  h2hReturnPlayerId = Number(rivalId);
+  currentTab = 'stats';
+  statsSubView = 'h2h';
+  render();
+  if (content) content.scrollTop = 0;
+  window.scrollTo(0, 0);
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-action="open-rival-h2h"]');
+  if (!b) return;
+  e.stopPropagation();
+  openRivalH2H(b.dataset.playerId);
+}, true);
+
 function resetH2HView() {
+  h2hReturnPlayerId = null;
   h2hPlayerA = null;
   h2hPlayerB = null;
   h2hTeamA = null;
@@ -13365,6 +13628,72 @@ function recordLivePoint(m, row, side, delta, before) {
   }
 }
 
+/* v402: cofnięcie ostatniego punktu — po każdym plusie na 4 s pojawia się mała strzałka cofania pod wynikiem
+   (bez tekstu, z ruchem w dół, który podpowiada gest). Dotknięcie strzałki albo przesunięcie wyniku w dół = cofnij. */
+const LIVE_UNDO_MS = 4000;
+const LIVE_UNDO_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>';
+let liveUndoTimer = null;
+let liveUndoSide = null;
+
+function hideLiveUndoChip() {
+  clearTimeout(liveUndoTimer);
+  liveUndoSide = null;
+  document.querySelectorAll('.set-play__undo').forEach(el => {
+    el.classList.add('set-play__undo--out');
+    setTimeout(() => el.remove(), 200);
+  });
+}
+
+function showLiveUndoChip(m, side) {
+  hideLiveUndoChip();
+  if (!m?.liveSet || openMatchId !== m.id) return;
+  const row = document.querySelector(`.set-play__side--${side.toLowerCase()} .set-play__field`);
+  if (!row) return;
+  liveUndoSide = side;
+  row.insertAdjacentHTML('beforeend', `<button type="button" class="set-play__undo" data-action="score-undo" data-side="${side}" aria-label="Cofnij ostatni punkt">${LIVE_UNDO_ICON}</button>`);
+  liveUndoTimer = setTimeout(hideLiveUndoChip, LIVE_UNDO_MS);
+}
+
+function undoLastLivePoint(m, side) {
+  hideLiveUndoChip();
+  if (!m?.liveSet || (side !== 'A' && side !== 'B')) return;
+  const score = side === 'A' ? m.liveSet.scoreA : m.liveSet.scoreB;
+  if (!score) return;
+  const row = m.sets?.find(s => s.n === m.liveSet.n);
+  // ostatni punkt musiał być tej strony — inaczej nic nie cofamy (żeby nie zepsuć zapisu punkt po punkcie)
+  if (typeof row?.pts === 'string' && row.pts.length && !row.pts.endsWith(side)) {
+    showToast('Ostatni punkt zdobyła druga strona', 'info');
+    return;
+  }
+  adjustLiveScore(m, side, -1);
+  if (navigator.vibrate) navigator.vibrate(12);
+  const el = document.querySelector(`.set-play__side--${side.toLowerCase()} .set-play__field`);
+  el?.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(6px)' }, { transform: 'translateY(0)' }], { duration: 260, easing: 'ease-out' });
+}
+
+(() => {
+  let start = null;
+  document.addEventListener('pointerdown', e => {
+    const sideEl = e.target.closest?.('.set-play__side .set-play__score-row');
+    if (!sideEl || e.target.closest('button')) { start = null; return; }
+    const side = sideEl.closest('.set-play__side')?.classList.contains('set-play__side--a') ? 'A' : 'B';
+    start = { x: e.clientX, y: e.clientY, side };
+  }, true);
+  document.addEventListener('pointerup', e => {
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    const s = start;
+    start = null;
+    if (dy < 45 || Math.abs(dx) > 40) return;
+    const m = matches.find(x => x.id === openMatchId);
+    if (!m?.liveSet || !setPlayOpen || !document.querySelector('.set-play__pt-btn--sm')) return;
+    if (!requireMatchScore(m)) return;
+    document.activeElement?.blur?.();
+    undoLastLivePoint(m, s.side);
+  }, true);
+})();
+
 function adjustLiveScore(m, side, delta) {
   if (!m.liveSet) return;
   const key = side === 'A' ? 'scoreA' : 'scoreB';
@@ -13999,6 +14328,7 @@ function shouldAvoidMatchDetailRender() {
 }
 
 function softUpdateMatchDetail(m, remoteHints = {}) {
+  setTimeout(() => void syncWakeLock(), 0);
   m = persistScrubbedMatch(m);
   const transitioning = isServePickerTransitioning() && openMatchId === m.id;
   const serveActive = openMatchId === m.id && isServePickerActive(m);
@@ -14517,6 +14847,7 @@ function softUpdateMatchList() {
 }
 
 function applyLeagueStateUiFromCloud() {
+  setTimeout(() => { try { maybeQueueMonthlySummary(); } catch (err) { console.warn('month summary', err); } }, 3000);
   const repaired = repairFailedGuestClaimMerges();
   saveState(repaired ? { immediatePush: true, forceLeaguePush: true } : { skipCloudPush: true });
   handleWatchLeagueSync();
@@ -16418,7 +16749,7 @@ document.addEventListener('click', e => {
 function renderStatsH2H() {
   return `
     <div class="sub-screen h2h-screen">
-      <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Statystyki</button></div>
+      <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>${h2hReturnPlayerId != null && getPlayer(h2hReturnPlayerId) ? escAttr(getPlayer(h2hReturnPlayerId).displayName) : 'Statystyki'}</button></div>
       <div class="h2h-entity-toggle" id="h2h-entity-toggle">${renderH2HEntityToggle()}</div>
       <div id="h2h-pickers-wrap">${renderH2HPickersBlock()}</div>
       <div id="h2h-comparison">${renderH2HComparisonBlock()}</div>
@@ -17167,6 +17498,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
       ` : ''}
 
       ${spectatorBack ? '' : renderRankCard('player', playerId)}
+      ${spectatorBack || isMe ? '' : renderRivalH2HCard(playerId)}
       ${renderPlayerAchievementsCard(playerId)}
 
       ${renderStatsControls()}
@@ -17980,14 +18312,81 @@ function playShotAnimation(blob) {
   setTimeout(() => { if (img.isConnected) { img.remove(); URL.revokeObjectURL(url); } }, 2500);
 }
 
-async function takeAppShot() {
+/** v402: zrzut pamiątkowy (z dymka) dostaje na dole pasek: logo, nazwa wydarzenia i data. */
+function loadShotImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+async function addShotMemoryFrame(blob, caption) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const shot = await loadShotImage(url);
+    const logo = await loadShotImage('icons/logo-shuttle.png').catch(() => null);
+    const k = shot.width / window.innerWidth; // skala zrzutu (pixelRatio)
+    const strip = Math.round(64 * k);
+    const c = document.createElement('canvas');
+    c.width = shot.width;
+    c.height = shot.height + strip;
+    const g = c.getContext('2d');
+    g.drawImage(shot, 0, 0);
+    const y = shot.height;
+    const bg = g.createLinearGradient(0, y, 0, y + strip);
+    bg.addColorStop(0, '#16211d');
+    bg.addColorStop(1, '#0f1419');
+    g.fillStyle = bg;
+    g.fillRect(0, y, c.width, strip);
+    g.fillStyle = '#3dd68c';
+    g.fillRect(0, y, c.width, Math.max(1, Math.round(2 * k)));
+    const pad = Math.round(14 * k);
+    let x = pad;
+    if (logo) {
+      const h = Math.round(42 * k);
+      const w = Math.round(h * (logo.width / logo.height));
+      g.drawImage(logo, x, y + Math.round((strip - h) / 2), w, h);
+      x += w + Math.round(8 * k);
+    }
+    const font = getComputedStyle(document.body).fontFamily || 'sans-serif';
+    const date = new Date().toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+    g.textBaseline = 'middle';
+    g.textAlign = 'right';
+    g.fillStyle = '#8b9cb3';
+    g.font = `500 ${Math.round(11 * k)}px ${font}`;
+    const dateW = g.measureText(date).width;
+    g.fillText(date, c.width - pad, y + strip / 2);
+    g.textAlign = 'left';
+    const maxW = c.width - pad - dateW - Math.round(12 * k) - x;
+    const fit = (text, size, weight) => {
+      g.font = `${weight} ${Math.round(size * k)}px ${font}`;
+      let t = text;
+      while (t.length > 3 && g.measureText(t).width > maxW) t = `${t.slice(0, -2)}…`;
+      return t;
+    };
+    g.fillStyle = '#e8edf2';
+    g.fillText(fit(caption || 'Badminton App', 14, 700), x, y + strip / 2 - Math.round(8 * k));
+    g.fillStyle = '#3dd68c';
+    g.fillText(fit('Badminton App', 11, 600), x, y + strip / 2 + Math.round(10 * k));
+    return await new Promise(resolve => c.toBlob(b => resolve(b || blob), 'image/png'));
+  } catch (_) {
+    return blob; // bez ramki, ale zrzut i tak zostaje
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function takeAppShot({ caption = null } = {}) {
   if (shotBusy) return;
   shotBusy = true;
   shotBtn?.classList.add('top-bar__shot-btn--busy');
   try {
     const name = shotFileName();
-    const blob = await captureAppView();
+    let blob = await captureAppView();
     if (!blob) throw new Error('empty');
+    if (caption) blob = await addShotMemoryFrame(blob, caption);
     playShotAnimation(blob);
     await storeShot(blob, name);
     showShotFloat('Zrzut zapisany w aplikacji');
@@ -19870,6 +20269,7 @@ function updateAppChrome() {
   document.getElementById('app')?.classList.toggle('app--nav-elevated', shouldElevateBottomNav());
   updateInstallBanner();
   scheduleShotSuggest();
+  void syncWakeLock();
 }
 
 /* v397: dymek „zrób zrzut na pamiątkę” — tylko dla zalogowanego zawodnika, gdy jego sukces jest na ekranie. */
@@ -19968,6 +20368,13 @@ function findShotSuggestion() {
       cta: 'Zrób zrzut',
     };
   }
+  if (currentTab === 'stats' && statsSubView === 'month' && monthSummaryMeta && Number(monthSummaryMeta.playerId) === me) {
+    const key = `month-${monthSummaryMeta.month}`;
+    if (!seen.has(key)) {
+      return { key, title: `Twój ${monthSummaryName(monthSummaryMeta.month)} w liczbach!`, text: 'Zrób zrzut podsumowania na pamiątkę.', cta: 'Zrób zrzut' };
+    }
+    return null;
+  }
   if (currentTab === 'players' && Number(openPlayerId) === me && !openTeamId && !isAllSeasonsView()
     && document.getElementById('rank-card')) {
     const season = getActiveStatsSeason();
@@ -20010,7 +20417,7 @@ function showShotSuggest(s) {
         <p class="shot-suggest__text">${escAttr(s.text)}</p>
         <div class="shot-suggest__actions">
           <button type="button" class="shot-suggest__later" data-shot-suggest="later">Nie teraz</button>
-          <button type="button" class="shot-suggest__go" data-shot-suggest="go"${s.achId ? ` data-ach-id="${escAttr(s.achId)}"` : ''}>${SHOT_ICON_SMALL}${escAttr(s.cta)}</button>
+          <button type="button" class="shot-suggest__go" data-shot-suggest="go" data-caption="${escAttr(s.caption || s.title)}"${s.achId ? ` data-ach-id="${escAttr(s.achId)}"` : ''}>${SHOT_ICON_SMALL}${escAttr(s.cta)}</button>
         </div>
       </div>
     </div>
@@ -20071,7 +20478,7 @@ function bindShotSuggestSwipe(el) {
 const SHOT_ICON_SMALL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
 
 /** Odznaka: najpierw otwórz profil z podświetloną odznaką, potem zrzut. */
-function openAchievementForShot(achId) {
+function openAchievementForShot(achId, caption = null) {
   currentTab = 'players';
   playersRosterTab = 'players';
   openMatchId = null;
@@ -20082,7 +20489,7 @@ function openAchievementForShot(achId) {
   notifCenterOpen = false;
   render();
   setTimeout(() => focusNotifTarget({ sel: '.achievements-card', achId }), 250);
-  setTimeout(() => void takeAppShot(), 1300);
+  setTimeout(() => void takeAppShot({ caption }), 1300);
 }
 
 document.addEventListener('click', e => {
@@ -20098,8 +20505,9 @@ document.addEventListener('click', e => {
   e.preventDefault();
   hideShotSuggest(true);
   if (b.dataset.shotSuggest !== 'go') return;
-  if (b.dataset.achId) openAchievementForShot(b.dataset.achId);
-  else setTimeout(() => void takeAppShot(), 60);
+  const caption = b.dataset.caption || null;
+  if (b.dataset.achId) openAchievementForShot(b.dataset.achId, caption);
+  else setTimeout(() => void takeAppShot({ caption }), 60);
 }, true);
 
 function isStandaloneApp() {
@@ -20591,6 +20999,9 @@ function render() {
     } else if (statsSubView === 'h2h') {
       content.innerHTML = renderStatsH2H();
       setSubtitle('stats-h2h');
+    } else if (statsSubView === 'month' && monthSummaryMeta) {
+      content.innerHTML = renderStatsMonthSummary(monthSummaryMeta);
+      setSubtitle('stats-month');
     } else {
       content.innerHTML = renderStatsMenu();
       setSubtitle('stats');
@@ -21931,7 +22342,19 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="stats-back"]')) {
+    monthSummaryMeta = null;
+    const back = statsSubView === 'h2h' ? h2hReturnPlayerId : null;
     if (statsSubView === 'h2h') resetH2HView();
+    if (back != null && getPlayer(back)) {
+      // v402: z „Ty kontra …” wracamy do profilu rywala
+      statsSubView = null;
+      h2hPickerOpen = null;
+      currentTab = 'players';
+      playersRosterTab = 'players';
+      openPlayerId = back;
+      render();
+      return;
+    }
     statsSubView = null;
     h2hPickerOpen = null;
     render();
@@ -22664,12 +23087,20 @@ content?.addEventListener('click', async e => {
     const m = matches.find(x => x.id === openMatchId);
     if (!m || !requireMatchScore(m)) return;
     adjustLiveScore(m, 'A', 1);
+    showLiveUndoChip(m, 'A');
     return;
   }
   if (e.target.closest('[data-action="score-b-plus"]')) {
     const m = matches.find(x => x.id === openMatchId);
     if (!m || !requireMatchScore(m)) return;
     adjustLiveScore(m, 'B', 1);
+    showLiveUndoChip(m, 'B');
+    return;
+  }
+  if (e.target.closest('[data-action="score-undo"]')) {
+    const m = matches.find(x => x.id === openMatchId);
+    if (!m || !requireMatchScore(m)) return;
+    undoLastLivePoint(m, e.target.closest('[data-action="score-undo"]').dataset.side);
     return;
   }
 

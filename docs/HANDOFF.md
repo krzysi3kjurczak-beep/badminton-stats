@@ -1,4 +1,4 @@
-# Handoff — Badminton App (lipiec 2026)
+# Handoff — Badminton App (grudzień 2026)
 
 **Dla nowego agenta:** przeczytaj ten plik **w całości** przed zmianami. To jedyne źródło prawdy o projekcie. Po większych zmianach **zaktualizuj ten dokument** i podbij cache (checklist na końcu). Skrót: `AGENTS.md`.
 
@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v401 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v401`; `index.html` → `APP_CACHE_VER = '401'` |
-| **Skrypty** | `js/app.js?v=401`, `js/cloud.js?v=401`, `js/push.js?v=401`, `css/styles.css?v=401` |
+| **Ostatni push** | v402 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v402`; `index.html` → `APP_CACHE_VER = '402'` |
+| **Skrypty** | `js/app.js?v=402`, `js/cloud.js?v=402`, `js/push.js?v=402`, `css/styles.css?v=402` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -54,6 +54,14 @@ docs/                       (ten plik + setup Supabase/Google)
 | `badminton-sync-meta` | Metadane syncu chmurowego (legacy); od v299 per konto: `badminton-sync-meta:<user_id>` |
 | `badminton-biometric-store` | WebAuthn credential IDs per user |
 | `badminton-install-dismiss` | Ukrycie banera instalacji PWA |
+| `badminton-shot-suggest` | Lista kluczy wydarzeń, przy których pokazano już dymek „zrzut na pamiątkę” (`m-<id>`, `ach-<id>`, `rank1-<rok>`, `month-<RRRR-MM>`; maks. 300) |
+| `badminton-shot-hint-2` | Jednorazowa podpowiedź samouczka o aparacie i „Moich zrzutach” (v400; stary klucz `badminton-shot-hint`) |
+
+### IndexedDB
+
+| Baza | Zawartość |
+|------|-----------|
+| `badminton-shots` | Zrzuty ekranu (`{ id, name, blob, createdAt }`). **Tylko na tym urządzeniu i w tej przeglądarce** — bez Supabase, bez limitu liczby (od v395). Aplikacja prosi o `navigator.storage.persist()`; wyczyszczenie danych przeglądarki kasuje zrzuty niezapisane w galerii telefonu |
 
 ### `sessionStorage`
 
@@ -201,7 +209,9 @@ Przechowywane w **stanie ligi** (sync między urządzeniami). To **nie** osobna 
 }
 ```
 
-**Typy aktywne:** `invite`, `league_invite`, `join`, `plan_updated`, `plan_cancelled`, `plan_started`, `plan_assigned`, `plan_leave`, `plan_reminder_24h`, `plan_reminder_2h`, `match_finished_won`, `match_finished_lost`, `match_finished_draw`, `win_streak`, `referee_request`, `referee_approved`, `referee_rejected`.
+**Typy aktywne:** `invite`, `league_invite`, `join`, `plan_updated`, `plan_cancelled`, `plan_started`, `plan_assigned`, `plan_leave`, `plan_decline`, `plan_info`, `plan_reminder_24h`, `plan_reminder_2h`, `match_finished_won`, `match_finished_lost`, `match_finished_draw`, `referee_assigned`, `win_streak`, `achievement`, `rank_up`, `monthly_summary` (v402), `referee_request`, `referee_approved`, `referee_rejected` oraz osobiste `personal_*` (od bliskich, różowe).
+
+**Złote (gratulacje):** `GOLD_NOTIF_TYPES` = wygrany mecz, osiągnięcie, seria, awans w rankingu, podsumowanie miesiąca.
 
 **Wyłączone / ukryte:** `match_set_won`, `match_set_lost` — nie generowane (v267).
 
@@ -209,7 +219,7 @@ Przechowywane w **stanie ligi** (sync między urządzeniami). To **nie** osobna 
 
 **Push:** `dispatchPlanPush()` → Edge Function `send-push`; lokalnie `showLocalPlanPush()` + baner 4 s gdy apka widoczna.
 
-**Preferencje kategorii (v297+):** profil → „Włącz powiadomienia” (od razu panel checkboxów) → „Zarządzaj powiadomieniami”. Grupy: `invites`, `plans`, `matches`. Sędziowanie zawsze włączone. Zapis w `userSession.notificationPrefs` + kopia na `player.notificationPrefs`.
+**Preferencje kategorii (v384–v393):** kategorie `games` (plany + zaproszenia), `reminders`, `matches` (wyniki + sędziowanie), `progress` (osiągnięcia, seria, ranking, podsumowanie miesiąca), `referee`; mapowanie typ → kategoria w `NOTIFICATION_CATEGORY_BY_TYPE`. Powiadomień osobistych **nie da się wyłączyć** (osobna różowa karta w profilu, `player.personalNotify`). Włączenie powiadomień na telefon włącza wszystkie kategorie; lista rodzajów rozwinięta, gdy push włączony (`notifManageOpen = null` = idź za pushem). Zapis w `userSession.notificationPrefs` + kopia na `player.notificationPrefs`.
 
 **Kluczowe funkcje (v297):** `normalizeNotificationPrefs()`, `shouldDeliverNotificationToPlayer()`, `renderProfileNotificationsCard()`.
 
@@ -337,14 +347,15 @@ Po parsowaniu query usuwane przez `history.replaceState` (zostaje w `sessionStor
 
 ---
 
-## Tryb sędziego (v203–v204)
+## Tryb sędziego (v203–v204, przebudowa v390–v391)
 
-- Link `?referee=MATCH_ID` → sesja w `sessionStorage` (`badminton-referee-session`)
-- Sędzia: konto zalogowane **lub** gość z imieniem (`refereeGuest`, `refereeGuestName`)
-- Uprawnienia: serwis, punkty, zakończenie seta/meczu — jak uczestnik + `canRefereeControlMatch`
-- Prośba o sędziowanie → powiadomienie `referee_request` / `approved` / `rejected`
-- Po zakończeniu meczu przez sędziego-gościa: przejście w tryb kibica na tym meczu
-- UI: badge „Sędzia: …”, ukryte zaproszenia dla aktywnego sędziego
+- **Link** `?referee=MATCH_ID` (+ kod `m.refereeToken`) → sesja w `sessionStorage` (`badminton-referee-session`). Sędzia z linku **nie potrzebuje zgody**; zalogowany wchodzi od razu jako sędzia. Link otwarty przez uczestnika meczu jest odrzucany.
+- **Sędzia:** konto zalogowane **lub** gość z imieniem (`refereeGuest`, `refereeGuestName`); gość zapisuje tylko przez RPC `referee_save_match` (v361).
+- **Prośba o sędziowanie** (kibic lub zawodnik spoza meczu, tylko mecz aktywny bez sędziego): `requestRefereeRole` → `refereeRequestPlayerId/At` (ważna 5 min, `REFEREE_REQUEST_TTL_MS`). U **wszystkich grających i admina** wyskakuje okno `#referee-ask` (`syncRefereeAskPopup`, sprawdzanie co 1,5 s) — nie centrum powiadomień. **Pierwsza decyzja wygrywa** (`decideRefereeRequest` najpierw odświeża ligę z chmury, zapisuje `refereeRequestDecision {playerId, ok, byPlayerId, at}`); proszący dostaje wynik (`checkRefereeRequestOutcome`) i przy zgodzie wchodzi od razu w tryb sędziego.
+- **Usunięcie / rezygnacja:** grający może „Usuń” sędziego (z potwierdzeniem), sędzia może zrezygnować (`resignRefereeRole`; gość czeka na `flushLeaguePush`). Punkty zostają.
+- **Zmiana sędziego w trakcie seta** → `breakLivePointLog`: set dostaje `pbpBad`, więc **nie liczy się do statystyk punkt po punkcie** (wynik seta się liczy).
+- **UI:** chip „Sędziujesz jako {imię}”; w trybie sędziego zamiast dolnego menu niebieski kafelek „Tryb sędziego” z gwizdkiem (`.bottom-nav__referee`); gwizdek to liniowa ikona `WHISTLE_ICON`. Kolor sędziego: niebieski (`.app--referee` podmienia `--accent`) — **nigdzie indziej nie używać niebieskiego jako akcentu**.
+- Po zakończeniu meczu przez sędziego-gościa: przejście w tryb kibica na tym meczu.
 
 ---
 
@@ -366,6 +377,8 @@ Po parsowaniu query usuwane przez `history.replaceState` (zostaje w `sessionStor
 1. Serve picker (kto serwuje) — `renderServePickerOverlay`, `finalizeServeSide`
 2. Overlay seta — `renderSetPlayOverlay`, `setPlayOpen = true`
 3. Punkty: `adjustLiveScore` → `immediatePush`; auto-koniec przy `isSetComplete()` (21+ z 2 pkt przewagi, 30 max)
+   - **Cofnięcie ostatniego punktu (v402):** po każdym plusie na 4 s pojawia się mała strzałka cofania w rogu pola wyniku (`showLiveUndoChip`, ruch w dół podpowiada gest); dotknięcie albo **przesunięcie wyniku w dół** (≥45 px) → `undoLastLivePoint`. Cofa tylko, gdy ostatni punkt w `pts` należy do tej strony (inaczej komunikat), więc zapis punkt po punkcie zostaje poprawny
+   - **Ekran nie gaśnie (v402):** `syncWakeLock()` (wołane z `updateAppChrome`, `softUpdateMatchDetail`, `visibilitychange`) trzyma Screen Wake Lock, gdy `shouldKeepScreenOn()` — otwarty set, losowanie serwisu albo strona aktywnego meczu. W innych widokach blokada jest zwalniana. Wymaga przeglądarki z Wake Lock API (Android Chrome; iPhone — Safari 16.4+, aplikacja z ekranu głównego od iOS 18.4)
 4. **Zakończ set:** `finishLiveSet` → `syncScoresFromSetForm` → `commitLiveSet`
    - Sync wyniku: **nie nadpisuj** wyniku z +/- zerami z pól formularza (`domA+domB >= modelA+modelB`)
    - Po commicie: `beginLiveSettling(3000)` — ochrona przed nadpisaniem ze zdalnej kopii
@@ -454,8 +467,44 @@ notifFloatShownIds, notifFloatTimer
 - Long-press na pozycji → tryb zaznaczania + usuń (jak mecze/plany)
 - `refreshNotifCenterUi()` — odświeża panel bez pełnego `render()`; zachowuje `scrollTop` listy
 
+### Zaznaczanie (v396–v402)
+- **Przytrzymanie** pozycji (550 ms) włącza zaznaczanie; zaznaczona pozycja ma tylko **zieloną obwódkę** (bez kółek i ptaszków, pozycje się nie przesuwają)
+- Pasek u góry: liczba zaznaczonych + „Zaznacz wszystkie” / „Odznacz wszystkie” (`renderSelectAllBar` — wspólny z „Moimi zrzutami”)
+- Pasek akcji na dole — ikony z podpisem (`renderNotifTool`, `.shot-tools`): Anuluj, **„Oznacz jako przeczytane” / „Oznacz jako nieprzeczytane”** (widoczne tylko, gdy coś zaznaczono; koperta otwarta = przeczytane, zamknięta = nieprzeczytane, `renderEnvelopeIcon(open)`), Usuń
+- W nagłówku bez zaznaczania jest tylko „Wyczyść” (zaznacza wszystkie — usuwa dopiero kosz); dawny „Przeczytane wszystkie” usunięty w v402
+
 ### Otwieranie powiadomienia
-`openPlanNotification(id)` — oznacza `readAt`, zamyka panel, nawiguje (plan / mecz / join / profil).
+`openPlanNotification(id)` — oznacza `readAt`, zamyka panel, nawiguje (plan / mecz / join / profil). Osiągnięcie → profil z podświetloną odznaką, `rank_up` → karta rankingu (`focusNotifTarget`), `monthly_summary` → Statystyki, ekran podsumowania miesiąca.
+
+---
+
+## Zrzuty ekranu (v387–v402)
+
+- **Aparat** `#shot-btn` w górnym pasku robi zrzut **tylko widoku**: bez górnego paska, dolnego menu, plusa, komunikatów i dymków (`SHOT_SKIP_IDS`, `SHOT_SKIP_CLASSES`). `captureAppView` → `captureAppViewRaw` (biblioteka `js/vendor/html-to-image.js`, ładowana leniwie; zdjęcia awatarów wstawiane jako dane przez `inlineShotImages`). Wysokość = ekran − górny pasek (`shotTopHeight`) − menu (`shotNavHeight`)
+- **Zapis tylko w aplikacji** (IndexedDB `badminton-shots`, `storeShot`). Na telefon trafia dopiero przy „Do galerii” (`saveShotsToDevice`: iPhone — arkusz udostępniania, Android — pobranie). Zrzuty **nie synchronizują się** między urządzeniami
+- **Animacja** (`playShotAnimation`): błysk na obszarze zrzutu, zdjęcie cofa się i zwija do ikony galerii `#shots-btn`, która świeci na zielono ~1,4 s (`.top-bar__shots-btn--got`). Komunikat „Zrzut zapisany w aplikacji” 3,5 s, zrzucany przesunięciem
+- **Moje zrzuty** (`#shot-gallery`, przycisk `#shots-btn` z ikoną wachlarza zdjęć): przytrzymanie zdjęcia = zaznaczanie (zielona obwódka), pasek „Zaznacz wszystkie”, akcje ikonami: Anuluj / Do galerii / Udostępnij / Usuń (z potwierdzeniem). Podgląd jednego zrzutu ma te same akcje. Zaznaczanie **nie przebudowuje siatki** (`patchShotGalleryList`), żeby zdjęcia nie migały. Systemowe „wstecz”: zaznaczanie → podgląd → lista → zamknięcie
+
+### Dymek „zrób zrzut na pamiątkę” (v397–v402)
+- Tylko zalogowany zawodnik, którego dotyczy sukces widoczny na ekranie; nie dla kibica, sędziego, w trakcie seta ani przy otwartych oknach (`canShowShotSuggest`)
+- Kiedy (`findShotSuggestion`): ekran zakończonego meczu z ostatnich 12 h — nowa odznaka (pierwszeństwo), seria 3/5/10/15/20 wygranych, wygrana (osobny tekst „bez straty seta”); własny profil z 1. miejscem w rankingu sezonu; ekran podsumowania miesiąca. Każde wydarzenie raz na urządzeniu (`badminton-shot-suggest`)
+- Wygląd: zielony dymek pod paskiem ze strzałką na aparat, aparat na zielono; 6 s, znika przy zmianie widoku (`shotSuggestViewKey`) albo po przesunięciu w bok
+- Odznaka: przycisk „Pokaż odznakę” najpierw otwiera własny profil z podświetloną odznaką, potem robi zrzut
+- **Ramka pamiątkowa (v402):** zrzut z dymka dostaje na dole pasek z logo (`icons/logo-shuttle.png`, ładowane tylko wtedy), tytułem wydarzenia, „Badminton App” i datą (`addShotMemoryFrame`). Zwykły zrzut aparatem jest bez ramki
+- Wydajność: mecz z już pokazanym dymkiem jest pomijany od razu, osiągnięcia liczone raz, ranking tylko po zmianie danych
+
+---
+
+## Ty kontra rywal (v402)
+
+- Na profilu **innego** zawodnika (zalogowany, nie kibic) karta `renderRivalH2HCard`: bilans wygranych meczów, remisy, sety, 5 ostatnich wyników (zielone/czerwone), w bieżącym sezonie statystyk. Bez wspólnych meczów karty nie ma
+- Dotknięcie → `openRivalH2H`: Statystyki → Konfrontacja z zalogowanym jako pierwszym i rywalem jako drugim; w dolnym menu podświetlają się Statystyki. Przycisk wstecz ma imię rywala, a „wstecz” (także systemowe, `stats-back`) wraca do profilu rywala (`h2hReturnPlayerId`, kasowane w `resetH2HView`)
+
+## Podsumowanie miesiąca (v402)
+
+- Po wczytaniu ligi z chmury (`applyLeagueStateUiFromCloud` → po 3 s `maybeQueueMonthlySummary`, raz na sesję) zalogowany zawodnik dostaje powiadomienie `monthly_summary` za **poprzedni miesiąc** — **tylko jeśli rozegrał w nim choć jeden mecz**. Powtórce zapobiega sprawdzenie, czy w `planNotifications` jest już takie powiadomienie (także usunięte — usuwanie jest miękkie)
+- `computeMonthSummary(pid, 'RRRR-MM')` → `meta`: mecze, wygrane/przegrane/remisy, sety, punkty, najlepsza seria, dni gry, najczęstszy partner i rywal
+- Otwarcie → `statsSubView = 'month'`, `monthSummaryMeta`, ekran `renderStatsMonthSummary` (złota karta) + dymek zrzutu na pamiątkę
 
 ---
 
@@ -751,6 +800,7 @@ matchSeriesExpanded: Set<seriesId>
 | v399 | Zrzut bez górnego paska (pomijany, bez przypinania); cieńsza obwódka awatara w pasku (1,5 px); ikona galerii dłużej zielona po przyjęciu zrzutu. |
 | v400 | Zaznaczanie zrzutów bez przebudowy siatki (zdjęcia się nie przeładowują); samouczek: osobne kroki „Zrzut ekranu” i „Moje zrzuty”, jednorazowa podpowiedź o nowościach (klucz badminton-shot-hint-2). |
 | v401 | Dymek zrzutu lżejszy: osiągnięcia liczone raz (nie dla każdej odznaki), mecz z już pokazanym dymkiem pomijany od razu, ranking sprawdzany tylko po zmianie danych. |
+| v402 | Ekran nie gaśnie przy meczu/secie na żywo (Wake Lock); cofnięcie punktu strzałką lub przesunięciem wyniku w dół; karta „Ty kontra …” na profilu rywala → Konfrontacja (wstecz do rywala); podsumowanie miesiąca (monthly_summary, tylko gdy grał); ramka na zrzucie pamiątkowym; powiadomienia: usuwanie przesunięciem, oznaczanie tylko po zaznaczeniu, nowe koperty i teksty; dokumentacja odświeżona. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
@@ -788,6 +838,10 @@ matchSeriesExpanded: Set<seriesId>
 23. **Punktacja seta** — zawsze przez `isSetComplete(a, b, getMatchSetPoints(m))` / `isSetOnAdvantage(..., getMatchSetPoints(m))`; nie wpisuj na sztywno 21 ani 15
 24. **Animacja „Kto serwuje?” → set** — rozmiar okna sterowany z JS (`lockServeShellSize` → `measureServeShellFinalSize` mierzy finalny układ na zwykłej warstwie → `clearServeExpandInlineSize` przy morph). Nie dodawaj CSS-owych przejść `max-width`/`min-height` na `.serve-expand-shell`; zmiany układu widoku seta na żywo pomiar uwzględni sam
 25. **Sezony** — widoki statystyk liczą z `getStatsSeasonMatches()` (`computePlayerStats(id, pool)`, `computeTeamStats(id, pool)`); wywołanie bez `pool` = wszystkie mecze (logika gości, kont, scalania — tak ma zostać). Nowy ekran ze statystykami → dodaj `renderSeasonBar()` i obsłuż go w `applyStatsSeasonChange` (miękka podmiana, nie `render()`)
+26. **Testy lokalne nigdy nie zapisują do produkcji** — przed testem podmień funkcje `BadmintonCloud` na puste (`Promise.resolve(null)`), `dispatchPlanPush` i `showLocalPlanPush` na puste; po teście wyczyść `localStorage`, `sessionStorage`, IndexedDB `badminton-shots`. Niezalogowany naprawdę i tak nie zapisze `league_state` (RLS), ale testowe mecze zostają w `localStorage`
+27. **Zrzut ekranu** — nowy pływający element (dymek, komunikat, okno) dopisz do `SHOT_SKIP_IDS`/`SHOT_SKIP_CLASSES`, inaczej trafi na zdjęcie. Pasek górny jest pomijany, więc go **nie przypinaj** (dawne `pinTopBarForShot` dodawało puste miejsce)
+28. **Wake Lock** — w podglądzie przeglądarki w aplikacji Claude blokada jest odrzucana (`NotAllowedError`); testuj logikę przez podmianę `navigator.wakeLock`, działanie na telefonie
+29. **Nowe akcje zaznaczania** — używaj wspólnych `renderSelectAllBar` i `renderNotifTool` w `.shot-tools`; zaznaczenie = zielona obwódka, bez kółek
 21. **Zdjęcia nigdy jako data URL w danych ligi** — zawsze przez `prepareAvatarFromFile` (Storage). Pliki w `avatars` są niezmienne (nazwa = hash); nie nadpisuj ich pod tą samą nazwą
 
 ---
@@ -801,6 +855,9 @@ matchSeriesExpanded: Set<seriesId>
 - [ ] Share: Messengers nie zawsze wspierają obrazek+link programowo (schowek + deep link to workaround)
 - [ ] Reset hasła e-mail — brak dedykowanego UI w apce
 - [ ] Testy automatyczne — brak
+- [ ] **Ikona aplikacji (propozycja v402, czeka na decyzję):** obecna `icon-512.png` ma zaokrąglone rogi „wpieczone” w obrazek i tę samą grafikę jako `maskable` — iPhone dorysowuje czarne rogi, Android w kole przycina fale. Propozycja: pełny kwadrat z ciemnym tłem (iPhone, „any”), osobna `maskable` z logo w bezpiecznej strefie (~66%), przezroczysta wersja na pulpit Windows. Podgląd: `_logo-preview.html` (lokalny, nie w repo)
+- [ ] **Serwis zwycięzcy seta (zasada BWF)** — odłożone; teraz serwis zmienia się naprzemiennie (`getAlternatingFirstServer`). Pytać użytkownika przy każdej liście propozycji
+- [ ] Zrzuty między urządzeniami — świadomie brak (wymagałoby Supabase Storage i transferu)
 
 ### Ustalenia MVP ligi
 
@@ -858,7 +915,8 @@ Bottom nav
 ├── Statystyki (stats)
 │   ├── Statystyki globalne   [statsSubView=global]   + przełącznik S/D
 │   ├── Ranking zawodników    [statsSubView=players]  + przełącznik S/D
-│   └── Konfrontacja (H2H)    [statsSubView=h2h]      + przełącznik S/D
+│   ├── Konfrontacja (H2H)    [statsSubView=h2h]      + przełącznik S/D (z profilu rywala: powrót do rywala)
+│   └── Podsumowanie miesiąca [statsSubView=month]    (z powiadomienia monthly_summary)
 ├── Mecze (matches)
 │   ├── Lista / filtry / serie / multi-select
 │   ├── Szczegół meczu (openMatchId)
@@ -867,12 +925,13 @@ Bottom nav
 └── Zawodnicy (players) — ukryte dla kibica
     ├── Kafelki zawodników (wygrane łącznie)
     ├── Kafelki drużyn
-    └── Profil zawodnika / drużyny + przełącznik S/D
+    └── Profil zawodnika / drużyny + przełącznik S/D (+ karta „Ty kontra …” u rywala)
 
-Top bar: logo | dzwonek powiadomień | avatar → profil
+Top bar: logo | aparat (zrzut) | Moje zrzuty (wachlarz) | dzwonek powiadomień | avatar → profil
+Tryb sędziego: zamiast bottom nav niebieski kafelek „Tryb sędziego”
 FAB (planowanie): tylko zalogowany zawodnik, zakładka mecze + planned
 ```
 
 ---
 
-*Ostatnia aktualizacja dokumentacji: grudzień 2026, cache v319, `STATE_VERSION` 27.*
+*Ostatnia aktualizacja dokumentacji: 22 grudnia 2026, cache v402, `STATE_VERSION` 27.*

@@ -6,7 +6,7 @@
 PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 
 - **Live:** https://krzysi3kjurczak-beep.github.io/badminton-stats/
-- **Cache:** `badminton-stats-v401` (`sw.js` + `APP_CACHE_VER` w `index.html`)
+- **Cache:** `badminton-stats-v402` (`sw.js` + `APP_CACHE_VER` w `index.html`)
 - **Dane:** `STATE_VERSION = 27` w `js/app.js`
 
 ## Pliki kluczowe
@@ -41,6 +41,10 @@ PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 - **Admin (v359):** kolor `--admin` (fiolet `#a78bfa`); akcja dostępna tylko dzięki adminowi → klasa `admin-only` / `adminOnlyClass(ownRight)`; panel admina w profilu pod „Wyloguj się”, odblokowanie PIN-em (`adminPanelUnlocked`, blokuje się po wyjściu z profilu)
 - **Sędzia (v390):** prośba (`refereeRequestPlayerId/At`, ważna 5 min) → okno `#referee-ask` u grających i admina, pierwsza decyzja wygrywa (`refereeRequestDecision`); link sędziowski bez zgody; grający usuwa, sędzia rezygnuje; zmiana sędziego w trakcie seta → `breakLivePointLog` (`pbpBad`, set poza statystykami punkt po punkcie)
 - **Welcome (v153):** rola w `sessionStorage` (`badminton-app-role`: `spectator`|`player`); kibic = stats+mecze bez FAB/profili; logout → welcome
+- **Zrzuty (v387–v402):** aparat `#shot-btn` → zrzut widoku bez paska, menu i dymków; tylko IndexedDB `badminton-shots` (bez Supabase, bez syncu); „Moje zrzuty” `#shots-btn` — przytrzymanie zaznacza, Do galerii/Udostępnij/Usuń; dymek „zrzut na pamiątkę” (`findShotSuggestion`) + ramka `addShotMemoryFrame`
+- **Zaznaczanie (v396):** przytrzymanie, zielona obwódka bez kółek, `renderSelectAllBar` + akcje `renderNotifTool` w `.shot-tools`; powiadomienia usuwa też przesunięcie w bok (v402)
+- **v402:** ekran nie gaśnie przy meczu/secie na żywo (`syncWakeLock`); cofnięcie punktu strzałką lub przesunięciem wyniku w dół (`undoLastLivePoint`); „Ty kontra …” na profilu rywala → Konfrontacja (`openRivalH2H`, wstecz do rywala); `monthly_summary` za poprzedni miesiąc tylko przy rozegranych meczach
+- **Pomysły odłożone:** serwis zwycięzcy seta (pytać przy propozycjach), nowa ikona aplikacji (`_logo-preview.html`)
 
 ## Pułapki
 - `await` tylko w `async` handlerach (v151/v152 — martwa apka przy błędzie składni)
