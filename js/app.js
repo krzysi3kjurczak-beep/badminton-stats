@@ -10105,11 +10105,8 @@ function syncSeasonToView() {
 
 /** Przełączenie sezonu bez przebudowy całej strony — podmieniamy tylko dane zależne od sezonu. */
 function applyStatsSeasonChange() {
-  const active = String(getActiveStatsSeason());
-  document.querySelectorAll('.season-bar__chip[data-season]').forEach(btn => {
-    const on = btn.dataset.season === active;
-    btn.classList.toggle('season-bar__chip--active', on);
-    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  document.querySelectorAll('.season-select').forEach(el => {
+    el.outerHTML = renderSeasonBar({ field: el.classList.contains('season-select--field') });
   });
   const scrollTop = content?.scrollTop ?? 0;
   let done = false;
@@ -10133,20 +10130,47 @@ function applyStatsSeasonChange() {
   if (content) content.scrollTop = scrollTop;
 }
 
-function renderSeasonBar() {
-  const active = getActiveStatsSeason();
-  const opts = [...getSeasonYears().map(y => ({ id: String(y), label: String(y) })), { id: 'all', label: 'Wszystkie' }];
+/** v373: sezon jako małe menu (jeden wybór) zamiast rzędu przycisków. */
+function renderSeasonBar({ field = false } = {}) {
+  const active = String(getActiveStatsSeason());
+  const opts = [...getSeasonYears().map(y => ({ id: String(y), label: String(y) })), { id: 'all', label: 'Wszystkie sezony' }];
+  const current = opts.find(o => o.id === active) || opts[0];
   return `
-    <div class="season-bar" role="tablist" aria-label="Sezon">
-      <span class="season-bar__label">Sezon</span>
-      <div class="season-bar__chips">
-        ${opts.map(o => {
-          const on = String(active) === o.id;
-          return `<button type="button" class="season-bar__chip${on ? ' season-bar__chip--active' : ''}" data-action="set-stats-season" data-season="${o.id}" role="tab" aria-selected="${on ? 'true' : 'false'}">${o.label}</button>`;
-        }).join('')}
+    <div class="season-select${field ? ' season-select--field' : ''}">
+      <button type="button" class="season-select__btn" data-action="toggle-season-menu" aria-haspopup="listbox" aria-expanded="false">
+        ${field ? '' : '<span class="season-select__label">Sezon</span>'}<span class="season-select__value">${current.id === 'all' ? 'Wszystkie' : current.label}</span>${PICKER_CHEVRON}
+      </button>
+      <div class="season-select__menu" role="listbox" aria-label="Sezon">
+        ${opts.map(o => `<button type="button" class="season-select__opt${o.id === active ? ' season-select__opt--on' : ''}" data-action="set-stats-season" data-season="${o.id}" role="option" aria-selected="${o.id === active}">${o.label}</button>`).join('')}
       </div>
     </div>`;
 }
+
+/** v373: jeden rząd — przełącznik Łącznie / Singiel / Debel i menu sezonu. */
+function renderStatsControls({ format = true } = {}) {
+  return `
+    <div class="stats-controls${format ? '' : ' stats-controls--season'}" id="stats-controls">
+      ${format ? renderStatsFormatToggle(statsFormatView) : ''}
+      ${renderSeasonBar()}
+    </div>`;
+}
+
+function closeSeasonMenus(except = null) {
+  document.querySelectorAll('.season-select--open').forEach(el => {
+    if (el === except) return;
+    el.classList.remove('season-select--open');
+    el.querySelector('.season-select__btn')?.setAttribute('aria-expanded', 'false');
+  });
+}
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest?.('[data-action="toggle-season-menu"]');
+  const box = btn?.closest('.season-select');
+  closeSeasonMenus(box);
+  if (!box) return;
+  const open = box.classList.toggle('season-select--open');
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}, true);
 
 function computeWins() {
   const wins = {};
@@ -13922,17 +13946,10 @@ document.addEventListener('click', e => {
 
 /** v330: sezon w panelu filtrów — ten sam stan co pasek sezonu (te same przyciski set-stats-season). */
 function renderFilterSeasonField() {
-  const active = getActiveStatsSeason();
-  const opts = [...getSeasonYears().map(y => ({ id: String(y), label: String(y) })), { id: 'all', label: 'Wszystkie' }];
   return `
     <div class="match-filters__field">
       <span class="match-filters__label">Sezon</span>
-      <div class="season-bar__chips match-filters__chips">
-        ${opts.map(o => {
-          const on = String(active) === o.id;
-          return `<button type="button" class="season-bar__chip${on ? ' season-bar__chip--active' : ''}" data-action="set-stats-season" data-season="${o.id}" aria-pressed="${on ? 'true' : 'false'}">${o.label}</button>`;
-        }).join('')}
-      </div>
+      ${renderSeasonBar({ field: true })}
     </div>`;
 }
 
@@ -13941,10 +13958,10 @@ function renderFilterSegment(label, options, activeValue, attrs) {
   return `
     <div class="match-filters__field">
       <span class="match-filters__label">${label}</span>
-      <div class="season-bar__chips match-filters__chips">
+      <div class="stats-format-toggle stats-format-toggle--sm" style="--seg-n:${options.length}">
         ${options.map(o => {
           const on = activeValue === o.id;
-          return `<button type="button" class="season-bar__chip${on ? ' season-bar__chip--active' : ''}" ${attrs} data-value="${o.id}" aria-pressed="${on ? 'true' : 'false'}">${o.label}</button>`;
+          return `<button type="button" class="stats-format-toggle__btn${on ? ' stats-format-toggle__btn--active' : ''}" ${attrs} data-value="${o.id}" aria-pressed="${on ? 'true' : 'false'}">${o.label}</button>`;
         }).join('')}
       </div>
     </div>`;
@@ -16027,8 +16044,7 @@ function renderStatsGlobal() {
   return `
     <div class="sub-screen">
       <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Statystyki</button></div>
-      ${renderSeasonBar()}
-      ${renderStatsFormatToggle(statsFormatView)}
+      ${renderStatsControls()}
       <div id="stats-format-content">${renderStatsGlobalContent()}</div>
     </div>
   `;
@@ -16041,8 +16057,7 @@ function renderStatsPlayers() {
       <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Statystyki</button></div>
       <div class="ranking-controls">
         ${renderToggleBar([{ id: 'players', label: 'Zawodnicy' }, { id: 'teams', label: 'Drużyny' }], rankingEntityView, 'set-ranking-entity', 'ranking-entity')}
-        ${renderSeasonBar()}
-        ${isTeams ? '' : renderStatsFormatToggle(statsFormatView)}
+        ${renderStatsControls({ format: !isTeams })}
       </div>
       <div id="stats-format-content">${renderStatsPlayersContent()}</div>
     </div>
@@ -16061,8 +16076,20 @@ document.addEventListener('click', e => {
   }
   const entity = e.target.closest?.('[data-action="set-ranking-entity"]');
   if (entity) {
-    rankingEntityView = entity.dataset.rankingEntity === 'teams' ? 'teams' : 'players';
-    render();
+    const next = entity.dataset.rankingEntity === 'teams' ? 'teams' : 'players';
+    if (next === rankingEntityView) return;
+    rankingEntityView = next;
+    // bez przebudowy ekranu: przełącznik, rząd sezonu i tabela
+    entity.parentElement.querySelectorAll('[data-action="set-ranking-entity"]').forEach(b => {
+      const on = b === entity;
+      b.classList.toggle('stats-format-toggle__btn--active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const controls = document.getElementById('stats-controls');
+    if (controls) controls.outerHTML = renderStatsControls({ format: next === 'players' });
+    const panel = document.getElementById('stats-format-content');
+    if (panel) panel.innerHTML = renderStatsPlayersContent();
+    saveUiState();
     return;
   }
   const team = e.target.closest?.('[data-action="stats-open-team"]');
@@ -16860,7 +16887,7 @@ function renderTeamDetail(teamId) {
       ${renderRankCard('team', teamId)}
       ${renderTeamAchievementsCard(teamId)}
 
-      ${renderSeasonBar()}
+      ${renderStatsControls({ format: false })}
       ${renderTeamDetailStatsCard(teamId)}
 
       ${renderEntityMatchHistorySection({
@@ -16914,8 +16941,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
       ${spectatorBack ? '' : renderRankCard('player', playerId)}
       ${renderPlayerAchievementsCard(playerId)}
 
-      ${renderSeasonBar()}
-      ${renderStatsFormatToggle(statsFormatView)}
+      ${renderStatsControls()}
       ${renderPlayerDetailStatsBlock(playerId)}
 
       ${renderEntityMatchHistorySection({

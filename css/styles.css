@@ -10990,7 +10990,8 @@ button { font-family: inherit; }
   .app--ranking .top-bar,
   .app--ranking .content { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   .ranking-controls { flex-flow: row wrap; align-items: center; gap: 10px 16px; }
-  .ranking-controls .stats-format-toggle { flex: 1 1 200px; }
+  .ranking-controls > .stats-format-toggle { flex: 0 1 300px; }
+  .ranking-controls .stats-controls { flex: 1 1 360px; padding-top: 0; border-top: 0; }
   .ranking-hint__swap, .leaderboard__swap { display: none; }
   .leaderboard--stats .leaderboard__head,
   .leaderboard--stats .leaderboard__row { grid-template-columns: 28px minmax(0, 1fr) repeat(4, minmax(72px, 104px)); }
@@ -11023,3 +11024,53 @@ button { font-family: inherit; }
 .stats-pages { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -4px; }
 .stats-pages::-webkit-scrollbar { display: none; }
 .stats-page { flex: 0 0 100%; min-width: 0; box-sizing: border-box; padding: 0 4px; scroll-snap-align: start; scroll-snap-stop: always; }
+
+/* v373: przełączniki (jedna pigułka z wyróżnioną opcją) i sezon jako menu — w całej aplikacji */
+.stats-format-toggle {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; gap: 2px;
+  padding: 3px; border-radius: 12px; background: var(--bg-elevated); border: 1px solid var(--border);
+}
+.stats-format-toggle__btn {
+  padding: 8px 4px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background 0.18s, color 0.18s;
+}
+.stats-format-toggle__btn--active { background: rgba(61, 214, 140, 0.16); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(61, 214, 140, 0.4); }
+.stats-format-toggle--sm .stats-format-toggle__btn { padding: 6px 2px; font-size: 0.76rem; }
+.ranking-controls > .stats-format-toggle, .h2h-entity-toggle .stats-format-toggle { padding: 4px; }
+.ranking-controls > .stats-format-toggle .stats-format-toggle__btn, .h2h-entity-toggle .stats-format-toggle__btn { padding: 10px 4px; font-size: 0.9rem; }
+.ranking-controls { gap: 12px; }
+.h2h-entity-toggle { padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.ranking-controls > .stats-format-toggle { margin: 0; }
+.ranking-controls .stats-controls { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); }
+.h2h-entity-toggle .stats-format-toggle { margin-bottom: 0; }
+
+.stats-controls { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; }
+.stats-controls > .stats-format-toggle { flex: 1 1 auto; min-width: 0; margin: 0; }
+.stats-controls--season { justify-content: flex-start; }
+.player-detail .stats-controls { margin-top: 16px; }
+
+.season-select { position: relative; flex: none; }
+.season-select__btn {
+  display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 8px 0 12px; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text-primary); font-size: 0.82rem; font-weight: 600; cursor: pointer;
+}
+.season-select__label { color: var(--text-muted); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.season-select__value { color: var(--accent); }
+.season-select__btn .dropdown-picker__chevron-svg { width: 16px; height: 16px; color: var(--text-muted); transition: transform 0.18s; }
+.season-select--open .season-select__btn { border-color: rgba(61, 214, 140, 0.45); }
+.season-select--open .dropdown-picker__chevron-svg { transform: rotate(180deg); }
+.season-select__menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: none; min-width: 168px; padding: 4px;
+  border-radius: 12px; border: 1px solid var(--border-strong); background: #1c2631; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+.season-select--open .season-select__menu { display: flex; flex-direction: column; animation: fadeIn 0.14s ease; }
+.matches-page__toolbar .season-select__menu, .season-select--field .season-select__menu { right: auto; left: 0; }
+.season-select__opt {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 0; border-radius: 8px;
+  background: none; color: var(--text-primary); font-size: 0.88rem; text-align: left; cursor: pointer;
+}
+.season-select__opt:active { background: rgba(255, 255, 255, 0.06); }
+.season-select__opt--on { color: var(--accent); font-weight: 600; }
+.season-select__opt--on::after { content: '✓'; }
+.season-select--field .season-select__btn { width: 100%; justify-content: space-between; height: 40px; }
+.matches-page__toolbar-row .season-select { margin: 0; }
