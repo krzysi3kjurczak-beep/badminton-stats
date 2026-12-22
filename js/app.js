@@ -436,8 +436,6 @@ let deletePlayerOpen = false;
 let deletePlayerId = null;
 let deletePlayerError = '';
 let googleRelinkInProgress = false;
-let syncLongPressTimer = null;
-let suppressSyncClick = false;
 let installHiddenThisProfileVisit = false;
 let openPlayerId = null;
 let openTeamId = null;
@@ -775,7 +773,6 @@ const PICKER_CHEVRON = '<svg class="dropdown-picker__chevron-svg" width="20" hei
 const FILTER_ICON = '<svg class="match-filters-toggle__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>';
 const DANGER_WORD_DELETE = 'USUŃ';
 const DANGER_WORD_RESET = 'WYCZYŚĆ';
-const DANGER_WORD_GOOGLE = 'ZMIEN';
 
 const MAX_PLAYER_TEAM_NAME_LEN = 27;
 
@@ -3669,23 +3666,41 @@ function computeTeamAchievements(teamId, pool = matches) {
   return got;
 }
 
+const ACHIEVEMENTS_PER_PAGE = 6;
+
+/** v364: strony przesuwane w bok (3 × 2), zdobyte na początku; kropki = liczba stron. */
 function renderAchievementsCard(list, got) {
   if (!got.size) return '';
-  return `
-    <div class="profile-card achievements-card">
-      <h3 class="profile-card__title">Osiągnięcia <span class="achievements-card__count">${got.size} / ${list.length}</span></h3>
-      <div class="achievements-grid">
-        ${list.map(a => {
-          const on = got.has(a.id);
-          return `<div class="achievement${on ? ' achievement--on' : ''}" title="${escAttr(a.desc)}">
+  const sorted = [...list.filter(a => got.has(a.id)), ...list.filter(a => !got.has(a.id))];
+  const pages = [];
+  for (let i = 0; i < sorted.length; i += ACHIEVEMENTS_PER_PAGE) pages.push(sorted.slice(i, i + ACHIEVEMENTS_PER_PAGE));
+  const tile = a => `<div class="achievement${got.has(a.id) ? ' achievement--on' : ''}">
             <span class="achievement__icon" aria-hidden="true">${a.icon}</span>
             <span class="achievement__title">${escAttr(a.title)}</span>
             <span class="achievement__desc">${escAttr(a.desc)}</span>
           </div>`;
-        }).join('')}
+  return `
+    <div class="profile-card achievements-card">
+      <h3 class="profile-card__title">Osiągnięcia <span class="achievements-card__count">${got.size} / ${list.length}</span></h3>
+      <div class="achievements-pages" tabindex="0" aria-label="Osiągnięcia, przesuń w bok">
+        ${pages.map(p => `<div class="achievements-page">${p.map(tile).join('')}</div>`).join('')}
       </div>
+      ${pages.length > 1 ? `<div class="achievements-dots" aria-hidden="true">${pages.map((_, i) => `<button class="achievements-dot${i ? '' : ' achievements-dot--on'}" data-ach-page="${i}" type="button" tabindex="-1"></button>`).join('')}</div>` : ''}
     </div>`;
 }
+
+document.addEventListener('scroll', e => {
+  const el = e.target;
+  if (!el?.classList?.contains('achievements-pages') || !el.clientWidth) return;
+  const page = Math.round(el.scrollLeft / el.clientWidth);
+  el.parentElement.querySelectorAll('.achievements-dot').forEach((d, i) => d.classList.toggle('achievements-dot--on', i === page));
+}, { capture: true, passive: true });
+document.addEventListener('click', e => {
+  const dot = e.target.closest?.('[data-ach-page]');
+  if (!dot) return;
+  const el = dot.closest('.achievements-card')?.querySelector('.achievements-pages');
+  el?.scrollTo({ left: Number(dot.dataset.achPage) * el.clientWidth, behavior: 'smooth' });
+});
 
 function renderTeamAchievementsCard(teamId) {
   return renderAchievementsCard(TEAM_ACHIEVEMENTS, computeTeamAchievements(teamId));
@@ -6108,7 +6123,8 @@ function renderTilePickerGrid(draft, slot) {
   const selected = draft.slots[slot];
   const excluded = getExcludedPlayerIds(draft, slot);
   const busyIds = getDraftBusyPlayerIds(draft);
-  const present = new Set(normalizePresentIds(draft.presentIds));
+  // v364: „Na hali” tylko w deblu; zaznaczenia zostają w szkicu na powrót do debla
+  const present = new Set(draft.type === 'doubles' ? normalizePresentIds(draft.presentIds) : []);
   const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'pl');
   const visible = players.filter(p => !excluded.includes(p.id) || p.id === selected);
   const isBusy = p => busyIds.has(p.id) && p.id !== selected;
@@ -8006,7 +8022,7 @@ function renderRosterRotationForm(m) {
           <button class="match-info-glass__close" data-action="close-roster-rotation" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <h2 class="new-match__title">Zmiana składów</h2>
           <div id="roster-rotation-players">${renderNewMatchPlayersSection(draft)}</div>
-          <button class="btn btn--primary btn--full new-match__submit" id="roster-rotation-submit" data-action="create-roster-rotation" type="button"${draftShowsLineup(draft) ? '' : ' hidden'}>Gramy!</button>
+          <button class="btn btn--primary btn--full new-match__submit" id="roster-rotation-submit" data-action="create-roster-rotation" type="button"${draftSubmitAttrs(draft)}>Gramy!</button>
         </div>
       </div>
     </div>`;
@@ -8602,11 +8618,27 @@ function draftShowsLineup(draft) {
   return draft.type !== 'doubles' || !!draft.lineupOpen || Object.values(draft.slots || {}).some(Boolean);
 }
 
+/** v364: „Rozpocznij mecz” działa dopiero z pełnym składem. */
+function draftLineupReady(draft) {
+  const need = draft.type === 'doubles' ? ['a1', 'a2', 'b1', 'b2'] : ['a1', 'b1'];
+  return !draft.lineupDrawing && need.every(s => draft.slots?.[s]);
+}
+
+function draftSubmitAttrs(draft) {
+  return `${draftShowsLineup(draft) ? '' : ' hidden'}${draftLineupReady(draft) ? '' : ' disabled'}`;
+}
+
 function syncMatchSubmitVisibility() {
   const nm = document.getElementById('new-match-submit');
-  if (nm && newMatchDraft) nm.hidden = !draftShowsLineup(newMatchDraft);
+  if (nm && newMatchDraft) {
+    nm.hidden = !draftShowsLineup(newMatchDraft);
+    nm.disabled = !draftLineupReady(newMatchDraft);
+  }
   const rr = document.getElementById('roster-rotation-submit');
-  if (rr && rosterRotationDraft) rr.hidden = !draftShowsLineup(rosterRotationDraft);
+  if (rr && rosterRotationDraft) {
+    rr.hidden = !draftShowsLineup(rosterRotationDraft);
+    rr.disabled = !draftLineupReady(rosterRotationDraft);
+  }
 }
 
 /** v349: kto z obecnych na hali siada — widoczne, gdy cały skład jest ustawiony. */
@@ -15370,11 +15402,59 @@ function syncH2HStickyBar() {
   bar.classList.toggle('h2h-sticky--on', hero.getBoundingClientRect().bottom < limit);
 }
 
-function h2hPlayTimeCaption(a) {
-  return a?.totalPlaySec ? ` · ${formatDuration(a.totalPlaySec)} gry` : '';
+/** v364: jedna karta wyniku: strona A — duży wynik — strona B (obie strony zawsze tej samej wysokości). */
+function renderH2HHero({ avatarA, nameA, scoreA, avatarB, nameB, scoreB, label }) {
+  const side = (avatar, name) => `
+        <div class="h2h-hero__side">
+          ${avatar}
+          <span class="h2h-hero__name">${escAttr(name)}</span>
+        </div>`;
+  const num = (own, other) => `<span class="h2h-hero__num${own > other ? ' h2h-hero__num--lead' : ''}">${own}</span>`;
+  return `
+      <div class="h2h-result__hero h2h-hero">
+        ${side(avatarA, nameA)}
+        <div class="h2h-hero__center">
+          <div class="h2h-hero__score">${num(scoreA, scoreB)}<span class="h2h-hero__sep">–</span>${num(scoreB, scoreA)}</div>
+          <span class="h2h-hero__label">${label}</span>
+        </div>
+        ${side(avatarB, nameB)}
+      </div>`;
 }
 
-function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
+function getSharedTeamPlayerIds(tA, tB) {
+  return (tA?.playerIds || []).filter(id => (tB?.playerIds || []).some(x => Number(x) === Number(id)));
+}
+
+/** v364: pary ze wspólnym zawodnikiem nigdy nie zagrają przeciwko sobie — porównujemy ich wszystkie mecze w sezonie. */
+function renderH2HSharedTeamsComparison(tA, tB, sharedIds) {
+  const pool = getStatsSeasonMatches();
+  const a = computeTeamStats(tA.id, pool);
+  const b = computeTeamStats(tB.id, pool);
+  const nameA = getTeamDisplayLines(tA).title;
+  const nameB = getTeamDisplayLines(tB).title;
+  const who = sharedIds.map(id => escAttr(getPlayerName(id))).join(' i ');
+  const played = a.matchesPlayed || b.matchesPlayed;
+  const avatar = (t, cls) => renderTeamEntityAvatar(t, cls, { border: 'accent' });
+  return `
+    ${renderSeasonBar()}
+    <div class="h2h-result">
+      ${renderH2HStickyBar(avatar(tA, 'avatar-xs'), escAttr(nameA), avatar(tB, 'avatar-xs'), escAttr(nameB))}
+      ${renderH2HHero({
+        avatarA: avatar(tA, 'avatar-lg'), nameA, scoreA: a.setsWon,
+        avatarB: avatar(tB, 'avatar-lg'), nameB, scoreB: b.setsWon,
+        label: 'wygrane sety',
+      })}
+      <div class="h2h-shared">
+        <span class="h2h-shared__avatars">${sharedIds.map(id => renderAvatarHtml(getPlayerName(id), getPlayerAvatarUrl(id), 'avatar-sm')).join('')}</span>
+        <p class="h2h-shared__text"><strong>${who}</strong> gra w obu drużynach, więc te pary nigdy się nie zmierzą. Porównujemy ich mecze z innymi.</p>
+      </div>
+      ${played
+        ? renderH2HComparisonStats(a, b, { scope: 'h2h-team', pointsLabel: 'Punkty w deblu', separate: true })
+        : `<p class="match-detail__empty">Żadna z tych drużyn jeszcze nie grała${statsSeasonSuffix()}.</p>`}
+    </div>`;
+}
+
+function renderH2HComparisonStats(a, b, { scope, pointsLabel, separate = false }) {
   const rivals = scope === 'h2h-team' || pointsLabel === 'Punkty w deblu';
   const marginRows = [];
   if (a.maxMargin > 0 || b.maxMargin > 0) {
@@ -15397,6 +15477,7 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, timeLabel }) {
     {
       title: 'Mecze i sety',
       rows: [
+        ...(separate ? [['Rozegrane mecze', a.matchesPlayed, b.matchesPlayed]] : []),
         ['Wygrane mecze', a.matchesWon, b.matchesWon],
         ...((a.matchesDrawn || 0) > 0 ? [['Remisy', a.matchesDrawn, b.matchesDrawn]] : []),
         ['Wygrane sety', a.setsWon, b.setsWon],
@@ -15634,6 +15715,8 @@ function renderH2HTeamComparison(idA, idB) {
   const tA = getTeam(idA);
   const tB = getTeam(idB);
   if (!tA || !tB) return '';
+  const shared = getSharedTeamPlayerIds(tA, tB);
+  if (shared.length) return renderH2HSharedTeamsComparison(tA, tB, shared);
   const historyKey = `h2h-t:${idA}:${idB}`;
   const meta = { type: 'h2h-team', idA, idB };
   const filterBar = renderH2HFilterBar(historyKey, meta);
@@ -15650,24 +15733,14 @@ function renderH2HTeamComparison(idA, idB) {
     ${filterBar}
     <div class="h2h-result">
       ${renderH2HStickyBar(renderTeamEntityAvatar(tA, 'avatar-xs', { border: 'accent' }), escAttr(titleA), renderTeamEntityAvatar(tB, 'avatar-xs', { border: 'accent' }), escAttr(titleB))}
-      <div class="h2h-result__hero">
-        <div class="h2h-result__player">
-          ${renderTeamEntityAvatar(tA, 'avatar-md', { border: 'accent' })}
-          <span class="h2h-result__name">${escAttr(titleA)}</span>
-          <span class="h2h-result__score">${a.matchesWon}</span>
-        </div>
-        <span class="h2h-result__vs">vs</span>
-        <div class="h2h-result__player">
-          ${renderTeamEntityAvatar(tB, 'avatar-md', { border: 'accent' })}
-          <span class="h2h-result__name">${escAttr(titleB)}</span>
-          <span class="h2h-result__score">${b.matchesWon}</span>
-        </div>
-      </div>
-      <p class="h2h-result__caption">${h2h.matches.length} ${plCountLabel(h2h.matches.length, { one: 'mecz deblowy', few: 'mecze deblowe', many: 'meczów deblowych' })} · wygrane mecze${h2hPlayTimeCaption(a)}</p>
+      ${renderH2HHero({
+        avatarA: renderTeamEntityAvatar(tA, 'avatar-lg', { border: 'accent' }), nameA: titleA, scoreA: a.matchesWon,
+        avatarB: renderTeamEntityAvatar(tB, 'avatar-lg', { border: 'accent' }), nameB: titleB, scoreB: b.matchesWon,
+        label: 'wygrane mecze',
+      })}
       ${renderH2HComparisonStats(a, b, {
         scope: 'h2h-team',
         pointsLabel: 'Punkty w deblu',
-        timeLabel: 'Czas w deblu',
       })}
       ${renderEntityMatchHistorySection({
         historyKey,
@@ -15694,39 +15767,20 @@ function renderH2HComparison(idA, idB) {
   const a = bucket.a;
   const b = bucket.b;
   const formatEmpty = formatMatches.length === 0;
-  const subWins = side => {
-    if (h2hFormatView !== 'combined') return '';
-    const sing = h2h.singles[side].matchesWon;
-    const doub = h2h.doubles[side].matchesWon;
-    if (!sing && !doub) return '';
-    return `<span class="h2h-result__sub">${sing} singiel · ${doub} debel</span>`;
-  };
   return `
       ${filterBar}
       ${renderStatsFormatToggle(h2hFormatView, 'set-h2h-format')}
       ${formatEmpty ? `<p class="match-detail__empty">${statsFormatEmptyMessage(h2hFormatView)}</p>` : `
     <div class="h2h-result">
       ${renderH2HStickyBar(renderAvatarHtml(pA.displayName, getPlayerAvatarUrl(idA), 'avatar-xs'), escAttr(pA.displayName), renderAvatarHtml(pB.displayName, getPlayerAvatarUrl(idB), 'avatar-xs'), escAttr(pB.displayName))}
-      <div class="h2h-result__hero">
-        <div class="h2h-result__player">
-          ${renderAvatarHtml(pA.displayName, getPlayerAvatarUrl(idA), 'avatar-md')}
-          <span class="h2h-result__name">${escAttr(pA.displayName)}</span>
-          <span class="h2h-result__score">${a.matchesWon}</span>
-          ${subWins('a')}
-        </div>
-        <span class="h2h-result__vs">vs</span>
-        <div class="h2h-result__player">
-          ${renderAvatarHtml(pB.displayName, getPlayerAvatarUrl(idB), 'avatar-md')}
-          <span class="h2h-result__name">${escAttr(pB.displayName)}</span>
-          <span class="h2h-result__score">${b.matchesWon}</span>
-          ${subWins('b')}
-        </div>
-      </div>
-      <p class="h2h-result__caption">${formatMatches.length} ${plCountLabel(formatMatches.length, { one: 'mecz', few: 'mecze', many: 'meczów' })} · wygrane mecze${h2hPlayTimeCaption(a)}</p>
+      ${renderH2HHero({
+        avatarA: renderAvatarHtml(pA.displayName, getPlayerAvatarUrl(idA), 'avatar-lg'), nameA: pA.displayName, scoreA: a.matchesWon,
+        avatarB: renderAvatarHtml(pB.displayName, getPlayerAvatarUrl(idB), 'avatar-lg'), nameB: pB.displayName, scoreB: b.matchesWon,
+        label: 'wygrane mecze',
+      })}
       ${renderH2HComparisonStats(a, b, {
         scope: 'h2h-player',
         pointsLabel: h2hFormatView === 'singles' ? 'Punkty w singlu' : h2hFormatView === 'doubles' ? 'Punkty w deblu' : 'Punkty łącznie',
-        timeLabel: h2hFormatView === 'singles' ? 'Czas w singlu' : h2hFormatView === 'doubles' ? 'Czas w deblu' : 'Łączny czas gry',
       })}
       ${renderEntityMatchHistorySection({
         historyKey,
@@ -16213,7 +16267,7 @@ function renderNewMatchForm() {
             ${renderNewMatchPlayersSection(draft)}
           </div>
 
-          <button class="btn btn--primary btn--full new-match__submit" id="new-match-submit" data-action="create-match" type="button"${draftShowsLineup(draft) ? '' : ' hidden'}>${isArchiveDate ? 'Dodaj mecz archiwalny' : 'Rozpocznij mecz'}</button>
+          <button class="btn btn--primary btn--full new-match__submit" id="new-match-submit" data-action="create-match" type="button"${draftSubmitAttrs(draft)}>${isArchiveDate ? 'Dodaj mecz archiwalny' : 'Rozpocznij mecz'}</button>
         </div>
         <div class="form-picker-scroll-pad form-picker-scroll-pad--bottom" aria-hidden="true"></div>
       </div>
@@ -17158,6 +17212,7 @@ function clearStuckOverlays() {
 }
 
 function healOrphanUiState() {
+  healFabBlockingState();
   if (!getRefereeSession()?.matchId) reconcileRefereeSession();
   if (matchListSelectMode && (openMatchId != null || currentTab !== 'matches' || matchesRosterTab !== 'matches')) {
     exitMatchListSelectMode();
@@ -17210,7 +17265,6 @@ function healOrphanUiState() {
     }
   }
   if (matchTeamEditSide && !canEditMatchTeamSide(m, matchTeamEditSide)) matchTeamEditSide = null;
-  healFabBlockingState();
 }
 
 function healFabBlockingState() {
@@ -17798,13 +17852,7 @@ async function executeChangeGoogleAccount({ useBiometric = false } = {}) {
     return;
   }
   try {
-    await verifyDangerousAction({
-      confirmWord: DANGER_WORD_GOOGLE,
-      textInputId: 'google-confirm-text',
-      passwordInputId: 'google-confirm-password',
-      emailInputId: 'google-confirm-second',
-      useBiometric,
-    });
+    await verifySecurityAction({ pinInputId: 'google-confirm-pin', useBiometric });
     sessionStorage.setItem(GOOGLE_RELINK_KEY, JSON.stringify({
       playerId: player.id,
       oldAuthUserId: cloudUser.id,
@@ -17824,16 +17872,6 @@ async function executeChangeGoogleAccount({ useBiometric = false } = {}) {
   }
 }
 
-function openChangeGoogleFromLongPress() {
-  suppressSyncClick = true;
-  if (typeof BadmintonCloud !== 'undefined' && BadmintonCloud.getAuthProvider?.() === 'google') {
-    changeGoogleOpen = true;
-    changeGoogleError = '';
-    render();
-  } else {
-    showToast('Zmiana konta Google dostępna tylko przy logowaniu przez Google', 'info');
-  }
-}
 
 function renderProfileSyncBadge() {
   if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.isConfigured()) return '';
@@ -17843,10 +17881,8 @@ function renderProfileSyncBadge() {
   const title = escAttr(profileSyncStatusText(status, cloudSyncDetail));
   const spinClass = (syncManualActive || status === 'syncing') ? ' profile-sync-badge__icon--spin' : '';
   const statusLabel = profileSyncStatusLabel(status);
-  const isGoogle = BadmintonCloud.getAuthProvider?.() === 'google';
-  const ariaHint = isGoogle ? ' Przytrzymaj panel, aby zmienić konto Google.' : '';
   return `
-    <div class="profile-sync-wrap" data-profile-sync-panel${isGoogle ? ' data-profile-sync-google' : ''} role="group"${isGoogle ? ` aria-label="Synchronizacja: ${title}. Dotknij badge, aby odświeżyć.${ariaHint}"` : ''}>
+    <div class="profile-sync-wrap">
       <button class="profile-sync-badge profile-sync-badge--${status}${syncManualActive ? ' profile-sync-badge--manual' : ''}" data-action="sync-refresh" type="button" aria-label="Synchronizacja: ${title}. Dotknij, aby odświeżyć.">
         <span class="profile-sync-badge__icon${spinClass}">${profileSyncIcon(status)}</span>
         <span class="profile-sync-badge__text">
@@ -18087,28 +18123,25 @@ function renderResetStatsModal() {
     </div>`;
 }
 
+/** v364: potwierdzenie PIN-em lub biometrią, jak wszędzie w aplikacji (zamiast wpisywania słowa). */
 function renderChangeGoogleModal() {
   if (!changeGoogleOpen) return '';
   const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
-  const provider = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getAuthProvider() : null;
-  const bioReady = cloudUser && hasBiometricEnrolled(cloudUser.id);
+  const pinOn = hasPin();
+  const bioReady = pinOn && cloudUser && hasBiometricEnrolled(cloudUser.id);
   const email = userSession.authEmail || cloudUser?.email || '';
   return `
     <div class="confirm-sheet" data-confirm="change-google">
       <button class="confirm-sheet__backdrop" data-action="close-change-google" type="button" aria-label="Anuluj"></button>
       <div class="confirm-sheet__panel">
         <h3 class="confirm-sheet__title">Zmienić konto Google?</h3>
-        <p class="confirm-sheet__warn">Profil zawodnika i statystyki w aplikacji zostaną bez zmian. Zalogujesz się innym kontem Google — dane w chmurze dla nowego konta zostaną nadpisane bieżącym stanem aplikacji.</p>
-        ${email ? `<p class="confirm-sheet__hint">Obecne konto: <strong>${escAttr(email)}</strong></p>` : ''}
-        <label class="confirm-sheet__field">
-          <span class="confirm-sheet__label">Wpisz <strong>${DANGER_WORD_GOOGLE}</strong>, aby potwierdzić</span>
-          <input class="profile-card__input" id="google-confirm-text" type="text" autocomplete="off" placeholder="${DANGER_WORD_GOOGLE}">
-        </label>
-        ${renderDangerSecondFactorFields('google', { provider, cloudUser, bioReady })}
+        ${email ? `<p class="confirm-sheet__hint">Teraz: <strong>${escAttr(email)}</strong></p>` : ''}
+        <p class="confirm-sheet__hint">Wybierzesz inne konto Google. Twój profil, mecze i statystyki przejdą na nie bez zmian.</p>
+        ${pinOn ? renderPinInput('google-confirm-pin', 'PIN', 'off') : '<p class="confirm-sheet__warn">Najpierw ustaw PIN w karcie Bezpieczeństwo.</p>'}
         ${changeGoogleError ? `<p class="auth-screen__error">${escAttr(changeGoogleError)}</p>` : ''}
         <div class="confirm-sheet__actions">
           ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="change-google-biometric" type="button">${BIOMETRIC_ICON}<span>Potwierdź biometrią</span></button>` : ''}
-          <button class="btn btn--primary btn--full" data-action="confirm-change-google" type="button" disabled>Zmień konto Google</button>
+          <button class="btn btn--primary btn--full" data-action="confirm-change-google" type="button" disabled${pinOn ? '' : ' hidden'}>Wybierz inne konto</button>
           <button class="btn btn--outline btn--full" data-action="close-change-google" type="button">Anuluj</button>
         </div>
       </div>
@@ -18583,19 +18616,8 @@ function updateResetStatsConfirmButton() {
 }
 
 function updateChangeGoogleConfirmButton() {
-  const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
-  const provider = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getAuthProvider() : null;
-  const bioReady = !!(cloudUser && hasBiometricEnrolled(cloudUser.id));
-  updateDangerConfirmButton({
-    textId: 'google-confirm-text',
-    confirmWord: DANGER_WORD_GOOGLE,
-    passwordId: 'google-confirm-password',
-    secondId: 'google-confirm-second',
-    buttonSelector: '[data-action="confirm-change-google"]',
-    cloudUser,
-    provider,
-    bioReady,
-  });
+  const btn = document.querySelector('[data-action="confirm-change-google"]');
+  if (btn) btn.disabled = !/^\d{4}$/.test(document.getElementById('google-confirm-pin')?.value || '');
 }
 
 const NOTIF_ICON_ON = '<path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/>';
@@ -18695,14 +18717,18 @@ function renderProfile() {
 
       ${hasPin() ? renderSecurityCard(cloudUser) : ''}
 
-      <button class="btn btn--outline btn--full" data-action="logout" type="button">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
-        Wyloguj się
+      <button class="profile-tour" data-action="start-app-tour" type="button">
+        <span class="profile-tour__icon" aria-hidden="true">🏸</span>
+        <span class="profile-tour__text">
+          <span class="profile-tour__title">Przewodnik po aplikacji</span>
+          <span class="profile-tour__sub">7 kroków, niecała minuta</span>
+        </span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
       </button>
 
-      <button class="btn btn--outline btn--full" data-action="start-app-tour" type="button">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
-        Przewodnik po aplikacji
+      <button class="btn btn--full profile-logout" data-action="logout" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+        Wyloguj się
       </button>
 
       ${!isAppAdmin() && cloudUser && typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured() ? `
@@ -18759,9 +18785,10 @@ function updateAppChrome() {
   const fabVisible = !isFabChromeBlocked()
     && !isSpectatorReadOnly()
     && (canAddMatch || canAddPlan || (currentTab === 'players' && (playersRosterTab === 'players' || playersRosterTab === 'teams')))
-    && !openMatchId && !openPlannedSessionId && !newMatchOpen && !newPlannedOpen && !planEditOpen && !newTeamOpen && !addGuestOpen && !openPlayerId && !openTeamId
-    && !matchListSelectMode
-    && !planListSelectMode;
+    // v364: liczą się tylko ekrany bieżącej zakładki — zawodnik otwarty w „Zawodnicy” nie chowa plusa w „Mecze”
+    && !(currentTab === 'matches'
+      ? (openMatchId || openPlannedSessionId || newMatchOpen || newPlannedOpen || planEditOpen || matchListSelectMode || planListSelectMode)
+      : (newTeamOpen || addGuestOpen || openPlayerId || openTeamId));
   document.getElementById('fab-anchor')?.classList.toggle('fab-anchor--visible', fabVisible);
   fab?.classList.toggle('fab--visible', fabVisible);
   if (!fabVisible) playersFabMenuOpen = false;
@@ -19409,8 +19436,9 @@ document.querySelectorAll('.bottom-nav__item').forEach(btn => {
 // ===== v363: przewodnik po aplikacji (podświetlenie + okienko z tekstem) =====
 const APP_TOUR_STEPS = [
   {
+    welcome: true,
     title: 'Witaj w lidze!',
-    text: 'Krótki przewodnik — 7 kroków, mniej niż minuta. Możesz go pominąć i włączyć później w profilu.',
+    text: 'Zobacz w niecałą minutę, co tu jest: mecze na żywo, statystyki, osiągnięcia i umawianie się na grę.',
   },
   {
     target: '#profile-btn',
@@ -19504,12 +19532,9 @@ function renderAppTour() {
   const visible = isTourTargetVisible(target);
   const last = appTourStep === APP_TOUR_STEPS.length - 1;
   const dots = APP_TOUR_STEPS.map((_, i) => `<span class="app-tour__dot${i === appTourStep ? ' app-tour__dot--on' : ''}"></span>`).join('');
-  root.innerHTML = `
-    <div class="app-tour__shade${visible ? ' app-tour__shade--clear' : ''}"></div>
-    ${visible ? '<div class="app-tour__spot"></div>' : ''}
-    <div class="app-tour__card" role="dialog" aria-live="polite" aria-label="${escAttr(step.title)}">
-      <p class="app-tour__title">${escAttr(step.title)}</p>
-      <p class="app-tour__text">${escAttr(step.text)}</p>
+  const foot = step.welcome ? `
+      <button class="btn btn--primary btn--full" data-tour="next" type="button">Pokaż mi aplikację</button>
+      <button class="app-tour__skip app-tour__skip--later" data-tour="skip" type="button">Nie teraz — znajdę to w profilu</button>` : `
       <div class="app-tour__foot">
         <div class="app-tour__dots">${dots}</div>
         <div class="app-tour__btns">
@@ -19517,7 +19542,15 @@ function renderAppTour() {
           ${appTourStep > 0 ? '<button class="btn btn--outline app-tour__btn" data-tour="back" type="button">Wstecz</button>' : ''}
           <button class="btn btn--primary app-tour__btn" data-tour="next" type="button">${last ? 'Gotowe' : 'Dalej'}</button>
         </div>
-      </div>
+      </div>`;
+  root.innerHTML = `
+    <div class="app-tour__shade${visible ? ' app-tour__shade--clear' : ''}"></div>
+    ${visible ? '<div class="app-tour__spot"></div>' : ''}
+    <div class="app-tour__card${step.welcome ? ' app-tour__card--welcome' : ''}" role="dialog" aria-live="polite" aria-label="${escAttr(step.title)}">
+      ${step.welcome ? '<span class="app-tour__hello" aria-hidden="true">🏸</span>' : ''}
+      <p class="app-tour__title">${escAttr(step.title)}</p>
+      <p class="app-tour__text">${escAttr(step.text)}</p>
+      ${foot}
     </div>`;
   positionAppTour();
 }
@@ -20422,6 +20455,7 @@ content?.addEventListener('click', async e => {
     changeGoogleOpen = true;
     changeGoogleError = '';
     render();
+    requestAnimationFrame(() => focusSheetField(document.getElementById('google-confirm-pin')));
     return;
   }
 
@@ -20939,10 +20973,6 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="sync-refresh"]')) {
-    if (suppressSyncClick) {
-      suppressSyncClick = false;
-      return;
-    }
     triggerManualSync().catch(() => {});
     return;
   }
@@ -20951,6 +20981,7 @@ content?.addEventListener('click', async e => {
     changeGoogleOpen = true;
     changeGoogleError = '';
     render();
+    requestAnimationFrame(() => focusSheetField(document.getElementById('google-confirm-pin')));
     return;
   }
 
@@ -22177,9 +22208,7 @@ content?.addEventListener('change', e => {
   if (e.target.id === 'reset-confirm-text') updateResetStatsConfirmButton();
   if (e.target.id === 'reset-confirm-password') updateResetStatsConfirmButton();
   if (e.target.id === 'reset-confirm-second') updateResetStatsConfirmButton();
-  if (e.target.id === 'google-confirm-text') updateChangeGoogleConfirmButton();
-  if (e.target.id === 'google-confirm-password') updateChangeGoogleConfirmButton();
-  if (e.target.id === 'google-confirm-second') updateChangeGoogleConfirmButton();
+  if (e.target.id === 'google-confirm-pin') updateChangeGoogleConfirmButton();
   if (e.target.id === 'delete-team-pin') updateDeleteTeamConfirmButton();
   if (e.target.id === 'delete-player-pin') updateDeletePlayerConfirmButton();
   if (e.target.id === 'pin-setup-new' || e.target.id === 'pin-setup-confirm') updatePinSetupButton();
@@ -22248,9 +22277,7 @@ content?.addEventListener('input', e => {
     updateResetStatsConfirmButton();
     return;
   }
-  if (e.target.id === 'google-confirm-text'
-    || e.target.id === 'google-confirm-password'
-    || e.target.id === 'google-confirm-second') {
+  if (e.target.id === 'google-confirm-pin') {
     updateChangeGoogleConfirmButton();
     return;
   }
@@ -22356,15 +22383,6 @@ content?.addEventListener('keydown', e => {
 });
 
 content?.addEventListener('pointerdown', e => {
-  const syncPanel = e.target.closest('[data-profile-sync-panel]');
-  if (syncPanel?.hasAttribute('data-profile-sync-google')) {
-    syncLongPressTimer = setTimeout(() => {
-      syncLongPressTimer = null;
-      openChangeGoogleFromLongPress();
-    }, 600);
-    return;
-  }
-
   const card = e.target.closest('.match-card--clickable[data-match-id]');
   if (card && !openMatchId && !matchListSelectMode && !e.target.closest('.ctx-actions')) {
     const id = parseInt(card.dataset.matchId, 10);
@@ -22426,11 +22444,9 @@ content?.addEventListener('pointerdown', e => {
 
 content?.addEventListener('pointerup', () => {
   if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
-  if (syncLongPressTimer) { clearTimeout(syncLongPressTimer); syncLongPressTimer = null; }
 });
 content?.addEventListener('pointercancel', () => {
   if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
-  if (syncLongPressTimer) { clearTimeout(syncLongPressTimer); syncLongPressTimer = null; }
 });
 
 if (teamAvatarInput) {

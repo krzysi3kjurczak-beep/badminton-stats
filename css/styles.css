@@ -523,14 +523,6 @@ body {
   color: var(--accent);
 }
 
-.h2h-result__sub {
-  display: block;
-  margin-top: 2px;
-  font-size: 0.68rem;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
 .notif-list-select-bar {
   z-index: 121;
   pointer-events: auto;
@@ -2468,15 +2460,19 @@ body {
   margin-top: 8px;
 }
 
-.h2h-result__hero {
+.h2h-hero {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 18px;
+  padding: 18px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
 }
 
-.h2h-result__player {
+.h2h-hero__side {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2484,32 +2480,54 @@ body {
   min-width: 0;
 }
 
-.h2h-result__name {
-  font-weight: 600;
+.h2h-hero__name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
   text-align: center;
-  font-size: 0.92rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
 }
 
-.h2h-result__score {
-  font-size: 2rem;
+.h2h-hero__center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.h2h-hero__score {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 2.6rem;
   font-weight: 700;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
-.h2h-result__vs {
-  font-size: 0.82rem;
-  color: var(--text-muted);
-  font-weight: 600;
-}
+.h2h-hero__num { color: var(--text-secondary); }
+.h2h-hero__num--lead { color: var(--accent); }
+.h2h-hero__sep { font-size: 1.6rem; color: var(--text-muted); }
+.h2h-hero__label { font-size: 0.74rem; color: var(--text-secondary); white-space: nowrap; }
 
-.h2h-result__caption {
-  margin: 0 0 16px;
-  text-align: center;
-  font-size: 0.78rem;
-  color: var(--text-muted);
+.h2h-shared {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
 }
+.h2h-shared__avatars { display: flex; flex-shrink: 0; gap: 4px; }
+.h2h-shared__text { margin: 0; font-size: 0.84rem; line-height: 1.4; color: var(--text-secondary); }
+.h2h-shared__text strong { color: var(--text-primary); }
 
 .h2h-result__stats {
   margin-bottom: 16px;
@@ -11064,15 +11082,28 @@ body {
 
 /* v359: osiągnięcia */
 .achievements-card__count { float: right; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
-.achievements-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.achievements-pages {
+  display: flex; margin: 10px -4px 0; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scrollbar-width: none; outline: none;
+}
+.achievements-pages::-webkit-scrollbar { display: none; }
+.achievements-page {
+  flex: 0 0 100%; min-width: 0; box-sizing: border-box; padding: 0 4px; scroll-snap-align: start; scroll-snap-stop: always;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; align-content: start; gap: 6px;
+}
+.achievements-dots { display: flex; justify-content: center; margin-top: 8px; }
+.achievements-dot { padding: 6px 4px; border: 0; background: none; cursor: pointer; }
+.achievements-dot::before { content: ''; display: block; width: 6px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); transition: width .2s ease, background .2s ease; }
+.achievements-dot--on::before { width: 16px; background: var(--accent); }
+.team-detail__roster + .achievements-card { margin-top: 18px; }
 .achievement {
-  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 4px; text-align: center;
-  border-radius: var(--radius-md); border: 1px solid var(--border); opacity: 0.38; filter: grayscale(1);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 4px; text-align: center;
+  border-radius: var(--radius-sm); border: 1px solid var(--border); opacity: 0.6; filter: grayscale(1);
 }
 .achievement--on { opacity: 1; filter: none; border-color: rgba(61, 214, 140, 0.35); background: rgba(61, 214, 140, 0.06); }
-.achievement__icon { font-size: 1.5rem; line-height: 1.2; }
-.achievement__title { font-size: 0.74rem; font-weight: 700; line-height: 1.2; }
-.achievement__desc { font-size: 0.64rem; line-height: 1.25; color: var(--text-secondary); }
+.achievement__icon { font-size: 1.2rem; line-height: 1.15; }
+.achievement__title { font-size: 0.7rem; font-weight: 700; line-height: 1.2; }
+.achievement__desc { font-size: 0.62rem; line-height: 1.2; color: var(--text-secondary); }
 /* v359: kolor admina */
 .admin-only, .profile-danger-action.admin-only, .icon-btn--danger.admin-only, .ctx-actions__btn--danger.admin-only,
 .plan-manage-actions__btn--danger.admin-only { color: var(--admin) !important; }
@@ -11194,3 +11225,23 @@ body {
 .app-tour__btns { display: flex; align-items: center; gap: 6px; }
 .app-tour__btn { padding: 8px 14px; min-height: 0; font-size: 0.88rem; }
 .app-tour__skip { background: none; border: none; color: var(--text-muted, #8a8f98); font: inherit; font-size: 0.85rem; padding: 8px 6px; cursor: pointer; }
+
+/* v364: przewodnik i wylogowanie w profilu */
+.profile-tour {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 16px; text-align: left; cursor: pointer;
+  border: 1px solid rgba(61, 214, 140, 0.45); border-radius: var(--radius-md);
+  background: linear-gradient(100deg, rgba(61, 214, 140, 0.18), rgba(61, 214, 140, 0.05)); color: var(--text-primary); font: inherit;
+}
+.profile-tour:active { background: rgba(61, 214, 140, 0.2); }
+.profile-tour__icon { font-size: 1.5rem; line-height: 1; }
+.profile-tour__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.profile-tour__title { font-weight: 700; font-size: 0.98rem; }
+.profile-tour__sub { font-size: 0.8rem; color: var(--text-secondary); }
+.profile-tour svg { color: var(--accent); flex-shrink: 0; }
+.profile-logout { margin-top: 12px; background: transparent; border: 1px solid rgba(240, 113, 120, 0.4); color: var(--danger); }
+.profile-logout:active { background: rgba(240, 113, 120, 0.1); }
+.app-tour__card--welcome { padding: 24px 20px 14px; text-align: center; }
+.app-tour__card--welcome .app-tour__title { font-size: 1.4rem; }
+.app-tour__card--welcome .app-tour__text { font-size: 0.98rem; margin-bottom: 18px; }
+.app-tour__hello { display: block; font-size: 2.8rem; line-height: 1; margin-bottom: 12px; }
+.app-tour__skip--later { display: block; margin: 6px auto 0; padding: 10px; }
