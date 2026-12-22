@@ -496,7 +496,7 @@ const DEFAULT_MATCH_FILTERS = {
   partnerIds: [],
   opponentIds: [],
 };
-let matchFilters = { ...DEFAULT_MATCH_FILTERS };
+let matchFilters = normalizeMatchFilters(); // własne tablice — kopia płytka psuła wartości domyślne
 
 function normalizeFilterPlayerIds(arr) {
   return (arr || [])
@@ -668,9 +668,6 @@ function filterPlayerIdSelected(selectedIds, playerId) {
   return selectedIds.some(id => Number(id) === n);
 }
 
-function toggleMatchFilterPlayer(role, playerId) {
-  toggleMatchFilterPlayerIn(matchFilters, role, playerId);
-}
 
 function toggleMatchFilterPlayerIn(filters, role, playerId) {
   const id = typeof playerId === 'number' ? playerId : parseInt(playerId, 10);
@@ -685,23 +682,16 @@ function toggleMatchFilterPlayerIn(filters, role, playerId) {
 }
 
 function renderMatchFilterTriggerContent(selectedIds) {
-  if (!selectedIds.length) return '<span class="dropdown-picker__placeholder">— dowolny —</span>';
-  const labels = selectedIds.map(id => getPlayer(id)).filter(Boolean);
-  if (labels.length === 1) {
-    const p = labels[0];
-    return `<span class="dropdown-picker__label">${escAttr(p.displayName)}</span>${p.isGuest ? '<span class="dropdown-picker__meta">gość</span>' : ''}`;
-  }
-  if (labels.length === 2) {
-    return `<span class="dropdown-picker__label">${escAttr(labels[0].displayName)}, ${escAttr(labels[1].displayName)}</span>`;
-  }
-  return `<span class="dropdown-picker__label">${labels.length} wybrane</span>`;
+  const picked = selectedIds.map(id => getPlayer(id)).filter(Boolean);
+  if (!picked.length) return '<span class="dropdown-picker__placeholder">Wszyscy</span>';
+  const faces = picked.slice(0, 4).map(p => renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-xs')).join('');
+  const text = picked.length <= 2
+    ? picked.map(p => escAttr(p.displayName)).join(', ')
+    : `${picked.length} ${plCountLabel(picked.length, { one: 'osoba', few: 'osoby', many: 'osób' })}`;
+  return `<span class="match-filters__faces">${faces}</span><span class="dropdown-picker__label">${text}</span>`;
 }
 
-function renderMatchFilterCheck(checked) {
-  return `<span class="match-filters__check${checked ? ' match-filters__check--on' : ''}" aria-hidden="true">${checked ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>' : ''}</span>`;
-}
 let matchFiltersOpen = false;
-let matchFilterPickerOpen = null;
 let profileOpen = false;
 let notifCenterOpen = false;
 let notifListSelectMode = false;
@@ -13788,7 +13778,6 @@ function hasActiveMatchFilters() {
 
 function resetMatchFilters() {
   matchFilters = normalizeMatchFilters();
-  matchFilterPickerOpen = null;
 }
 
 function matchPassesFilters(m) {
@@ -13829,72 +13818,99 @@ function getMatchesListForDisplay() {
   return list.sort(compareMatchesNewestFirst);
 }
 
-function renderMatchFilterPlayerMenu(role, selectedIds) {
-  const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'pl');
-  const registered = [...players].filter(p => !p.isGuest).sort(byName);
-  const guests = [...players].filter(p => p.isGuest).sort(byName);
-  let html = '';
 
-  if (registered.length) {
-    html += '<div class="dropdown-picker__section">Zawodnicy</div>';
-    registered.forEach(p => {
-      const active = filterPlayerIdSelected(selectedIds, p.id);
-      html += `<button type="button" class="dropdown-picker__option dropdown-picker__option--multi${active ? ' dropdown-picker__option--active' : ''}" data-action="match-filter-pick-player" data-filter-role="${role}" data-player-id="${p.id}" role="option" aria-selected="${active ? 'true' : 'false'}">${renderMatchFilterCheck(active)}<span class="dropdown-picker__label">${escAttr(p.displayName)}</span></button>`;
-    });
-  }
 
-  if (guests.length) {
-    html += '<div class="dropdown-picker__section">Goście</div>';
-    guests.forEach(p => {
-      const active = filterPlayerIdSelected(selectedIds, p.id);
-      html += `<button type="button" class="dropdown-picker__option dropdown-picker__option--multi${active ? ' dropdown-picker__option--active' : ''}" data-action="match-filter-pick-player" data-filter-role="${role}" data-player-id="${p.id}" role="option" aria-selected="${active ? 'true' : 'false'}">${renderMatchFilterCheck(active)}<span class="dropdown-picker__label">${escAttr(p.displayName)}</span><span class="dropdown-picker__meta">gość</span></button>`;
-    });
-  }
-
-  return html;
-}
-
-function ensureMatchFilterPickerVisible() {
-  const panel = document.getElementById('match-filters-panel');
-  if (!panel) return;
-  const picker = panel.querySelector('.dropdown-picker--open');
-  if (!picker) return;
-  const menu = picker.querySelector('.dropdown-picker__menu');
-  if (!menu) return;
-
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      const padding = 16;
-      const topBar = document.querySelector('.top-bar');
-      const topLimit = (topBar?.getBoundingClientRect().bottom ?? 0) + padding;
-      const bottomNav = document.querySelector('.bottom-nav');
-      const bottomLimit = (bottomNav?.getBoundingClientRect().top ?? window.innerHeight) - padding;
-      const menuRect = menu.getBoundingClientRect();
-
-      if (menuRect.bottom > bottomLimit) {
-        window.scrollBy({ top: menuRect.bottom - bottomLimit, behavior: 'smooth' });
-      } else if (menuRect.top < topLimit) {
-        window.scrollBy({ top: menuRect.top - topLimit, behavior: 'smooth' });
-      }
-    });
-  });
-}
-
-function renderMatchFilterPlayerPicker(role, label, selectedIds, disabled = false) {
-  const open = matchFilterPickerOpen === role;
-  const triggerContent = renderMatchFilterTriggerContent(selectedIds);
+/** v371: filtr osób — pole ze zdjęciami, wybór w oknie z kafelkami. historyKey pusty = lista meczów. */
+function renderFilterPlayerField({ historyKey = '', role, label, selectedIds, disabled = false }) {
   return `
     <div class="match-filters__field">
       <span class="match-filters__label">${label}</span>
-      <div class="dropdown-picker match-filters__picker${open ? ' dropdown-picker--open' : ''}${disabled ? ' match-filters__picker--disabled' : ''}" data-match-filter-picker="${role}">
-        <button type="button" class="dropdown-picker__trigger" data-action="toggle-match-filter-picker" data-filter-role="${role}" aria-expanded="${open ? 'true' : 'false'}" aria-haspopup="listbox"${disabled ? ' disabled' : ''}>
-          <span class="dropdown-picker__value">${triggerContent}</span>
-          <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
-        </button>
-        ${open && !disabled ? `<div class="dropdown-picker__menu" role="listbox" aria-label="${label}" aria-multiselectable="true">${renderMatchFilterPlayerMenu(role, selectedIds)}</div>` : ''}
-      </div>
+      <button type="button" class="dropdown-picker__trigger match-filters__people" data-action="filter-open-picker" data-history-key="${historyKey}" data-filter-role="${role}" data-filter-label="${escAttr(label)}" aria-haspopup="dialog"${disabled ? ' disabled' : ''}>
+        <span class="dropdown-picker__value">${renderMatchFilterTriggerContent(selectedIds)}</span>
+        <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
+      </button>
     </div>`;
 }
+
+/** Otwarte okno filtra: { historyKey, role, label }. */
+let filterPicker = null;
+
+function getFilterPickerContext() {
+  const { historyKey, role } = filterPicker;
+  const meta = historyKey ? entityHistoryMeta[historyKey] : null;
+  const filters = historyKey ? getEntityHistoryState(historyKey).filters : matchFilters;
+  const ids = filters[{ participant: 'participantIds', winner: 'winnerIds', partner: 'partnerIds', opponent: 'opponentIds' }[role]];
+  // uczestnik w historii drużyny i konfrontacji: ich własny skład jest zawsze zaznaczony
+  const locked = role === 'participant' ? normalizeFilterPlayerIds(resolveEntityHistoryLockedIds(meta)).map(Number) : [];
+  const self = role === 'partner' || role === 'opponent' ? Number(meta?.playerId) : null;
+  return { filters, ids, locked, self };
+}
+
+function renderFilterPickerFooter() {
+  const { ids } = getFilterPickerContext();
+  return `<div class="pick-dialog__foot">
+          <button type="button" class="btn btn--outline" data-action="filter-clear-picker"${ids.length ? '' : ' disabled'}>Wyczyść</button>
+          <button type="button" class="btn btn--primary" data-action="filter-close-picker">Gotowe${ids.length ? ` (${ids.length})` : ''}</button>
+        </div>`;
+}
+
+function mountFilterPicker() {
+  if (!filterPicker) { mountPickDialog(''); return; }
+  const { ids, locked, self } = getFilterPickerContext();
+  mountPickDialog(renderPickDialog({
+    title: filterPicker.label,
+    sections: splitPlayersForTiles(players.filter(p => Number(p.id) !== self)).map(s => ({
+      title: s.title,
+      tiles: s.list.map(p => {
+        const forced = locked.includes(Number(p.id));
+        return renderPickTile({
+          id: p.id, attr: 'data-filter-pick', avatar: renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm'), name: p.displayName,
+          meta: forced ? 'zawsze' : '', active: forced || filterPlayerIdSelected(ids, p.id), check: true, disabled: forced,
+        });
+      }),
+    })),
+    closeAction: 'filter-close-picker',
+    emptyText: 'Brak zawodników.',
+    footer: renderFilterPickerFooter(),
+  }));
+}
+
+function refreshAfterFilterPick() {
+  if (filterPicker.historyKey) updateEntityHistoryDOM(filterPicker.historyKey);
+  else updateMatchFiltersDOM({ refreshList: true });
+}
+
+document.addEventListener('click', e => {
+  const open = e.target.closest?.('[data-action="filter-open-picker"]');
+  if (open) {
+    if (open.disabled) return;
+    filterPicker = { historyKey: open.dataset.historyKey || '', role: open.dataset.filterRole, label: open.dataset.filterLabel };
+    mountFilterPicker();
+    return;
+  }
+  if (!filterPicker) return;
+  if (e.target.closest?.('[data-action="filter-close-picker"]')) {
+    filterPicker = null;
+    mountFilterPicker();
+    return;
+  }
+  if (e.target.closest?.('[data-action="filter-clear-picker"]')) {
+    getFilterPickerContext().ids.length = 0;
+    mountFilterPicker();
+    refreshAfterFilterPick();
+    return;
+  }
+  const tile = e.target.closest?.('[data-filter-pick]');
+  if (!tile || tile.disabled) return;
+  const id = parseInt(tile.dataset.filterPick, 10);
+  toggleMatchFilterPlayerIn(getFilterPickerContext().filters, filterPicker.role, id);
+  // tylko ten kafelek i stopka — przewinięcie i szukanie zostają
+  const on = filterPlayerIdSelected(getFilterPickerContext().ids, id);
+  tile.classList.toggle('pick-tile--active', on);
+  tile.setAttribute('aria-pressed', on ? 'true' : 'false');
+  document.querySelector('.pick-dialog__foot').outerHTML = renderFilterPickerFooter();
+  refreshAfterFilterPick();
+});
 
 /** v330: sezon w panelu filtrów — ten sam stan co pasek sezonu (te same przyciski set-stats-season). */
 function renderFilterSeasonField() {
@@ -13947,8 +13963,8 @@ function renderMatchFiltersPanel() {
     <div class="match-filters match-filters--open" id="match-filters-panel">
       ${renderFilterDates('matches')}
       ${renderFilterSegment('Rodzaj', FILTER_FORMAT_OPTIONS, matchFilters.format, 'data-action="match-filter-format"')}
-      ${renderMatchFilterPlayerPicker('participant', 'Uczestnik', matchFilters.participantIds)}
-      ${renderMatchFilterPlayerPicker('winner', 'Zwycięzca', matchFilters.winnerIds, winnerDisabled)}
+      ${renderFilterPlayerField({ role: 'participant', label: 'Uczestnik', selectedIds: matchFilters.participantIds })}
+      ${renderFilterPlayerField({ role: 'winner', label: 'Zwycięzca', selectedIds: matchFilters.winnerIds, disabled: winnerDisabled })}
       <label class="match-filters__draws">
         <input type="checkbox" class="match-filters__draws-cb" data-action="match-filter-draws"${matchFilters.drawsOnly ? ' checked' : ''}>
         <span>Tylko remisy</span>
@@ -13965,7 +13981,6 @@ function getEntityHistoryState(historyKey) {
     entityHistoryStore[historyKey] = {
       listOpen: false,
       filtersOpen: false,
-      pickerOpen: null,
       filters: normalizeMatchFilters(),
     };
   }
@@ -14053,72 +14068,8 @@ function resolveEntityHistoryLockedIds(meta) {
   return [];
 }
 
-function renderEntityHistoryParticipantMenu(role, selectedIds, lockedIds = []) {
-  const locked = new Set(normalizeFilterPlayerIds(lockedIds).map(Number));
-  const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'pl');
-  const registered = [...players].filter(p => !p.isGuest).sort(byName);
-  const guests = [...players].filter(p => p.isGuest).sort(byName);
-  let html = '';
 
-  const renderRow = p => {
-    const forced = locked.has(Number(p.id));
-    const active = forced || filterPlayerIdSelected(selectedIds, p.id);
-    const disabled = forced && role === 'participant';
-    return `<button type="button" class="dropdown-picker__option dropdown-picker__option--multi${active ? ' dropdown-picker__option--active' : ''}${disabled ? ' dropdown-picker__option--locked' : ''}" data-action="entity-history-filter-pick-player" data-filter-role="${role}" data-player-id="${p.id}" data-locked="${disabled ? '1' : '0'}" role="option" aria-selected="${active ? 'true' : 'false'}"${disabled ? ' disabled aria-disabled="true"' : ''}>${renderMatchFilterCheck(active)}<span class="dropdown-picker__label">${escAttr(p.displayName)}</span>${forced ? '<span class="dropdown-picker__meta">wymagany</span>' : ''}${!forced && p.isGuest ? '<span class="dropdown-picker__meta">gość</span>' : ''}</button>`;
-  };
 
-  if (registered.length) {
-    html += '<div class="dropdown-picker__section">Zawodnicy</div>';
-    registered.forEach(p => { html += renderRow(p); });
-  }
-  if (guests.length) {
-    html += '<div class="dropdown-picker__section">Goście</div>';
-    guests.forEach(p => { html += renderRow(p); });
-  }
-  return html;
-}
-
-function renderEntityHistoryParticipantPicker(historyKey, role, label, selectedIds, lockedIds, disabled = false) {
-  const state = getEntityHistoryState(historyKey);
-  const open = state.pickerOpen === role;
-  const triggerContent = renderMatchFilterTriggerContent(
-    [...new Set([...normalizeFilterPlayerIds(lockedIds), ...normalizeFilterPlayerIds(selectedIds)])],
-  );
-  return `
-    <div class="match-filters__field">
-      <span class="match-filters__label">${label}</span>
-      <div class="dropdown-picker match-filters__picker${open ? ' dropdown-picker--open' : ''}${disabled ? ' match-filters__picker--disabled' : ''}" data-entity-history-picker="${role}" data-history-key="${historyKey}">
-        <button type="button" class="dropdown-picker__trigger" data-action="toggle-entity-history-filter-picker" data-history-key="${historyKey}" data-filter-role="${role}" aria-expanded="${open ? 'true' : 'false'}" aria-haspopup="listbox"${disabled ? ' disabled' : ''}>
-          <span class="dropdown-picker__value">${triggerContent}</span>
-          <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
-        </button>
-        ${open && !disabled ? `<div class="dropdown-picker__menu" role="listbox" aria-label="${label}" aria-multiselectable="true">${renderEntityHistoryParticipantMenu(role, selectedIds, lockedIds)}</div>` : ''}
-      </div>
-    </div>`;
-}
-
-/** v330: Partner / Rywal w historii zawodnika — lista bez samego zawodnika. */
-function renderEntityHistoryRelationPicker(historyKey, role, label, selectedIds, selfId) {
-  const state = getEntityHistoryState(historyKey);
-  const open = state.pickerOpen === role;
-  const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'pl');
-  const others = [...players].filter(p => Number(p.id) !== Number(selfId)).sort(byName);
-  const menu = others.map(p => {
-    const active = filterPlayerIdSelected(selectedIds, p.id);
-    return `<button type="button" class="dropdown-picker__option dropdown-picker__option--multi${active ? ' dropdown-picker__option--active' : ''}" data-action="entity-history-filter-pick-player" data-filter-role="${role}" data-player-id="${p.id}" data-locked="0" role="option" aria-selected="${active ? 'true' : 'false'}">${renderMatchFilterCheck(active)}<span class="dropdown-picker__label">${escAttr(p.displayName)}</span>${p.isGuest ? '<span class="dropdown-picker__meta">gość</span>' : ''}</button>`;
-  }).join('');
-  return `
-    <div class="match-filters__field">
-      <span class="match-filters__label">${label}</span>
-      <div class="dropdown-picker match-filters__picker${open ? ' dropdown-picker--open' : ''}" data-entity-history-picker="${role}" data-history-key="${historyKey}">
-        <button type="button" class="dropdown-picker__trigger" data-action="toggle-entity-history-filter-picker" data-history-key="${historyKey}" data-filter-role="${role}" aria-expanded="${open ? 'true' : 'false'}" aria-haspopup="listbox">
-          <span class="dropdown-picker__value">${renderMatchFilterTriggerContent(normalizeFilterPlayerIds(selectedIds))}</span>
-          <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
-        </button>
-        ${open ? `<div class="dropdown-picker__menu" role="listbox" aria-label="${label}" aria-multiselectable="true">${menu}</div>` : ''}
-      </div>
-    </div>`;
-}
 
 function renderEntityHistoryFiltersPanel(historyKey, lockedParticipantIds) {
   const state = getEntityHistoryState(historyKey);
@@ -14131,10 +14082,10 @@ function renderEntityHistoryFiltersPanel(historyKey, lockedParticipantIds) {
   const extra = isPlayer ? `
       ${renderFilterSegment('Rodzaj', FILTER_FORMAT_OPTIONS, state.filters.format, segAttrs('format'))}
       ${renderFilterSegment('Wynik', FILTER_RESULT_OPTIONS, state.filters.result, segAttrs('result'))}
-      ${renderEntityHistoryRelationPicker(historyKey, 'partner', 'Partner (w deblu)', state.filters.partnerIds, meta.playerId)}
-      ${renderEntityHistoryRelationPicker(historyKey, 'opponent', 'Rywal', state.filters.opponentIds, meta.playerId)}` : `
-      ${renderEntityHistoryParticipantPicker(historyKey, 'participant', 'Uczestnik', state.filters.participantIds, lockedParticipantIds)}
-      ${renderEntityHistoryParticipantPicker(historyKey, 'winner', 'Zwycięzca', state.filters.winnerIds, [], winnerDisabled)}
+      ${renderFilterPlayerField({ historyKey, role: 'partner', label: 'Partner (w deblu)', selectedIds: state.filters.partnerIds })}
+      ${renderFilterPlayerField({ historyKey, role: 'opponent', label: 'Rywal', selectedIds: state.filters.opponentIds })}` : `
+      ${renderFilterPlayerField({ historyKey, role: 'participant', label: 'Uczestnik', selectedIds: [...new Set([...normalizeFilterPlayerIds(lockedParticipantIds), ...normalizeFilterPlayerIds(state.filters.participantIds)])] })}
+      ${renderFilterPlayerField({ historyKey, role: 'winner', label: 'Zwycięzca', selectedIds: state.filters.winnerIds, disabled: winnerDisabled })}
       <label class="match-filters__draws">
         <input type="checkbox" class="match-filters__draws-cb" data-action="entity-history-filter-draws" data-history-key="${historyKey}"${state.filters.drawsOnly ? ' checked' : ''}>
         <span>Tylko remisy</span>
@@ -14189,43 +14140,17 @@ function updateEntityHistoryDOM(historyKey) {
     const comp = document.getElementById('h2h-comparison');
     if (!comp) return false;
     comp.innerHTML = renderH2HComparisonBlock();
-    if (getEntityHistoryState(historyKey).pickerOpen) ensureEntityHistoryPickerVisible(historyKey);
     return true;
   }
   const el = document.querySelector(`[data-entity-history="${historyKey}"]`);
   const meta = entityHistoryMeta[historyKey];
   if (!el || !meta) return false;
   const state = getEntityHistoryState(historyKey);
-  const pickerOpen = state.pickerOpen;
   const title = el.querySelector('.entity-history__title')?.textContent || undefined;
   el.outerHTML = renderEntityMatchHistorySection({ historyKey, meta, title });
-  if (pickerOpen) ensureEntityHistoryPickerVisible(historyKey);
   return true;
 }
 
-function ensureEntityHistoryPickerVisible(historyKey) {
-  const picker = document.querySelector(`.dropdown-picker--open[data-history-key="${historyKey}"]`);
-  if (!picker) return;
-  const menu = picker.querySelector('.dropdown-picker__menu');
-  if (!menu) return;
-
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      const padding = 16;
-      const topBar = document.querySelector('.top-bar');
-      const topLimit = (topBar?.getBoundingClientRect().bottom ?? 0) + padding;
-      const bottomNav = document.querySelector('.bottom-nav');
-      const bottomLimit = (bottomNav?.getBoundingClientRect().top ?? window.innerHeight) - padding;
-      const menuRect = menu.getBoundingClientRect();
-
-      if (menuRect.bottom > bottomLimit) {
-        window.scrollBy({ top: menuRect.bottom - bottomLimit, behavior: 'smooth' });
-      } else if (menuRect.top < topLimit) {
-        window.scrollBy({ top: menuRect.top - topLimit, behavior: 'smooth' });
-      }
-    });
-  });
-}
 
 function renderMatchesToolbar() {
   const active = countActiveMatchFilters();
@@ -14251,7 +14176,6 @@ function updateMatchFiltersDOM({ refreshList = false } = {}) {
   if (!toolbar) return false;
   toolbar.outerHTML = renderMatchesToolbar();
   if (refreshList) softUpdateMatchList();
-  if (matchFilterPickerOpen) ensureMatchFilterPickerVisible();
   return true;
 }
 
@@ -15701,8 +15625,51 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, separate = false }
   `).join('')}</div>`;
 }
 
-/** v370: wybór do konfrontacji — okno z kafelkami jak przy nowym meczu; szukanie, gdy osób jest dużo. */
-const H2H_SEARCH_FROM = 13;
+/** Okno z kafelkami (konfrontacja, filtry); szukanie, gdy pozycji jest dużo. */
+const PICK_SEARCH_FROM = 13;
+
+function renderPickTile({ id, attr, avatar, name, meta = '', active = false, check = false, disabled = false }) {
+  return `<button type="button" class="pick-tile${check ? ' pick-tile--check' : ''}${active ? ' pick-tile--active' : ''}" ${attr}="${id}" data-search="${escAttr(normalizeSearchText(`${name} ${meta}`))}"${check ? ` aria-pressed="${active}"` : ''}${disabled ? ' disabled' : ''}>
+        ${avatar}${check ? '<span class="pick-tile__check" aria-hidden="true">✓</span>' : ''}<span class="pick-tile__name">${escAttr(name)}</span>${meta ? `<span class="pick-tile__meta">${escAttr(meta)}</span>` : ''}
+      </button>`;
+}
+
+function renderPickDialog({ title, sections, closeAction, emptyText, cls = '', footer = '' }) {
+  const count = sections.reduce((n, s) => n + s.tiles.length, 0);
+  const body = sections.filter(s => s.tiles.length)
+    .map(s => `<div data-pick-section>${s.title ? `<div class="pick-grid__section">${s.title}</div>` : ''}<div class="pick-grid">${s.tiles.join('')}</div></div>`).join('');
+  return `
+    <div class="plan-picker plan-picker--center pick-dialog${cls}" role="dialog" aria-label="${title}">
+      <button type="button" class="plan-picker__backdrop" data-action="${closeAction}" aria-label="Zamknij"></button>
+      <div class="plan-picker__panel plan-picker__panel--dialog plan-overlay-glass">
+        <button class="match-info-glass__close" data-action="${closeAction}" type="button" aria-label="Zamknij">${PLAN_OVERLAY_CLOSE}</button>
+        <div class="plan-picker__head"><strong>${title}</strong></div>
+        ${count >= PICK_SEARCH_FROM ? '<input class="profile-card__input pick-dialog__search" type="search" placeholder="Szukaj" aria-label="Szukaj" autocomplete="off">' : ''}
+        <div class="plan-picker__list plan-picker__list--scroll">
+          ${body || `<p class="match-detail__empty">${emptyText}</p>`}
+          <p class="match-detail__empty pick-dialog__none" hidden>Nikogo nie znaleziono.</p>
+        </div>
+        ${footer}
+      </div>
+    </div>`;
+}
+
+/** Jedno okno naraz; pusty html = zamknij. */
+function mountPickDialog(html) {
+  let root = document.getElementById('pick-dialog-root');
+  if (!html) { root?.remove(); return; }
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'pick-dialog-root';
+    document.body.appendChild(root);
+  }
+  root.innerHTML = html;
+}
+
+function splitPlayersForTiles(list) {
+  const sorted = [...list].sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  return [{ title: 'Zawodnicy', list: sorted.filter(p => !p.isGuest) }, { title: 'Goście', list: sorted.filter(p => p.isGuest) }];
+}
 
 function renderH2HPickerDialog() {
   const side = h2hPickerOpen;
@@ -15710,38 +15677,21 @@ function renderH2HPickerDialog() {
   const [own, other] = isTeams
     ? (side === 'a' ? [h2hTeamA, h2hTeamB] : [h2hTeamB, h2hTeamA])
     : (side === 'a' ? [h2hPlayerA, h2hPlayerB] : [h2hPlayerB, h2hPlayerA]);
-  const tile = (id, avatar, name, meta = '') => `<button type="button" class="pick-tile${id === own ? ' pick-tile--active' : ''}" data-h2h-pick="${id}" data-search="${escAttr(normalizeSearchText(`${name} ${meta}`))}">
-        ${avatar}<span class="pick-tile__name">${escAttr(name)}</span>${meta ? `<span class="pick-tile__meta">${escAttr(meta)}</span>` : ''}
-      </button>`;
-  const grid = (title, tiles) => (tiles.length ? `<div data-h2h-section>${title ? `<div class="pick-grid__section">${title}</div>` : ''}<div class="pick-grid">${tiles.join('')}</div></div>` : '');
-  let body;
-  let count;
-  if (isTeams) {
-    const list = teams.filter(t => t.id !== other).map(t => ({ t, ...getTeamDisplayLines(t) })).sort((a, b) => a.title.localeCompare(b.title, 'pl'));
-    count = list.length;
-    body = grid('', list.map(({ t, title, subtitle }) => tile(t.id, renderTeamEntityAvatar(t, 'avatar-sm'), title, subtitle || '')));
-  } else {
-    const list = players.filter(p => p.id !== other).sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
-    count = list.length;
-    const tiles = guest => list.filter(p => !!p.isGuest === guest).map(p => tile(p.id, renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm'), p.displayName));
-    body = grid('Zawodnicy', tiles(false)) + grid('Goście', tiles(true));
-  }
-  const title = isTeams
-    ? (side === 'a' ? 'Pierwsza drużyna' : 'Druga drużyna')
-    : (side === 'a' ? 'Pierwszy zawodnik' : 'Drugi zawodnik');
-  return `
-    <div class="plan-picker plan-picker--center h2h-dialog${isTeams ? ' h2h-dialog--teams' : ''}" role="dialog" aria-label="${title}">
-      <button type="button" class="plan-picker__backdrop" data-action="h2h-close-picker" aria-label="Zamknij"></button>
-      <div class="plan-picker__panel plan-picker__panel--dialog plan-overlay-glass">
-        <button class="match-info-glass__close" data-action="h2h-close-picker" type="button" aria-label="Zamknij">${PLAN_OVERLAY_CLOSE}</button>
-        <div class="plan-picker__head"><strong>${title}</strong></div>
-        ${count >= H2H_SEARCH_FROM ? '<input class="profile-card__input h2h-dialog__search" type="search" placeholder="Szukaj" aria-label="Szukaj" autocomplete="off">' : ''}
-        <div class="plan-picker__list plan-picker__list--scroll">
-          ${body || `<p class="match-detail__empty">${isTeams ? 'Brak zapisanych drużyn.' : 'Brak zawodników.'}</p>`}
-          <p class="match-detail__empty h2h-dialog__none" hidden>Nikogo nie znaleziono.</p>
-        </div>
-      </div>
-    </div>`;
+  const attr = 'data-h2h-pick';
+  const sections = isTeams
+    ? [{ tiles: teams.filter(t => t.id !== other).map(t => ({ t, ...getTeamDisplayLines(t) })).sort((a, b) => a.title.localeCompare(b.title, 'pl'))
+      .map(({ t, title, subtitle }) => renderPickTile({ id: t.id, attr, avatar: renderTeamEntityAvatar(t, 'avatar-sm'), name: title, meta: subtitle || '', active: t.id === own })) }]
+    : splitPlayersForTiles(players.filter(p => p.id !== other)).map(s => ({
+      title: s.title,
+      tiles: s.list.map(p => renderPickTile({ id: p.id, attr, avatar: renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm'), name: p.displayName, active: p.id === own })),
+    }));
+  return renderPickDialog({
+    title: isTeams ? (side === 'a' ? 'Pierwsza drużyna' : 'Druga drużyna') : (side === 'a' ? 'Pierwszy zawodnik' : 'Drugi zawodnik'),
+    sections,
+    closeAction: 'h2h-close-picker',
+    emptyText: isTeams ? 'Brak zapisanych drużyn.' : 'Brak zawodników.',
+    cls: isTeams ? ' pick-dialog--teams' : '',
+  });
 }
 
 function normalizeSearchText(s) {
@@ -15749,14 +15699,7 @@ function normalizeSearchText(s) {
 }
 
 function mountH2HPicker() {
-  let root = document.getElementById('h2h-dialog-root');
-  if (!h2hPickerOpen) { root?.remove(); return; }
-  if (!root) {
-    root = document.createElement('div');
-    root.id = 'h2h-dialog-root';
-    document.body.appendChild(root);
-  }
-  root.innerHTML = renderH2HPickerDialog();
+  mountPickDialog(h2hPickerOpen ? renderH2HPickerDialog() : '');
 }
 
 document.addEventListener('click', e => {
@@ -15778,12 +15721,13 @@ document.addEventListener('click', e => {
   refreshH2HScreenDOM({ refreshComparison: true });
 });
 document.addEventListener('input', e => {
-  if (!e.target.classList?.contains('h2h-dialog__search')) return;
+  if (!e.target.classList?.contains('pick-dialog__search')) return;
   const q = normalizeSearchText(e.target.value.trim());
-  const root = document.getElementById('h2h-dialog-root');
-  root.querySelectorAll('[data-h2h-pick]').forEach(t => { t.hidden = !t.dataset.search.includes(q); });
-  root.querySelectorAll('[data-h2h-section]').forEach(s => { s.hidden = !s.querySelector('[data-h2h-pick]:not([hidden])'); });
-  root.querySelector('.h2h-dialog__none').hidden = !!root.querySelector('[data-h2h-pick]:not([hidden])');
+  const root = document.getElementById('pick-dialog-root');
+  const visible = el => !!el.querySelector('.pick-tile:not([hidden])');
+  root.querySelectorAll('.pick-tile').forEach(t => { t.hidden = !t.dataset.search.includes(q); });
+  root.querySelectorAll('[data-pick-section]').forEach(s => { s.hidden = !visible(s); });
+  root.querySelector('.pick-dialog__none').hidden = visible(root);
 });
 
 
@@ -19924,21 +19868,6 @@ document.addEventListener('click', e => {
   }
   const hasMatchPicker = newMatchDraft?.openTeamPickerSide || newMatchDraft?.openPlayerPickerSlot;
   const hasTeamPicker = newTeamDraft?.openPlayerPickerSlot;
-  if (matchFilterPickerOpen && !e.target.closest('[data-match-filter-picker]')) {
-    matchFilterPickerOpen = null;
-    updateMatchFiltersDOM();
-    return;
-  }
-  for (const [historyKey, state] of Object.entries(entityHistoryStore)) {
-    if (!state.pickerOpen) continue;
-    const root = document.querySelector(`[data-entity-history="${historyKey}"]`);
-    if (!root) continue;
-    if (!e.target.closest(`[data-entity-history-picker][data-history-key="${historyKey}"]`)) {
-      state.pickerOpen = null;
-      updateEntityHistoryDOM(historyKey);
-      return;
-    }
-  }
   if (!hasMatchPicker && !hasTeamPicker) return;
   if (e.target.closest('.dropdown-picker, [data-action="present-manual"]')) return;
   closeOpenPickers();
@@ -19973,7 +19902,6 @@ document.addEventListener('change', e => {
     matchFilters.drawsOnly = e.target.checked;
     if (matchFilters.drawsOnly) {
       matchFilters.winnerIds = [];
-      if (matchFilterPickerOpen === 'winner') matchFilterPickerOpen = null;
     }
     updateMatchFiltersDOM({ refreshList: true });
     return;
@@ -19995,7 +19923,6 @@ document.addEventListener('change', e => {
     state.filters.drawsOnly = e.target.checked;
     if (state.filters.drawsOnly) {
       state.filters.winnerIds = [];
-      if (state.pickerOpen === 'winner') state.pickerOpen = null;
     }
     updateEntityHistoryDOM(historyKey);
     return;
@@ -20879,28 +20806,7 @@ content?.addEventListener('click', async e => {
   if (e.target.closest('[data-action="toggle-match-filters"]')) {
     filterCalendar = null;
     matchFiltersOpen = !matchFiltersOpen;
-    matchFilterPickerOpen = null;
     updateMatchFiltersDOM();
-    return;
-  }
-
-  if (e.target.closest('[data-action="toggle-match-filter-picker"]')) {
-    const btn = e.target.closest('[data-action="toggle-match-filter-picker"]');
-    if (btn.disabled) return;
-    const role = btn.dataset.filterRole;
-    if (role === 'winner' && matchFilters.drawsOnly) return;
-    matchFilterPickerOpen = matchFilterPickerOpen === role ? null : role;
-    updateMatchFiltersDOM();
-    return;
-  }
-
-  if (e.target.closest('[data-action="match-filter-pick-player"]')) {
-    const btn = e.target.closest('[data-action="match-filter-pick-player"]');
-    const role = btn.dataset.filterRole;
-    const id = parseInt(btn.dataset.playerId, 10);
-    if (isNaN(id)) return;
-    toggleMatchFilterPlayer(role, id);
-    updateMatchFiltersDOM({ refreshList: true });
     return;
   }
 
@@ -20946,34 +20852,7 @@ content?.addEventListener('click', async e => {
     if (!historyKey) return;
     const state = getEntityHistoryState(historyKey);
     state.filtersOpen = !state.filtersOpen;
-    state.pickerOpen = null;
     filterCalendar = null;
-    updateEntityHistoryDOM(historyKey);
-    return;
-  }
-
-  if (e.target.closest('[data-action="toggle-entity-history-filter-picker"]')) {
-    const btn = e.target.closest('[data-action="toggle-entity-history-filter-picker"]');
-    if (btn.disabled) return;
-    const historyKey = btn.dataset.historyKey;
-    const role = btn.dataset.filterRole;
-    if (!historyKey || !role) return;
-    const state = getEntityHistoryState(historyKey);
-    if (role === 'winner' && state.filters.drawsOnly) return;
-    state.pickerOpen = state.pickerOpen === role ? null : role;
-    updateEntityHistoryDOM(historyKey);
-    return;
-  }
-
-  if (e.target.closest('[data-action="entity-history-filter-pick-player"]')) {
-    const btn = e.target.closest('[data-action="entity-history-filter-pick-player"]');
-    if (btn.disabled || btn.dataset.locked === '1') return;
-    const historyKey = btn.closest('[data-entity-history-picker]')?.dataset.historyKey;
-    const role = btn.dataset.filterRole;
-    const id = parseInt(btn.dataset.playerId, 10);
-    if (!historyKey || isNaN(id)) return;
-    const state = getEntityHistoryState(historyKey);
-    toggleMatchFilterPlayerIn(state.filters, role, id);
     updateEntityHistoryDOM(historyKey);
     return;
   }
@@ -20985,7 +20864,6 @@ content?.addEventListener('click', async e => {
     if (!historyKey) return;
     const state = getEntityHistoryState(historyKey);
     state.filters = normalizeMatchFilters();
-    state.pickerOpen = null;
     updateEntityHistoryDOM(historyKey);
     return;
   }
@@ -22656,7 +22534,7 @@ const BACK_OVERLAY_ACTIONS = [
   'app-confirm-cancel', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
-  'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker',
+  'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',
   'dismiss-watch-prompt', 'dismiss-referee-prompt', 'close-notif-center', 'close-match-info',
   'close-roster-rotation', 'close-set-edit', 'close-set-play', 'cancel-match-edit',
   'close-new-team', 'close-new-match', 'close-new-planned', 'close-plan-edit',
