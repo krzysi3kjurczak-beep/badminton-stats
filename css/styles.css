@@ -10312,3 +10312,25 @@ html, body { overflow-x: clip; }
 .app-confirm--referee .btn--primary { background: #3b82f6; border-color: #3b82f6; color: #fff; }
 /* v421: fioletowe zaproszenie sędziego dla admina */
 .match-invite-row__btn--referee.admin-only { color: var(--admin) !important; background: var(--admin-bg); border-color: var(--admin-border); }
+
+/* v422: okna z body (wynik seta, dymki) też niebieskie w trybie sędziego */
+body.referee-ui {
+  --accent: #60a5fa;
+  --accent-dim: rgba(96, 165, 250, 0.15);
+  --accent-glow: rgba(96, 165, 250, 0.25);
+}
+body.referee-ui .btn--primary,
+.app--referee .btn--primary { background: linear-gradient(135deg, #60a5fa, #3b82f6); color: #fff; }
+/* v422: resztki zieleni w trybie sędziego (wynik na żywo, serwis, losowanie, okna) */
+.app--referee .set-play__side--a { border-color: rgba(96, 165, 250, 0.35); }
+.app--referee .set-play__serve-mark { box-shadow: 0 0 0 1.5px rgba(96, 165, 250, 0.75); }
+.app--referee .set-play__shuttle, .app--referee .set-play__serve-mark svg { color: #60a5fa; }
+.app--referee .match-hero[data-phase="live"] { --hero-phase: rgba(96, 165, 250, 0.6); }
+.app--referee .match-hero__pts { background: rgba(96, 165, 250, 0.14); border-color: rgba(96, 165, 250, 0.45); color: #60a5fa; }
+.app--referee .set-row--live,
+.app--referee .match-page .set-row--live { border-color: rgba(96, 165, 250, 0.6); background: rgba(96, 165, 250, 0.06); }
+body.referee-ui .serve-picker__choice:hover:not(:disabled) { border-color: rgba(96, 165, 250, 0.55); background: rgba(96, 165, 250, 0.08); }
+body.referee-ui .serve-picker__choice--selected { border-color: rgba(96, 165, 250, 0.65); background: rgba(96, 165, 250, 0.1); }
+body.referee-ui .serve-picker__choice--drawing { border-color: rgba(96, 165, 250, 0.85); background: rgba(96, 165, 250, 0.16); box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.25); }
+.app-confirm--referee .btn--danger { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: #93c5fd; }

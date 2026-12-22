@@ -175,7 +175,14 @@ function isAssignedReferee(m) {
 
 function hasActiveReferee(m) {
   if (!m || m.status !== 'active') return false;
+  if (m.refereePlayerId && isRefereePlayingInMatch(m)) return false;
   return !!(m.refereePlayerId || m.refereeGuest);
+}
+
+/** v422: nie można jednocześnie grać i sędziować — grający zawsze wpisuje wynik w zwykłym widoku. */
+function isRefereePlayingInMatch(m) {
+  if (!m?.refereePlayerId) return false;
+  return getMatchPlayerIds(m).some(id => Number(id) === Number(m.refereePlayerId));
 }
 
 function isRefereeLinkSessionForMatch(matchId) {
@@ -253,7 +260,7 @@ function isRefereeFlowActive() {
   }
   const m = matches.find(x => x.id === id);
   if (!m) return false;
-  return isMatchActive(m) && !isMatchEditMode(m) && isAssignedReferee(m);
+  return isMatchActive(m) && !isMatchEditMode(m) && isAssignedReferee(m) && !isMatchParticipant(m);
 }
 
 function reconcileRefereeSession() {
@@ -315,8 +322,9 @@ function isMatchRefereeMode(m) {
   if (!id) return false;
   const match = m ?? matches.find(x => x.id === id);
   if (!match) return false;
+  if (isMatchParticipant(match)) return false; // v422: grający nigdy nie jest sędzią swojego meczu
   if (hasRefereeLinkForMatch(match)) return true;
-  return isAssignedReferee(match);
+  return isAssignedReferee(match) && !isRefereePlayingInMatch(match);
 }
 
 function canRefereeControlMatch(m) {
@@ -1778,6 +1786,7 @@ function syncBottomNav() {
   document.getElementById('app')?.classList.toggle('app--spectator', spectator);
   document.getElementById('app')?.classList.toggle('app--match-spectator', matchSpectator);
   document.getElementById('app')?.classList.toggle('app--referee', refereeLocked);
+  document.body.classList.toggle('referee-ui', refereeLocked); // v422: okna montowane w body też na niebiesko
   // v391: w trybie sędziego zamiast zakładek — niebieski kafelek „Tryb sędziego”
   const nav = document.querySelector('.bottom-nav');
   // v420: kafelek = duży przycisk „Zrezygnuj z sędziowania” (gdy mecz trwa); inaczej sam napis
@@ -11156,7 +11165,7 @@ function renderFormCard(sideOf) {
     <div class="profile-card form-card">
       <span class="rival-card__head">
         <span class="rival-card__title">Forma</span>
-        <span class="rival-card__season">od najnowszego</span>
+        <span class="rival-card__season">5 ostatnich meczów</span>
       </span>
       <span class="rival-card__recent" aria-label="Ostatnie wyniki">${res.map(x => `<button type="button" class="rival-card__res rival-card__res--${x.r} form-card__res" data-action="open-form-match" data-form-match-id="${x.id}" aria-label="Mecz ${x.mine}:${x.opp}">${x.mine}:${x.opp}</button>`).join('')}</span>
     </div>`;
@@ -19446,7 +19455,9 @@ function appAlert(message, type = 'error', title = null) {
 function mountAppConfirmOverlay() {
   let el = document.getElementById('app-confirm');
   if (!el && pendingConfirm) {
-    const { title, message, confirmLabel, cancelLabel, danger, tone } = pendingConfirm;
+    const { title, message, confirmLabel, cancelLabel, danger } = pendingConfirm;
+    // v422: w trybie sędziego każde okno potwierdzenia jest niebieskie
+    const tone = pendingConfirm.tone || (document.body.classList.contains('referee-ui') ? 'referee' : '');
     el = document.createElement('div');
     el.id = 'app-confirm';
     el.className = `app-confirm${tone ? ` app-confirm--${tone}` : ''}`;
