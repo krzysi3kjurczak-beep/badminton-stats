@@ -1325,7 +1325,10 @@ function mergePlanNotifications(local, remote) {
     }
     // v375: przeczytane / nieprzeczytane / usunięte — wygrywa późniejszy znacznik z obu stron
     const latest = k => Math.max(n[k] || 0, prev[k] || 0) || null;
-    const marks = { readAt: latest('readAt'), unreadAt: latest('unreadAt'), deletedAt: latest('deletedAt'), heartAt: latest('heartAt') };
+    const marks = { readAt: latest('readAt'), unreadAt: latest('unreadAt'), deletedAt: latest('deletedAt'), heartAt: latest('heartAt'), reactedAt: latest('reactedAt') };
+    // v382: reakcja (serduszko / oklaski) z tej strony, która zareagowała
+    const reaction = (n.reactedAt || 0) >= (prev.reactedAt || 0) ? (n.reaction || prev.reaction) : (prev.reaction || n.reaction);
+    if (reaction) marks.reaction = reaction;
     const pushRelayedAt = n.pushRelayedAt || prev.pushRelayedAt || undefined;
     const merged = (n.createdAt || 0) >= (prev.createdAt || 0) ? { ...n, ...marks } : { ...prev, ...marks };
     if (pushRelayedAt) merged.pushRelayedAt = pushRelayedAt;
@@ -3493,22 +3496,44 @@ document.addEventListener('click', e => {
   render();
 });
 
-/** v380: serduszko od adresata „koniec na dziś” → powiadomienie dla wysyłającego. */
-function canHeartNotif(n) {
-  return !!n && (n.type === 'personal_done' || n.type === 'personal_more') && planPlayerIdEq(n.playerId, userSession.playerId) && !!n.fromPlayerId;
+/** v382: reakcje bliskiej osoby (serduszko albo oklaski, jedna) na każde powiadomienie osobiste. */
+const PERSONAL_REACTIONS = {
+  heart: { emoji: '❤️', label: 'Wyślij serduszko', toast: 'Wysłano serduszko ❤️' },
+  clap: { emoji: '👏', label: 'Wyślij oklaski', toast: 'Wysłano oklaski 👏' },
+};
+const CLAP_ICON = '<span class="notif-react__emoji" aria-hidden="true">👏</span>';
+
+function canReactNotif(n) {
+  return !!n && isPersonalNotifType(n.type) && !['personal_heart', 'personal_sent', 'personal_reaction'].includes(n.type)
+    && planPlayerIdEq(n.playerId, userSession.playerId) && !!n.fromPlayerId;
 }
 
-function sendPersonalHeart(notifId) {
+function getNotifReaction(n) {
+  return n?.reaction || (n?.heartAt ? 'heart' : null);
+}
+
+function sendPersonalReaction(notifId, kind = 'heart') {
   const n = planNotifications.find(x => Number(x.id) === Number(notifId));
-  if (!canHeartNotif(n) || n.heartAt) return false;
-  n.heartAt = Date.now();
-  if (!isNotifRead(n)) n.readAt = n.heartAt;
+  if (!PERSONAL_REACTIONS[kind] || !canReactNotif(n) || getNotifReaction(n)) return false;
+  n.reaction = kind;
+  n.reactedAt = Date.now();
+  if (!isNotifRead(n)) n.readAt = n.reactedAt;
   queueLeagueNotification({
-    playerIds: [n.fromPlayerId], type: 'personal_heart', matchId: n.matchId, fromPlayerId: userSession.playerId,
-    dedupeKey: `pers-heart-${n.id}`, meta: { v: Math.floor(Math.random() * 60) },
+    playerIds: [n.fromPlayerId], type: 'personal_reaction', matchId: n.matchId, fromPlayerId: userSession.playerId,
+    dedupeKey: `pers-react-${n.id}`, meta: { r: kind, src: n.type, v: Math.floor(Math.random() * 60) },
   });
-  showToast('Wysłano serduszko ❤️', 'success');
+  showToast(PERSONAL_REACTIONS[kind].toast, 'success');
   return true;
+}
+
+function renderNotifReactions(n) {
+  const chosen = getNotifReaction(n);
+  const btn = kind => {
+    const icon = kind === 'heart' ? HEART_ICON : CLAP_ICON;
+    if (chosen && chosen !== kind) return '';
+    return `<span class="notif-react notif-react--${kind}${chosen === kind ? ' notif-react--sent' : ''}" role="button" tabindex="0" data-action="notif-react" data-react="${kind}" data-notif-id="${n.id}" aria-label="${chosen ? 'Wysłano' : PERSONAL_REACTIONS[kind].label}">${icon}</span>`;
+  };
+  return `<span class="notif-reacts">${btn('heart')}${btn('clap')}</span>`;
 }
 
 const PERSONAL_TEXTS = {
@@ -3521,6 +3546,7 @@ const PERSONAL_TEXTS = {
   personal_match_draw: { title: '🤝 Remis', texts: ['{N} zremisował {s}. Ani smutny, ani wesoły.'] },
   personal_achievement: { title: '🎖️ {N} ma nowe osiągnięcie', texts: ['{N} zdobył: {a}. Pochwal go!'] },
   personal_more: { title: '🏸 {N} jednak grał dalej', texts: ['{N} nie mógł się powstrzymać i zagrał jeszcze {c}. {b} Prawdziwy zapaleniec!', 'Jeszcze {c}! {N} ma niespożytą energię. {b}', '{N} dorzucił jeszcze {c}. {b} Teraz już naprawdę wraca.'] },
+  personal_reaction: { title: '{R}', texts: ['{RT}'] },
   personal_heart: { title: '❤️ {N} przesyła serduszko', texts: ['{N} przesyła Ci serduszko za dzisiejszą grę.', '{N} kibicuje Ci z daleka ❤️', 'Serduszko od: {N}. Ktoś jest z Ciebie dumny.'] },
   personal_sent: { title: '💌 Powiadomienie wysłane', texts: ['{T} {wie}, że {k}.'] },
 };
@@ -3548,6 +3574,14 @@ function getPersonalNotificationCopy(n) {
     .replace('{wie}', (meta.to || []).length > 1 ? 'wiedzą' : 'wie')
     .replace('{k}', meta.more ? 'grałeś jeszcze dalej' : 'na dziś koniec gry')
     .replace('{a}', a ? `${a.icon} ${a.title}` : 'nową odznakę');
+  if (n.type === 'personal_reaction') {
+    const clap = meta.r === 'clap';
+    const pool = clap
+      ? ['{N} bije Ci brawo!', '{N} klaszcze z daleka. Brawo Ty!', 'Oklaski od: {N}. Tak trzymaj!']
+      : ['{N} przesyła Ci serduszko.', '{N} kibicuje Ci z daleka ❤️', 'Serduszko od: {N}. Ktoś jest z Ciebie dumny.'];
+    const body = fill(pool[(meta.v || 0) % pool.length]);
+    return { title: fill(clap ? '👏 {N} bije brawo' : '❤️ {N} przesyła serduszko'), body, bannerHtml: escAttr(body) };
+  }
   const text = n.type === 'personal_match_won' && meta.finally
     ? '{N} wreszcie wygrał! Mecz {s}.'
     : def.texts[(meta.v || 0) % def.texts.length];
@@ -4602,7 +4636,7 @@ function renderNotifCenterPanel() {
           <span class="notif-center__item-text">${copy.bannerHtml}</span>
           <span class="notif-center__item-time">${formatNotifRelativeTime(n.createdAt)}</span>
         </span>
-        ${canHeartNotif(n) && !notifListSelectMode ? `<span class="notif-heart${n.heartAt ? ' notif-heart--sent' : ''}" role="button" tabindex="0" data-action="notif-heart" data-notif-id="${n.id}" aria-label="${n.heartAt ? 'Serduszko wysłane' : 'Wyślij serduszko'}">${HEART_ICON}</span>` : ''}
+        ${canReactNotif(n) && !notifListSelectMode ? renderNotifReactions(n) : ''}
         ${read || notifListSelectMode ? '' : '<span class="notif-center__dot" aria-label="Nowe"></span>'}
       </button>`;
     }).join('')
@@ -4642,10 +4676,10 @@ function runEnvelopeAction(btn, fn) {
 }
 
 function handleNotifUiClick(e) {
-  const heart = e.target.closest('[data-action="notif-heart"]');
-  if (heart) {
+  const react = e.target.closest('[data-action="notif-react"]');
+  if (react) {
     e.stopPropagation();
-    if (sendPersonalHeart(heart.dataset.notifId)) refreshNotifCenterUi();
+    if (sendPersonalReaction(react.dataset.notifId, react.dataset.react)) refreshNotifCenterUi();
     return;
   }
   if (e.target.closest('[data-action="open-notif-float"]')) {
@@ -4928,24 +4962,27 @@ function parseNotifFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const id = parseInt(params.get('notif') || '', 10);
   if (!id) return;
-  if (params.get('heart') === '1') {
-    try { sessionStorage.setItem(PENDING_HEART_KEY, String(id)); } catch (_) {}
+  const react = params.get('react') || (params.get('heart') === '1' ? 'heart' : '');
+  if (react) {
+    try { sessionStorage.setItem(PENDING_HEART_KEY, `${id}:${react}`); } catch (_) {}
   }
   try { sessionStorage.setItem(PENDING_NOTIF_KEY, JSON.stringify({ id, at: Date.now() })); } catch (_) {}
   const url = new URL(window.location.href);
   url.searchParams.delete('notif');
   url.searchParams.delete('heart');
+  url.searchParams.delete('react');
   window.history.replaceState({}, document.title, url.pathname + url.search);
 }
 
 const PENDING_HEART_KEY = 'badminton-pending-heart';
 
 function resolvePendingHeart() {
-  const id = Number(sessionStorage.getItem(PENDING_HEART_KEY) || 0);
+  const [rawId, kind = 'heart'] = String(sessionStorage.getItem(PENDING_HEART_KEY) || '').split(':');
+  const id = Number(rawId || 0);
   if (!id || !userSession.loggedIn || userSession.playerId == null) return;
   if (!planNotifications.some(x => Number(x.id) === id)) return;
   sessionStorage.removeItem(PENDING_HEART_KEY);
-  sendPersonalHeart(id);
+  sendPersonalReaction(id, kind);
   render();
 }
 
@@ -4960,8 +4997,8 @@ function resolvePendingNotifOpen() {
 }
 
 navigator.serviceWorker?.addEventListener('message', e => {
-  if (e.data?.type === 'heart-notif' && e.data.notifId) {
-    try { sessionStorage.setItem(PENDING_HEART_KEY, String(e.data.notifId)); } catch (_) {}
+  if ((e.data?.type === 'heart-notif' || e.data?.type === 'react-notif') && e.data.notifId) {
+    try { sessionStorage.setItem(PENDING_HEART_KEY, `${e.data.notifId}:${e.data.react || 'heart'}`); } catch (_) {}
     resolvePendingHeart();
     return;
   }

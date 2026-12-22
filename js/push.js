@@ -65,8 +65,8 @@
       icon: 'icons/icon-192.png',
       badge: 'icons/icon-192.png',
       data,
-      actions: data.notifType === 'personal_done' || data.notifType === 'personal_more'
-        ? [{ action: 'heart', title: '❤️ Wyślij serduszko' }] : [],
+      actions: String(data.notifType || '').startsWith('personal_') && !['personal_heart', 'personal_sent', 'personal_reaction'].includes(data.notifType)
+        ? [{ action: 'heart', title: '❤️ Serduszko' }, { action: 'clap', title: '👏 Oklaski' }] : [],
     });
     return true;
   }

@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v381';
+const CACHE = 'badminton-stats-v382';
 
 const ASSETS = [
   './',
@@ -66,8 +66,9 @@ self.addEventListener('push', event => {
       tag,
       data,
       // v380: odpowiedź serduszkiem prosto z powiadomienia „koniec na dziś”
-      actions: data.notifType === 'personal_done' || data.notifType === 'personal_more'
-        ? [{ action: 'heart', title: '❤️ Wyślij serduszko' }] : [],
+      // v382: reakcje bliskiej osoby na każde powiadomienie osobiste
+      actions: String(data.notifType || '').startsWith('personal_') && !['personal_heart', 'personal_sent', 'personal_reaction'].includes(data.notifType)
+        ? [{ action: 'heart', title: '❤️ Serduszko' }, { action: 'clap', title: '👏 Oklaski' }] : [],
     }),
   );
 });
@@ -79,13 +80,13 @@ self.addEventListener('notificationclick', event => {
   if (data.url) url = data.url;
   else if (data.planToken) url = new URL(`./?plan=${encodeURIComponent(data.planToken)}`, self.location).href;
   else if (data.matchId) url = new URL(`./?match=${data.matchId}`, self.location).href;
-  if (event.action === 'heart' && data.notifId) {
-    const heartUrl = new URL(`./?notif=${data.notifId}&heart=1`, self.location).href;
+  if ((event.action === 'heart' || event.action === 'clap') && data.notifId) {
+    const heartUrl = new URL(`./?notif=${data.notifId}&react=${event.action}`, self.location).href;
     event.waitUntil(
       clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
         const client = list.find(c => 'focus' in c);
         if (client) {
-          client.postMessage({ type: 'heart-notif', notifId: data.notifId });
+          client.postMessage({ type: 'react-notif', notifId: data.notifId, react: event.action });
           return client.focus();
         }
         if (clients.openWindow) return clients.openWindow(heartUrl);

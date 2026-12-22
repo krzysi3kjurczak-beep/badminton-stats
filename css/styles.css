@@ -9930,9 +9930,13 @@ button { font-family: inherit; }
 .personal-notify__tile--add { border-style: solid; border-color: rgba(244, 114, 182, 0.22); }
 .personal-notify__tile--empty { border-style: dashed; border-color: var(--personal-border); }
 
-/* v380: serduszko w powiadomieniu „koniec na dziś” */
-.notif-heart { flex-shrink: 0; display: flex; width: 38px; height: 38px; align-items: center; justify-content: center; border-radius: 50%; border: 1.5px solid var(--personal-border); color: var(--personal); background: var(--personal-bg); transition: transform .15s; }
-.notif-heart svg { width: 18px; height: 18px; }
-.notif-heart:active { transform: scale(0.88); }
-.notif-heart--sent { background: var(--personal); border-color: var(--personal); color: #fff; }
-.notif-heart--sent svg { fill: currentColor; }
+
+/* v382: reakcje — serduszko albo oklaski (jedna) */
+.notif-reacts { display: flex; gap: 6px; flex-shrink: 0; }
+.notif-react { display: flex; width: 36px; height: 36px; align-items: center; justify-content: center; border-radius: 50%; border: 1.5px solid var(--personal-border); color: var(--personal); background: var(--personal-bg); transition: transform .15s; }
+.notif-react svg { width: 17px; height: 17px; }
+.notif-react__emoji { font-size: 1.05rem; line-height: 1; filter: grayscale(0.35); }
+.notif-react:active { transform: scale(0.88); }
+.notif-react--sent { background: var(--personal); border-color: var(--personal); color: #fff; }
+.notif-react--sent svg { fill: currentColor; }
+.notif-react--sent .notif-react__emoji { filter: none; }
