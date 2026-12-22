@@ -17769,7 +17769,8 @@ function isInAppBrowser() {
 }
 
 function getAppShareUrl() {
-  return window.location.origin + window.location.pathname;
+  // v404: zawsze główny adres aplikacji (bez index.html), żeby link trafiał w zakres zainstalowanej aplikacji
+  return window.location.origin + window.location.pathname.replace(/index\.html$/i, '');
 }
 
 const AUTH_ICON_MAIL = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 6l-10 7L2 6"/></svg>`;
@@ -20668,7 +20669,7 @@ function isInviteInstallSkipped() {
 }
 
 function buildPendingInviteUrl() {
-  const base = window.location.origin + window.location.pathname;
+  const base = getAppShareUrl();
   const claim = getPendingGuestClaim();
   if (claim?.playerId && claim?.token) return `${base}?claim=${claim.playerId}&t=${encodeURIComponent(claim.token)}${claim.name ? `&n=${encodeURIComponent(claim.name)}` : ''}`;
   const join = getPendingJoinInvite();

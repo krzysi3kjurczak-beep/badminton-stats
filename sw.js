@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v403';
+const CACHE = 'badminton-stats-v404';
 
 const ASSETS = [
   './',
@@ -144,7 +144,7 @@ self.addEventListener('fetch', e => {
           }
           return res;
         })
-        .catch(() => caches.match(e.request))
+        .catch(() => caches.match(e.request, { ignoreSearch: e.request.mode === 'navigate' }))
     );
     return;
   }

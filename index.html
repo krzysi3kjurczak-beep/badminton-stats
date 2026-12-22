@@ -20,12 +20,12 @@
   <link rel="preload" as="image" href="icons/logo-hero.png?v=244" fetchpriority="high">
   <meta name="description" content="Statystyki meczów badmintonowych">
   <title>Badminton App</title>
-  <link rel="manifest" href="manifest.json?v=403">
-  <link rel="icon" href="favicon.ico?v=403" sizes="any">
-  <link rel="icon" href="icons/icon-32.png?v=403" type="image/png" sizes="32x32">
-  <link rel="icon" href="icons/icon-16.png?v=403" type="image/png" sizes="16x16">
-  <link rel="apple-touch-icon" href="icons/icon-180.png?v=403">
-  <link rel="stylesheet" href="css/styles.css?v=403">
+  <link rel="manifest" href="manifest.json?v=404">
+  <link rel="icon" href="favicon.ico?v=404" sizes="any">
+  <link rel="icon" href="icons/icon-32.png?v=404" type="image/png" sizes="32x32">
+  <link rel="icon" href="icons/icon-16.png?v=404" type="image/png" sizes="16x16">
+  <link rel="apple-touch-icon" href="icons/icon-180.png?v=404">
+  <link rel="stylesheet" href="css/styles.css?v=404">
 </head>
 <body>
   <div id="boot-cover" class="boot-cover" aria-hidden="true">
@@ -115,32 +115,25 @@
     </div>
   </div>
 
-  <script src="js/config.js?v=403"></script>
+  <script src="js/config.js?v=404"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/cloud.js?v=403"></script>
-  <script src="js/push.js?v=403"></script>
-  <script src="js/app.js?v=403"></script>
+  <script src="js/cloud.js?v=404"></script>
+  <script src="js/push.js?v=404"></script>
+  <script src="js/app.js?v=404"></script>
   <script>
-    const APP_CACHE_VER = '403';
+    const APP_CACHE_VER = '404';
     if ('caches' in window) {
       caches.keys().then(keys => keys
         .filter(k => k.startsWith('badminton-stats-') && k !== 'badminton-stats-v' + APP_CACHE_VER)
         .forEach(k => caches.delete(k)));
     }
     if ('serviceWorker' in navigator) {
-      const swUrl = 'sw.js?v=' + APP_CACHE_VER;
-      navigator.serviceWorker.getRegistrations().then(regs => {
-        regs.forEach(reg => reg.update());
-        const waiting = regs.map(r => r.waiting).find(Boolean);
-        if (waiting) waiting.postMessage({ type: 'SKIP_WAITING' });
-      });
-      navigator.serviceWorker.register(swUrl).catch(() => {});
-      let refreshing = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (refreshing) return;
-        refreshing = true;
-        window.location.reload();
-      });
+      // v404: bez przeładowania przy zmianie service workera. HTML, JS i CSS idą z sieci (network-first),
+      // więc strona i tak ma najnowszy kod. Dawniej update() starego adresu + register() nowego dawały
+      // dwie instalacje i dwa przeładowania — link do aplikacji otwierał się 3 razy.
+      navigator.serviceWorker.register('sw.js?v=' + APP_CACHE_VER).then(reg => {
+        if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }).catch(() => {});
     }
   </script>
 </body>
