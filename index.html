@@ -16,7 +16,7 @@
   <link rel="icon" href="icons/icon-32.png?v=244" type="image/png" sizes="32x32">
   <link rel="icon" href="icons/icon-16.png?v=244" type="image/png" sizes="16x16">
   <link rel="apple-touch-icon" href="icons/icon-180.png?v=244">
-  <link rel="stylesheet" href="css/styles.css?v=368">
+  <link rel="stylesheet" href="css/styles.css?v=369">
 </head>
 <body>
   <div id="boot-cover" class="boot-cover" aria-hidden="true">
@@ -63,15 +63,15 @@
 
     <nav class="bottom-nav" aria-label="Główna nawigacja">
       <button class="bottom-nav__item bottom-nav__item--active" data-tab="stats" type="button">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-6M22 20V8"/></svg>
+        <svg width="26" height="26" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><rect x="3" y="14" width="6" height="11" rx="1.8" opacity=".45"/><rect x="11" y="4" width="6" height="21" rx="1.8"/><rect x="19" y="9" width="6" height="16" rx="1.8" opacity=".7"/></svg>
         <span>Statystyki</span>
       </button>
       <button class="bottom-nav__item" data-tab="matches" type="button">
-        <span class="bottom-nav__icon bottom-nav__icon--matches" aria-hidden="true"></span>
+        <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true"><g transform="rotate(40 14 15.5)" opacity=".5"><ellipse cx="14" cy="6.8" rx="4.6" ry="5.6" fill="currentColor" fill-opacity=".3" stroke="currentColor" stroke-width="2"/><path d="M14 12.6V18" stroke="currentColor" stroke-width="1.8"/><path d="M14 19v7.5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></g><g transform="rotate(-40 14 15.5)"><ellipse cx="14" cy="6.8" rx="4.6" ry="5.6" fill="currentColor" fill-opacity=".3" stroke="currentColor" stroke-width="2"/><path d="M14 12.6V18" stroke="currentColor" stroke-width="1.8"/><path d="M14 19v7.5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></g></svg>
         <span>Mecze</span>
       </button>
       <button class="bottom-nav__item" data-tab="players" type="button">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+        <svg width="26" height="26" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><g opacity=".5"><circle cx="20" cy="9.5" r="3.6"/><path d="M20 15c3.6 0 6 2.9 6 7a1.2 1.2 0 01-1.2 1.2h-4.3c0-3.5-.9-6-2.7-7.7.7-.3 1.400-.5 2.200-.5z"/></g><circle cx="10.5" cy="8" r="4.5"/><path d="M2 23c0-5 3.5-8.5 8.5-8.5S19 18 19 23a1.5 1.5 0 01-1.5 1.5h-14A1.5 1.5 0 012 23z"/></svg>
         <span>Zawodnicy i drużyny</span>
       </button>
     </nav>
@@ -97,13 +97,13 @@
     </div>
   </div>
 
-  <script src="js/config.js?v=368"></script>
+  <script src="js/config.js?v=369"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/cloud.js?v=368"></script>
-  <script src="js/push.js?v=368"></script>
-  <script src="js/app.js?v=368"></script>
+  <script src="js/cloud.js?v=369"></script>
+  <script src="js/push.js?v=369"></script>
+  <script src="js/app.js?v=369"></script>
   <script>
-    const APP_CACHE_VER = '368';
+    const APP_CACHE_VER = '369';
     if ('caches' in window) {
       caches.keys().then(keys => keys
         .filter(k => k.startsWith('badminton-stats-') && k !== 'badminton-stats-v' + APP_CACHE_VER)

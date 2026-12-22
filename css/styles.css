@@ -807,22 +807,8 @@ body {
   position: relative;
 }
 
-.bottom-nav__item svg,
-.bottom-nav__item .bottom-nav__icon {
+.bottom-nav__item svg {
   transition: transform 0.2s;
-}
-
-.bottom-nav__icon {
-  display: block;
-  width: 24px;
-  height: 24px;
-  flex-shrink: 0;
-  background: currentColor;
-}
-
-.bottom-nav__icon--matches {
-  -webkit-mask: url('../icons/tab-matches.png') center / contain no-repeat;
-  mask: url('../icons/tab-matches.png') center / contain no-repeat;
 }
 
 .bottom-nav__item--active {
@@ -11032,3 +11018,22 @@ select.profile-card__input {
 .personal-notify .security-row { padding: 0 0 14px; }
 .personal-notify .security-row__icon { width: 24px; height: 24px; background: none; }
 .personal-notify__select { display: block; }
+
+/* v369: konfrontacja — drużyna bez własnego zdjęcia (dwa awatary) mieści się w swojej połowie */
+.h2h-hero { align-items: start; --h2h-av: min(84px, 21vw); --h2h-duo: min(50px, 13vw); }
+.h2h-hero__center { min-height: var(--h2h-av); justify-content: center; }
+.h2h-hero__side .match-card__avatars { height: var(--h2h-av); align-items: center; justify-content: center; flex-shrink: 0; }
+.h2h-hero .avatar-lg, .h2h-hero .avatar-frame.avatar-lg { width: var(--h2h-av); height: var(--h2h-av); --avatar-size: var(--h2h-av); }
+.h2h-hero .match-card__avatars--overlap .avatar-lg,
+.h2h-hero .match-card__avatars--overlap .avatar-frame.avatar-lg { width: var(--h2h-duo); height: var(--h2h-duo); --avatar-size: var(--h2h-duo); font-size: 1rem; }
+.h2h-hero .match-card__avatars--overlap .match-card__avatar-slot:not(:first-child) { margin-left: -10px; }
+
+/* v369: kłódki; jedna czcionka we wszystkich przyciskach */
+button { font-family: inherit; }
+.lock-icon__shackle { transform-box: view-box; transform-origin: 8px 11px; }
+.lock-icon--open .lock-icon__shackle { transform: rotate(-28deg); }
+.lock-icon--move .lock-icon__shackle { animation: lock-close 0.3s ease-in; }
+.lock-icon--open.lock-icon--move .lock-icon__shackle { animation: lock-open 0.35s cubic-bezier(0.3, 1.6, 0.6, 1); }
+@keyframes lock-open { from { transform: rotate(0deg); } to { transform: rotate(-28deg); } }
+@keyframes lock-close { from { transform: rotate(-28deg); } to { transform: rotate(0deg); } }
+@media (prefers-reduced-motion: reduce) { .lock-icon__shackle { animation: none !important; } }

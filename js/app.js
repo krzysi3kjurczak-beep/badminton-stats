@@ -15613,7 +15613,7 @@ function renderH2HSharedTeamsComparison(tA, tB, sharedIds) {
       })}
       <div class="h2h-shared">
         <span class="h2h-shared__avatars">${sharedIds.map(id => renderAvatarHtml(getPlayerName(id), getPlayerAvatarUrl(id), 'avatar-sm')).join('')}</span>
-        <p class="h2h-shared__text"><strong>${who}</strong> gra w obu drużynach, więc te pary nigdy się nie zmierzą. Porównujemy ich mecze z innymi.</p>
+        <p class="h2h-shared__text"><strong>${who}</strong> jest w obu drużynach, więc nie mogą zagrać przeciwko sobie. Poniżej porównanie ich statystyk.</p>
       </div>
       ${played
         ? renderH2HComparisonStats(a, b, { scope: 'h2h-team', pointsLabel: 'Punkty w deblu', separate: true })
@@ -18099,7 +18099,20 @@ function renderDangerSecondFactorFields(prefix, { provider, cloudUser, bioReady 
 
 // ===== v359: panel admina (tylko konto admina, odblokowanie PIN-em) =====
 const ADMIN_SAFE_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4"/><path d="M12 8v1M12 15v1M8 12h1M15 12h1"/><path d="M6 21v1M18 21v1"/></svg>';
-const ADMIN_LOCK_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>';
+/** v369: kłódka otwarta / zamknięta; `move` = pałąk właśnie się otwiera albo zamyka. */
+function renderLockIcon(open, { size = 20, move = false } = {}) {
+  return `<svg class="lock-icon${open ? ' lock-icon--open' : ''}${move ? ' lock-icon--move' : ''}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path class="lock-icon__shackle" d="M8 11V7a4 4 0 018 0v4"/><rect x="5" y="11" width="14" height="10" rx="2"/></svg>`;
+}
+const LOCK_MOVE_MS = 350;
+let adminUnlockedAt = 0;
+let pinIconState = null;
+let pinIconChangedAt = 0;
+
+function renderPinLockIcon(pinOn) {
+  if (pinIconState !== null && pinIconState !== pinOn) pinIconChangedAt = Date.now();
+  pinIconState = pinOn;
+  return renderLockIcon(!pinOn, { move: Date.now() - pinIconChangedAt < LOCK_MOVE_MS });
+}
 const ADMIN_TRASH_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>';
 
 function renderAdminPanel() {
@@ -18112,7 +18125,7 @@ function renderAdminPanel() {
           <span class="admin-panel__title">Panel admina</span>
           <span class="admin-panel__sub">Zablokowany</span>
         </span>
-        <span class="admin-panel__lock">${ADMIN_LOCK_ICON}</span>
+        <span class="admin-panel__lock">${renderLockIcon(false)}</span>
       </button>`;
   }
   const deletable = players
@@ -18127,7 +18140,7 @@ function renderAdminPanel() {
           <span class="admin-panel__title">Panel admina</span>
           <span class="admin-panel__sub">Odblokowany</span>
         </span>
-        <button class="admin-panel__relock" data-action="admin-lock" type="button" aria-label="Zablokuj">${ADMIN_LOCK_ICON}</button>
+        <button class="admin-panel__relock" data-action="admin-lock" type="button" aria-label="Zablokuj">${renderLockIcon(true, { move: Date.now() - adminUnlockedAt < LOCK_MOVE_MS })}</button>
       </div>
       <button class="admin-action" data-action="admin-backup" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
@@ -18210,6 +18223,7 @@ async function executeAdminUnlock(useBiometric) {
   try {
     await verifySecurityAction({ pinInputId: 'admin-unlock-pin', useBiometric });
     adminPanelUnlocked = true;
+    adminUnlockedAt = Date.now();
     adminUnlockOpen = false;
   } catch (err) {
     adminUnlockError = err.message || 'Nieprawidłowy PIN';
@@ -18251,8 +18265,10 @@ document.addEventListener('click', e => {
   } else if (action === 'admin-unlock-biometric') {
     void executeAdminUnlock(true);
   } else if (action === 'admin-lock') {
+    // najpierw kłódka się zamyka, potem znika panel
+    el.innerHTML = renderLockIcon(false, { move: true });
     adminPanelUnlocked = false;
-    render();
+    setTimeout(render, LOCK_MOVE_MS);
   } else if (action === 'admin-backup') {
     if (adminPanelUnlocked) downloadLeagueBackup();
   } else if (action === 'admin-archive-open') {
@@ -18418,7 +18434,7 @@ function renderSecurityCard(cloudUser) {
         <button class="security-row__btn" data-action="open-change-google" type="button">Zmień</button>
       </div>` : ''}
       <div class="security-row">
-        <span class="security-row__icon">${AUTH_ICON_LOCK}</span>
+        <span class="security-row__icon">${renderPinLockIcon(pinOn)}</span>
         <span class="security-row__text">
           <span class="security-row__title">PIN</span>
           <span class="security-row__sub">${pinOn ? 'Ustawiony' : 'Ustaw — potrzebny do usuwania drużyn i zawodników'}</span>
