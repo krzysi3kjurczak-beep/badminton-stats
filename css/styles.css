@@ -10263,3 +10263,5 @@ body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area
 /* v411: nic nie może poszerzyć strony w bok — inaczej telefon przesuwa dolne menu (np. w rankingu drużyn) */
 html, body { overflow-x: clip; }
 @supports not (overflow: clip) { html { overflow-x: hidden; } }
+.form-card__res { border: 0; cursor: pointer; font-family: inherit; }
+.form-card__res:active { transform: scale(0.94); }

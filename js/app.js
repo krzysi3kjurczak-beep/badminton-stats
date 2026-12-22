@@ -11069,7 +11069,7 @@ function renderFormCard(sideOf) {
     const side = sideOf(m);
     const mine = side === 'A' ? m.scoreA : m.scoreB;
     const opp = side === 'A' ? m.scoreB : m.scoreA;
-    return { mine, opp, r: mine > opp ? 'w' : mine < opp ? 'l' : 'd' };
+    return { id: m.id, mine, opp, r: mine > opp ? 'w' : mine < opp ? 'l' : 'd' };
   });
   return `
     <div class="profile-card form-card">
@@ -11077,7 +11077,7 @@ function renderFormCard(sideOf) {
         <span class="rival-card__title">Forma</span>
         <span class="rival-card__season">od najnowszego</span>
       </span>
-      <span class="rival-card__recent" aria-label="Ostatnie wyniki">${res.map(x => `<span class="rival-card__res rival-card__res--${x.r}" title="${x.mine}:${x.opp}">${x.mine}:${x.opp}</span>`).join('')}</span>
+      <span class="rival-card__recent" aria-label="Ostatnie wyniki">${res.map(x => `<button type="button" class="rival-card__res rival-card__res--${x.r} form-card__res" data-action="open-form-match" data-form-match-id="${x.id}" aria-label="Mecz ${x.mine}:${x.opp}">${x.mine}:${x.opp}</button>`).join('')}</span>
     </div>`;
 }
 
@@ -15852,7 +15852,7 @@ function renderMatchDetailPage(rawM) {
           </span>` : `
           <button class="back-btn" data-action="close-match" type="button">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>
-            Mecze
+            ${formReturnLabel(m)}
           </button>`}
           ${editable && (finished || canDeleteMatch(m)) ? `
           <div class="match-page__toolbar">
@@ -15907,7 +15907,40 @@ function renderMatchDetailPage(rawM) {
   `;
 }
 
+/** v411: mecz otwarty z karty Forma — „wstecz” wraca do profilu zawodnika / drużyny. */
+let formReturn = null;
+let pendingFormReturn = null;
+
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-action="open-form-match"]');
+  if (!b) return;
+  e.stopPropagation();
+  const id = Number(b.dataset.formMatchId);
+  if (!matches.some(m => Number(m.id) === id)) return;
+  pendingFormReturn = { matchId: id, tab: currentTab, playerId: openPlayerId, teamId: openTeamId, rosterTab: playersRosterTab, scroll: window.scrollY };
+  openMatch(id);
+}, true);
+
+function formReturnLabel(m) {
+  const r = formReturn && Number(formReturn.matchId) === Number(m?.id) ? formReturn : null;
+  if (!r) return 'Mecze';
+  if (r.teamId != null) return escAttr(getTeam(r.teamId)?.name || 'Drużyna');
+  if (r.playerId != null) return escAttr(getPlayerName(r.playerId));
+  return 'Wróć';
+}
+
+function restoreFormReturn(r) {
+  currentTab = r.tab;
+  openPlayerId = r.playerId;
+  openTeamId = r.teamId;
+  playersRosterTab = r.rosterTab;
+  render();
+  requestAnimationFrame(() => window.scrollTo(0, r.scroll || 0));
+}
+
 function openMatch(id) {
+  formReturn = pendingFormReturn && Number(pendingFormReturn.matchId) === Number(id) ? pendingFormReturn : null;
+  pendingFormReturn = null;
   const refereeSessionId = getRefereeSession()?.matchId;
   if (refereeSessionId && refereeSessionId !== id && isRefereeLinkSession()) {
     showToast('Jesteś sędzią innego meczu — otwórz link sędziowski ponownie', 'warn');
@@ -15953,8 +15986,11 @@ function closeMatch() {
   if (isRefereeUiLocked()) return;
   const refereeId = getRefereeTargetMatchId();
   if (refereeId && openMatchId === refereeId && isRefereeLinkSession()) clearRefereeSession();
+  const back = formReturn && Number(formReturn.matchId) === Number(openMatchId) ? formReturn : null;
+  formReturn = null;
   resetMatchView();
   clearMatchFormOverlays();
+  if (back) { restoreFormReturn(back); return; }
   render();
 }
 
@@ -20612,7 +20648,8 @@ function updateProfileNotificationsCardDOM() {
 function renderProfileNotificationsCard() {
   const push = isPushDeliveryOn();
   const prefs = normalizeNotificationPrefs(userSession.notificationPrefs);
-  const showPrefs = notifManageOpen ?? push;
+  // v411: wyłączone powiadomienia na telefon = lista rodzajów schowana
+  const showPrefs = push && (notifManageOpen ?? true);
   return `
       <div class="profile-card profile-card--notifications">
         <div class="security-row security-row--head">
@@ -20623,10 +20660,10 @@ function renderProfileNotificationsCard() {
           </span>
           ${renderUiSwitch({ on: push, action: 'toggle-notif-push', label: 'Powiadomienia na telefon' })}
         </div>
-        <button class="profile-notif-kinds${showPrefs ? ' profile-notif-kinds--open' : ''}" data-action="open-notif-manage" type="button" aria-expanded="${showPrefs ? 'true' : 'false'}">
+        ${push ? `<button class="profile-notif-kinds${showPrefs ? ' profile-notif-kinds--open' : ''}" data-action="open-notif-manage" type="button" aria-expanded="${showPrefs ? 'true' : 'false'}">
           <span>Rodzaje powiadomień</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
+        </button>` : ''}
         ${showPrefs ? getVisibleNotificationPrefGroups().map(g => `
         <div class="security-row security-row--sub">
           <span class="security-row__text">
@@ -23347,7 +23384,19 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="toggle-notif-push"]')) {
-    void setPushDelivery(!isPushDeliveryOn()).then(() => updateProfileNotificationsCardDOM());
+    // v411: wyłącz/włącz razem wszystkie rodzaje (poza osobistymi) i schowaj/pokaż listę
+    const on = !isPushDeliveryOn();
+    void setPushDelivery(on).then(() => {
+      if (isPushDeliveryOn() === on) {
+        userSession.notificationPrefs = normalizeNotificationPrefs(userSession.notificationPrefs);
+        NOTIFICATION_PREF_GROUPS.forEach(g => { userSession.notificationPrefs[g.key] = on; });
+        notifManageOpen = on ? true : null;
+        syncNotificationPrefsToPlayer();
+        saveState({ immediatePush: true });
+        updateHeaderNotifBtn();
+      }
+      updateProfileNotificationsCardDOM();
+    });
     return;
   }
 
