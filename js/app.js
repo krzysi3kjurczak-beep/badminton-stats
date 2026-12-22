@@ -428,7 +428,7 @@ function profileRenderKey(html) {
     .replace(/<img [^>]*class="[^"]*avatar[^"]*"[^>]*>/g, m => m.replace(/\?[^"]*"/, '"'));
 }
 const OPEN_PROFILE_AFTER_LOGIN_KEY = 'badminton-open-profile-after-login';
-let notifManageOpen = false;
+let notifManageOpen = null; // null = domyślnie: rozwinięte, gdy powiadomienia na telefon są włączone
 let loginSettingsError = '';
 let pinSetupOpen = false;
 let pinSetupError = '';
@@ -3273,15 +3273,11 @@ const NOTIFICATION_PREF_GROUPS = [
   { key: 'reminders', label: 'Przypomnienia o grach', desc: 'Dzień i 2 godziny przed zaplanowaną grą' },
   { key: 'matches', label: 'Mecze', desc: 'Wyniki Twoich meczów i sędziowanie' },
   { key: 'progress', label: 'Osiągnięcia i ranking', desc: 'Nowe odznaki i awans w rankingu' },
-  { key: 'personal', label: 'Bliscy', desc: 'Jak idzie bliskiej Ci osobie i reakcje na Twoje powiadomienia' },
 ];
 
 /** „Bliscy” widzi ktoś, kogo inny zawodnik wybrał na odbiorcę, albo kto sam wysyła powiadomienia osobiste. */
 function getVisibleNotificationPrefGroups() {
-  const me = userSession.playerId;
-  return NOTIFICATION_PREF_GROUPS.filter(g => g.key !== 'personal'
-    || getCurrentPlayer()?.personalNotify?.on
-    || players.some(p => p.personalNotify?.on && getPersonalRecipients(p.personalNotify).some(id => planPlayerIdEq(id, me))));
+  return NOTIFICATION_PREF_GROUPS;
 }
 
 const NOTIFICATION_TYPE_CATEGORIES = {
@@ -3351,7 +3347,9 @@ function getNotificationPrefsForPlayer(playerId) {
 }
 
 function isNotificationCategoryEnabled(type, prefs) {
-  const cat = isPersonalNotifType(type) ? 'personal' : NOTIFICATION_TYPE_CATEGORIES[type] || 'games';
+  // v393: powiadomień od bliskich nie da się wyłączyć — o tym decyduje osoba, która je wysyła
+  if (isPersonalNotifType(type)) return true;
+  const cat = NOTIFICATION_TYPE_CATEGORIES[type] || 'games';
   if (cat === 'referee') return true;
   return prefs[cat] !== false;
 }
@@ -3877,7 +3875,7 @@ function renderPersonalNotifySection() {
             <span class="personal-notify__icon" aria-hidden="true">+</span><span>Dodaj</span>
           </button>`;
   return `
-        <div class="personal-notify${cfg.on ? ' personal-notify--on' : ''}">
+        <div class="profile-card personal-notify${cfg.on ? ' personal-notify--on' : ''}">
           <div class="security-row">
             <span class="security-row__icon">${HEART_ICON}</span>
             <span class="security-row__text">
@@ -4651,7 +4649,9 @@ function enableInAppNotificationsOnly() {
 async function setPushDelivery(on) {
   const prefs = normalizeNotificationPrefs(userSession.notificationPrefs);
   if (on) {
-    userSession.notificationPrefs = { ...prefs, push: true };
+    const allOn = Object.fromEntries(NOTIFICATION_PREF_GROUPS.map(g => [g.key, true]));
+    userSession.notificationPrefs = { ...prefs, ...allOn, push: true };
+    notifManageOpen = null;
     const ok = await enableAppNotifications();
     if (!ok) {
       userSession.notificationPrefs = { ...normalizeNotificationPrefs(userSession.notificationPrefs), push: false };
@@ -4671,7 +4671,7 @@ async function setPushDelivery(on) {
 
 async function disableAppNotifications() {
   userSession.notifications = false;
-  notifManageOpen = false;
+  notifManageOpen = null;
   if (typeof BadmintonPush !== 'undefined') {
     await BadmintonPush.unsubscribePush().catch(() => {});
   }
@@ -17787,9 +17787,14 @@ async function captureAppViewRaw(lib) {
     cacheBust: false,
     imagePlaceholder: SHOT_BLANK,
     style: { margin: '0', marginTop: `${-y}px`, height: `${document.documentElement.scrollHeight}px` },
-    filter: node => !(node.dataset?.shotSkip || node.id === 'toast' || node.id === 'app-tour' || node.id === 'shot-float' || node.id === 'shot-gallery' || node.id === 'shot-flash'),
+    filter: node => !(node.dataset?.shotSkip || SHOT_SKIP_IDS.includes(node.id)
+      || (node.classList && SHOT_SKIP_CLASSES.some(c => node.classList.contains(c)))),
   });
 }
+
+// v393: w zrzucie bez dolnego menu i pływających przycisków (plus, komunikaty)
+var SHOT_SKIP_IDS = ['toast', 'app-tour', 'shot-float', 'shot-gallery', 'shot-flash', 'fab-anchor', 'referee-ask'];
+var SHOT_SKIP_CLASSES = ['bottom-nav', 'fab-anchor', 'fab', 'fab-menu'];
 
 async function saveShotToDevice(blob, name) {
   const file = new File([blob], name, { type: 'image/png' });
@@ -17840,8 +17845,21 @@ async function storeShot(blob, name) {
   return shot;
 }
 
+var shotFloatTimer = null;
+
+function hideShotFloat(el, dir = 0) {
+  if (!el?.isConnected) return;
+  clearTimeout(shotFloatTimer);
+  el.style.transition = 'transform .22s ease, opacity .22s ease';
+  el.style.transform = dir ? `translate(calc(-50% + ${dir * 120}%), 0)` : '';
+  el.classList.remove('shot-float--visible');
+  setTimeout(() => el.remove(), 240);
+}
+
+/** v393: komunikat 8 s; przesunięcie w bok zrzuca go od razu (jak powiadomienie). */
 function showShotFloat(text, withView = true) {
   document.getElementById('shot-float')?.remove();
+  clearTimeout(shotFloatTimer);
   const el = document.createElement('div');
   el.id = 'shot-float';
   el.className = 'shot-float';
@@ -17849,10 +17867,31 @@ function showShotFloat(text, withView = true) {
   el.innerHTML = `<span>${escAttr(text)}</span>${withView ? '<button type="button" class="shot-float__btn" data-action="shot-gallery-open">Zobacz</button>' : ''}`;
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('shot-float--visible'));
-  setTimeout(() => {
-    el.classList.remove('shot-float--visible');
-    setTimeout(() => el.remove(), 260);
-  }, 2500);
+  shotFloatTimer = setTimeout(() => hideShotFloat(el), 8000);
+  let x0 = null;
+  let dx = 0;
+  el.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    x0 = e.clientX; dx = 0;
+    el.setPointerCapture?.(e.pointerId);
+    el.style.transition = 'none';
+  });
+  el.addEventListener('pointermove', e => {
+    if (x0 == null) return;
+    dx = e.clientX - x0;
+    el.style.transform = `translate(calc(-50% + ${dx}px), 0)`;
+    el.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / 260));
+  });
+  const end = () => {
+    if (x0 == null) return;
+    x0 = null;
+    if (Math.abs(dx) > 70) { hideShotFloat(el, Math.sign(dx)); return; }
+    el.style.transition = 'transform .2s ease, opacity .2s ease';
+    el.style.transform = '';
+    el.style.opacity = '';
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
 }
 
 async function takeAppShot() {
@@ -17890,9 +17929,12 @@ function releaseShotUrls() {
   shotUrls = [];
 }
 
+var shotSelectMode = false;
+var shotSelected = new Set();
+
 async function renderShotGallery() {
   let root = document.getElementById('shot-gallery');
-  if (!shotGalleryOpen) { root?.remove(); releaseShotUrls(); return; }
+  if (!shotGalleryOpen) { root?.remove(); releaseShotUrls(); shotSelectMode = false; shotSelected.clear(); return; }
   const shots = await listShots().catch(() => []);
   releaseShotUrls();
   const url = s => { const u = URL.createObjectURL(s.blob); shotUrls.push(u); return u; };
@@ -17903,7 +17945,11 @@ async function renderShotGallery() {
     root.className = 'shot-gallery';
     document.body.appendChild(root);
   }
+  [...shotSelected].forEach(id => { if (!shots.some(s => s.id === id)) shotSelected.delete(id); });
   const close = '<button type="button" class="icon-btn" data-action="shot-gallery-close" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+  const n = shotSelected.size;
+  const all = shots.length && n === shots.length;
+  root.classList.toggle('shot-gallery--select', shotSelectMode && !view);
   root.innerHTML = view ? `
     <div class="shot-gallery__view">
       <div class="shot-gallery__head">
@@ -17913,7 +17959,7 @@ async function renderShotGallery() {
       <img class="shot-gallery__img" src="${url(view)}" alt="${escAttr(view.name)}">
       <p class="shot-gallery__name">${escAttr(view.name)}</p>
       <div class="shot-gallery__actions">
-        <button class="btn btn--secondary" data-action="shot-save" data-shot-id="${view.id}" type="button">Zapisz w galerii</button>
+        <button class="btn btn--secondary" data-action="shot-share" data-shot-id="${view.id}" type="button">Udostępnij</button>
         <button class="btn btn--danger" data-action="shot-delete" data-shot-id="${view.id}" type="button">Usuń</button>
       </div>
     </div>` : `
@@ -17923,15 +17969,50 @@ async function renderShotGallery() {
         ${close}
       </div>
       <p class="shot-gallery__note">Zrzuty są zapisane tylko na tym telefonie, nie na koncie.</p>
-      ${shots.length ? `<div class="shot-gallery__grid">${shots.map(s => `<button type="button" class="shot-gallery__tile" data-action="shot-view" data-shot-id="${s.id}"><img src="${url(s)}" alt="${escAttr(s.name)}" loading="lazy"><span>${escAttr(formatNotifRelativeTime(s.createdAt))}</span></button>`).join('')}</div>`
+      ${shots.length ? (shotSelectMode ? `
+      <div class="notif-select-bar shot-gallery__bar">
+        <button type="button" class="notif-select-bar__all" data-action="shot-select-all" aria-pressed="${all ? 'true' : 'false'}">
+          <span class="notif-center__select-mark${all ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>
+          <span>Zaznacz wszystkie</span>
+        </button>
+      </div>` : `
+      <div class="shot-gallery__bar shot-gallery__bar--tools">
+        ${renderNotifTool('shot-select-start', NOTIF_SELECT_ICON, 'Zaznacz')}
+      </div>`) : ''}
+      ${shots.length ? `<div class="shot-gallery__grid">${shots.map(s => {
+        const on = shotSelected.has(s.id);
+        return `<button type="button" class="shot-gallery__tile${on ? ' shot-gallery__tile--on' : ''}" data-action="${shotSelectMode ? 'shot-toggle' : 'shot-view'}" data-shot-id="${s.id}">${shotSelectMode ? `<span class="notif-center__select-mark shot-gallery__mark${on ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>` : ''}<img src="${url(s)}" alt="${escAttr(s.name)}" loading="lazy"><span>${escAttr(formatNotifRelativeTime(s.createdAt))}</span></button>`;
+      }).join('')}</div>`
         : '<p class="match-detail__empty">Nie masz jeszcze zrzutów. Dotknij aparatu u góry, żeby zrobić pierwszy.</p>'}
-    </div>`;
+    </div>
+    ${shotSelectMode && shots.length ? `
+    <div class="notif-select-actions shot-gallery__select-actions" role="toolbar" aria-label="Akcje dla zaznaczonych">
+      <p class="match-list-select-bar__count">${n} ${plCountLabel(n, { one: 'zaznaczony', few: 'zaznaczone', many: 'zaznaczonych' })}</p>
+      <div class="match-list-select-bar__actions">
+        <button class="btn btn--secondary match-list-select-bar__btn" data-action="shot-select-cancel" type="button">Anuluj</button>
+        <button class="btn btn--danger match-list-select-bar__btn${n ? '' : ' btn--disabled'}" data-action="shot-select-delete" type="button"${n ? '' : ' disabled'}>Usuń</button>
+      </div>
+    </div>` : ''}`;
 }
 
 function openShotGallery() {
   shotGalleryOpen = true;
   shotViewId = null;
+  shotSelectMode = false;
+  shotSelected.clear();
   void renderShotGallery();
+}
+
+function shotDeleteConfirm(count) {
+  const many = count > 1;
+  return showAppConfirm({
+    title: many ? `Usunąć ${count} ${plCountLabel(count, { one: 'zrzut', few: 'zrzuty', many: 'zrzutów' })}?` : 'Usunąć zrzut?',
+    message: many
+      ? 'Znikną z aplikacji. Kopie w galerii telefonu zostaną — usuniesz je w aplikacji Galeria lub Zdjęcia.'
+      : 'Zniknie z aplikacji. Kopia w galerii telefonu zostanie — usuniesz ją w aplikacji Galeria lub Zdjęcia.',
+    confirmLabel: 'Usuń',
+    danger: true,
+  });
 }
 
 document.addEventListener('click', async e => {
@@ -17942,14 +18023,42 @@ document.addEventListener('click', async e => {
   if (act === 'shot-gallery-close') { shotGalleryOpen = false; shotViewId = null; void renderShotGallery(); return; }
   if (act === 'shot-view') { shotViewId = Number(a.dataset.shotId); void renderShotGallery(); return; }
   if (act === 'shot-view-back') { shotViewId = null; void renderShotGallery(); return; }
+  if (act === 'shot-select-start') { shotSelectMode = true; shotSelected.clear(); void renderShotGallery(); return; }
+  if (act === 'shot-select-cancel') { shotSelectMode = false; shotSelected.clear(); void renderShotGallery(); return; }
+  if (act === 'shot-toggle') {
+    const id = Number(a.dataset.shotId);
+    if (shotSelected.has(id)) shotSelected.delete(id); else shotSelected.add(id);
+    void renderShotGallery();
+    return;
+  }
+  if (act === 'shot-select-all') {
+    const shots = await listShots().catch(() => []);
+    if (shotSelected.size === shots.length) shotSelected.clear();
+    else shots.forEach(s => shotSelected.add(s.id));
+    void renderShotGallery();
+    return;
+  }
+  if (act === 'shot-select-delete') {
+    const ids = [...shotSelected];
+    if (!ids.length || !(await shotDeleteConfirm(ids.length))) return;
+    await shotDb('readwrite', st => ids.forEach(id => st.delete(id))).catch(() => {});
+    shotSelected.clear();
+    shotSelectMode = false;
+    void renderShotGallery();
+    return;
+  }
   const id = Number(a.dataset.shotId);
   const shot = (await listShots().catch(() => [])).find(s => s.id === id);
   if (!shot) return;
-  if (act === 'shot-save') {
-    try { await saveShotToDevice(shot.blob, shot.name); showShotFloat('Zrzut ekranu zapisany w galerii', false); } catch (_) {}
+  if (act === 'shot-share') {
+    const file = new File([shot.blob], shot.name, { type: 'image/png' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch (_) {}
+    } else {
+      try { await saveShotToDevice(shot.blob, shot.name); } catch (_) {}
+    }
   } else if (act === 'shot-delete') {
-    const ok = await showAppConfirm({ title: 'Usunąć zrzut?', message: 'Zniknie z aplikacji. Kopia w galerii telefonu zostanie.', confirmLabel: 'Usuń', danger: true });
-    if (!ok) return;
+    if (!(await shotDeleteConfirm(1))) return;
     await shotDb('readwrite', st => st.delete(id)).catch(() => {});
     shotViewId = null;
     void renderShotGallery();
@@ -19487,13 +19596,14 @@ const NOTIF_ICON_PHONE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="
 function updateProfileNotificationsCardDOM() {
   const card = document.querySelector('.profile-card--notifications');
   if (!card) return;
+  document.querySelector('.personal-notify')?.remove();
   card.outerHTML = renderProfileNotificationsCard();
 }
 
 function renderProfileNotificationsCard() {
   const push = isPushDeliveryOn();
   const prefs = normalizeNotificationPrefs(userSession.notificationPrefs);
-  const showPrefs = notifManageOpen;
+  const showPrefs = notifManageOpen ?? push;
   return `
       <div class="profile-card profile-card--notifications">
         <div class="security-row security-row--head">
@@ -19516,8 +19626,8 @@ function renderProfileNotificationsCard() {
           </span>
           ${renderUiSwitch({ on: !!prefs[g.key], action: 'toggle-notif-pref', label: g.label }).replace('data-action', `data-pref-key="${g.key}" data-action`)}
         </div>`).join('') : ''}
-        ${renderPersonalNotifySection()}
-      </div>`;
+      </div>
+      ${renderPersonalNotifySection()}`;
 }
 
 function renderPostWipeProfileSetup() {
@@ -20316,7 +20426,7 @@ const APP_TOUR_STEPS = [
   {
     target: '#profile-btn',
     title: 'Twój profil',
-    text: 'Zdjęcie, imię, PIN i biometria. Tu włączysz powiadomienia na telefon i powiadomienia osobiste — bliscy dowiedzą się, jak Ci poszło.',
+    text: 'Zdjęcie, imię, PIN i biometria. Tu włączysz powiadomienia na telefon. Niżej, w różowej karcie, są powiadomienia osobiste: wybierz bliskich, a dowiedzą się, jak Ci poszło.',
   },
   {
     target: '.bottom-nav__item[data-tab="stats"]',
@@ -21924,7 +22034,7 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="open-notif-manage"]')) {
-    notifManageOpen = !notifManageOpen;
+    notifManageOpen = !(notifManageOpen ?? isPushDeliveryOn());
     updateProfileNotificationsCardDOM();
     return;
   }
@@ -23234,7 +23344,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',

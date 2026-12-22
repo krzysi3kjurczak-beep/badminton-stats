@@ -25,7 +25,7 @@
   <link rel="icon" href="icons/icon-32.png?v=244" type="image/png" sizes="32x32">
   <link rel="icon" href="icons/icon-16.png?v=244" type="image/png" sizes="16x16">
   <link rel="apple-touch-icon" href="icons/icon-180.png?v=244">
-  <link rel="stylesheet" href="css/styles.css?v=392">
+  <link rel="stylesheet" href="css/styles.css?v=393">
 </head>
 <body>
   <div id="boot-cover" class="boot-cover" aria-hidden="true">
@@ -45,7 +45,7 @@
       </button>
       <div class="top-bar__actions">
         <button class="top-bar__notif-btn top-bar__shot-btn" id="shot-btn" type="button" aria-label="Zrzut ekranu (przytrzymaj: moje zrzuty)" hidden>
-          <span class="top-bar__notif-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 016.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0120 8.5v8A2.5 2.5 0 0117.5 19h-11A2.5 2.5 0 014 16.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg></span>
+          <span class="top-bar__notif-icon" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8.5A2.5 2.5 0 015 6h2.2l1.6-2.5h6.4L16.8 6H19a2.5 2.5 0 012.5 2.5v9.5A2.5 2.5 0 0119 20.5H5A2.5 2.5 0 012.5 18z"/><circle cx="12" cy="13" r="4"/></svg></span>
         </button>
         <button class="top-bar__notif-btn" id="notif-center-btn" type="button" aria-label="Powiadomienia" hidden>
           <span class="top-bar__notif-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg></span>
@@ -112,13 +112,13 @@
     </div>
   </div>
 
-  <script src="js/config.js?v=392"></script>
+  <script src="js/config.js?v=393"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/cloud.js?v=392"></script>
-  <script src="js/push.js?v=392"></script>
-  <script src="js/app.js?v=392"></script>
+  <script src="js/cloud.js?v=393"></script>
+  <script src="js/push.js?v=393"></script>
+  <script src="js/app.js?v=393"></script>
   <script>
-    const APP_CACHE_VER = '392';
+    const APP_CACHE_VER = '393';
     if ('caches' in window) {
       caches.keys().then(keys => keys
         .filter(k => k.startsWith('badminton-stats-') && k !== 'badminton-stats-v' + APP_CACHE_VER)

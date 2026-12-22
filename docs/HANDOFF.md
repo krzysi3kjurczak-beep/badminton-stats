@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v392 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v392`; `index.html` → `APP_CACHE_VER = '392'` |
-| **Skrypty** | `js/app.js?v=392`, `js/cloud.js?v=392`, `js/push.js?v=392`, `css/styles.css?v=392` |
+| **Ostatni push** | v393 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v393`; `index.html` → `APP_CACHE_VER = '393'` |
+| **Skrypty** | `js/app.js?v=393`, `js/cloud.js?v=393`, `js/push.js?v=393`, `css/styles.css?v=393` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -742,6 +742,7 @@ matchSeriesExpanded: Set<seriesId>
 | v390 | Ekran roli spójny z aplikacją (bez niebieskiego); prośba o sędziowanie z oknem zgody u grających i admina (pierwsza decyzja wygrywa); rezygnacja sędziego; zmiana sędziego w trakcie seta wyłącza statystyki punkt po punkcie tego seta. |
 | v391 | Tryb sędziego: zamiast menu niebieski kafelek z gwizdkiem; gwizdek jako ikona liniowa (jak reszta) wszędzie w aplikacji. |
 | v392 | Synchronizacja: nowy set z innego telefonu otwiera widok seta na ekranie meczu, koniec seta pokazuje podsumowanie jak na telefonie liczącym, losowanie serwisu nie blokuje cudzych zmian; wynik seta z ołówkiem (można wpisać) i wyraźniejszy plus. |
+| v393 | Powiadomienia: bez przełącznika Bliscy (nie da się ich wyłączyć), rodzaje rozwinięte i włączone razem z powiadomieniami na telefon, osobiste w osobnej różowej karcie; zrzuty: bez menu i plusa, zaznaczanie i usuwanie wielu, Udostępnij zamiast Zapisz, systemowe wstecz wraca do listy, komunikat 8 s z przesuwaniem, większy aparat. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
