@@ -1264,7 +1264,7 @@ function mergeMatchByUpdatedAt(local, remote) {
   }
 
   const openProtected = local.id === openMatchId && (
-    servePickerPhase || isLiveSettling() || isServeDuelActive(local)
+    servePickerPhase || isLiveSettling() || (isServeDuelActive(local) && servePickerMatchId === local.id)
     || (setPlayOpen && hasActiveLiveSet(local))
   );
   if (openProtected && lT >= rT - 1000 && !(remoteCanceledLive || remoteCanceledServe)) {
@@ -11902,11 +11902,17 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
         <span class="set-play__side-name">${name}</span>
       </div>
       <div class="set-play__score-row">
-        <input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="${getSetPointsCap(getMatchSetPoints(m))}" value="${score ?? ''}" placeholder="0" inputmode="numeric" aria-label="Punkty — ${name}"${readOnlyAttr}>
+        <label class="set-play__field${scoreReadonly ? ' set-play__field--readonly' : ''}">
+          <input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="${getSetPointsCap(getMatchSetPoints(m))}" value="${score ?? ''}" placeholder="0" inputmode="numeric" aria-label="Punkty — ${name}"${readOnlyAttr}>
+          ${scoreReadonly ? '' : SET_SCORE_PEN}
+        </label>
         ${plusBtn}
       </div>
     </div>`;
 }
+
+/** v392: ołówek przy wyniku — widać, że liczbę można też wpisać (nie tylko dodawać plusem). */
+const SET_SCORE_PEN = '<span class="set-play__field-pen" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></span>';
 
 // v344: złoty medal zamiast pucharu (puchar sugerował wygranie całej ligi)
 const MEDAL_ICON = `<svg class="winner-trophy" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1.5h4.8l3.4 6.6-3.9 2z" fill="#4a90e2"/><path d="M19 1.5h-4.8l-3.4 6.6 3.9 2z" fill="#e2574c"/><circle cx="12" cy="15.5" r="7" fill="#f5c842"/><circle cx="12" cy="15.5" r="5.1" fill="none" stroke="#b8860b" stroke-width="1"/><path d="M12.9 18.6h-1.6v-4.5l-1.3.5v-1.3l2.6-1h.3z" fill="#7a5600"/></svg>`;
@@ -13655,9 +13661,13 @@ function reconcileRemoteMatchView(before, m) {
     before.liveSetN !== m.liveSet.n
   );
   const serveDuelStarted = !before.serveDuel && isServeDuelActive(m);
+  // v392: nowy set z innego telefonu otwiera widok seta u każdego, kto ma ten mecz na ekranie (także z podsumowania poprzedniego seta)
+  const endedSetN = liveSetEnded && !matchFinished && before.setPlayOpen && !before.editSetN
+    && (m.sets || []).some(s => s.n === before.liveSetN && s.status === 'finished') ? before.liveSetN : null;
   return {
     closeSetPlay: liveSetEnded || serveFlowCanceled || matchFinished,
-    mountSetPlay: liveSetStarted && before.setPlayOpen && !before.setDetailN && !before.editSetN,
+    mountSetPlay: liveSetStarted && !before.editSetN && !reopenMatchEdit,
+    endedSetN,
     liveSetStarted,
     serveDuelStarted,
     liveSetEnded: liveSetEnded || serveFlowCanceled || matchFinished,
@@ -14002,6 +14012,12 @@ function softUpdateMatchDetail(m, remoteHints = {}) {
   if (remoteHints.liveSetEnded && openMatchId === m.id && !isRosterRotationFormOpen()) {
     resetOpenMatchLiveSession();
     dismissAllMatchOverlays();
+    // v392: jak na telefonie liczącym — po secie podsumowanie seta
+    if (remoteHints.endedSetN != null && !isMatchRefereeMode(m) && !shouldAvoidMatchDetailRender()) {
+      openFinishedSetDetail(remoteHints.endedSetN, m);
+      render();
+      return;
+    }
     syncMatchAsideFromModel(m);
     updateMatchDetailLiveBadge(m);
     updateMatchDetailWinner(m);
@@ -14010,6 +14026,17 @@ function softUpdateMatchDetail(m, remoteHints = {}) {
   }
 
   if (minimalLiveOverlaySoftUpdate(m, remoteHints)) return;
+
+  if (remoteHints.mountSetPlay && openMatchId === m.id && hasActiveLiveSet(m) && setDetailN != null
+      && !isRosterRotationFormOpen() && !isServePickerTransitioning()
+      && !document.querySelector('.serve-expand-shell, .serve-picker-layer')) {
+    setDetailN = null;
+    editSetN = null;
+    setPlayOpen = true;
+    if (m.liveSet?.status === 'running') ensureSetTimerRunning(m);
+    render();
+    return;
+  }
 
   if ((remoteHints.liveSetStarted || remoteHints.serveDuelStarted) && openMatchId === m.id) {
     if (remoteHints.liveSetStarted && isLiveSetPlayOverlayOpen(m)) {
