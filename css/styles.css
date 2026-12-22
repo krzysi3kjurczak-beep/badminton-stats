@@ -11013,3 +11013,11 @@ body {
 }
 .personal-done svg { flex-shrink: 0; }
 .personal-done--sent { border-color: transparent; background: none; font-weight: 500; cursor: default; padding: 6px 0; }
+
+/* v367: ikony kalendarzy i menu statystyk */
+.plan-invite-menu__btn[data-plan-calendar] { display: flex; align-items: center; gap: 12px; padding: 9px 12px; }
+.plan-invite-menu__btn[data-plan-calendar] svg { flex-shrink: 0; }
+.menu-card__icon { width: 50px; height: 50px; border-radius: 14px; background: linear-gradient(145deg, rgba(61, 214, 140, 0.22), rgba(61, 214, 140, 0.07)); }
+.menu-card__icon svg { width: 31px; height: 31px; }
+.menu-card__chevron { flex-shrink: 0; }
+.menu-card, .plan-invite-menu__btn { font-family: inherit; }

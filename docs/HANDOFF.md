@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v366 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v366`; `index.html` → `APP_CACHE_VER = '366'` |
-| **Skrypty** | `js/app.js?v=366`, `js/cloud.js?v=366`, `js/push.js?v=366`, `css/styles.css?v=366` |
+| **Ostatni push** | v367 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v367`; `index.html` → `APP_CACHE_VER = '367'` |
+| **Skrypty** | `js/app.js?v=367`, `js/cloud.js?v=367`, `js/push.js?v=367`, `css/styles.css?v=367` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -716,6 +716,7 @@ matchSeriesExpanded: Set<seriesId>
 | v364 | Konfrontacja od nowa (karta wyniku; drużyny ze wspólnym graczem = porównanie bez historii), osiągnięcia w przesuwanych stronach, przewodnik nad wylogowaniem, zmiana konta Google PIN-em, „Rozpocznij mecz” dopiero z pełnym składem, „Na hali” tylko w deblu, plus nie znika po powrocie do zakładki |
 | v365 | Planowanie od nowa: jedna lista osób z rezerwą, „Nie mogę”, kort i informacje od organizatora, automatyczne zaproszenia dla kont, start meczu przez zwykły formularz (także z niepełnym składem), łączenie jednoczesnych zapisów (`mergePlannedSessions`). Archiwum planów w panelu admina. Powiadomienia osobiste (`personal_*`) |
 | v366 | Plan: „Dodaj do kalendarza” (Google albo plik .ics; 2 h, miejsce, kort, skład) dla organizatora, admina i zapisanych przed startem. Mecz: „Koniec na dziś” — powiadomienie osobiste `personal_done` z bilansem dnia |
+| v367 | Ikony kalendarzy (Google, iPhone z dniem gry) przy „Dodaj do kalendarza”; nowe ikony w menu statystyk |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |

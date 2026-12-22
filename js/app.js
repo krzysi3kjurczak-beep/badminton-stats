@@ -765,6 +765,17 @@ let deferredInstallPrompt = null;
 const CALENDAR_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`;
 const CLOCK_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
 const PIN_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 21s7-4.35 7-11a7 7 0 10-14 0c0 6.65 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>`;
+/* v367: menu statystyk — ikony pełne, dwa odcienie jednego koloru */
+const STATS_GLOBAL_ICON = `<svg width="28" height="28" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><rect x="3" y="16" width="5.5" height="9" rx="1.6" opacity=".4"/><rect x="11.25" y="12.5" width="5.5" height="12.5" rx="1.6" opacity=".7"/><rect x="19.5" y="9" width="5.5" height="16" rx="1.6"/><path d="M4 10.5l6.5-4 4.5 2L21.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const STATS_RANKING_ICON = `<svg width="28" height="28" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><path d="M14 2l1.7 3.5 3.8.5-2.8 2.7.7 3.8L14 10.7l-3.4 1.8.7-3.8L8.5 6l3.8-.5z"/><path d="M10 15.5a1.5 1.5 0 011.5-1.5h5a1.5 1.5 0 011.5 1.5V25h-8z"/><path d="M2.5 19.5A1.5 1.5 0 014 18h4.5v7H4a1.5 1.5 0 01-1.5-1.5z" opacity=".6"/><path d="M19.5 21H24a1.5 1.5 0 011.5 1.5v1A1.5 1.5 0 0124 25h-4.5z" opacity=".4"/></svg>`;
+const STATS_H2H_ICON = `<svg width="28" height="28" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><circle cx="7" cy="9" r="3.8"/><path d="M1.5 22c0-4 2.3-7 5.5-7s5.5 3 5.5 7a1 1 0 01-1 1h-9a1 1 0 01-1-1z"/><g opacity=".45"><circle cx="21" cy="9" r="3.8"/><path d="M15.5 22c0-4 2.3-7 5.5-7s5.5 3 5.5 7a1 1 0 01-1 1h-9a1 1 0 01-1-1z"/></g><path d="M15.3 3l-3 5.5h3.2L12.7 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+/* v367: ikony kalendarzy przy „Dodaj do kalendarza” */
+const GOOGLE_CALENDAR_ICON = `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M4.5 2H21v5H7v14H2V4.5A2.5 2.5 0 014.5 2z" fill="#4285f4"/><path d="M21 2h2.5A2.5 2.5 0 0126 4.5V7h-5z" fill="#1967d2"/><path d="M21 7h5v14h-5z" fill="#fbbc04"/><path d="M7 21h14v5H7z" fill="#34a853"/><path d="M2 21h5v5H4.5A2.5 2.5 0 012 23.5z" fill="#188038"/><path d="M21 21h5l-5 5z" fill="#ea4335"/><path d="M7 7h14v14H7z" fill="#fff"/><text x="14" y="18" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="#4285f4">31</text></svg>`;
+/** Kartka jak w kalendarzu iPhone'a — z dniem tej gry. */
+function renderIosCalendarIcon(date) {
+  const day = ['ndz', 'pon', 'wt', 'śr', 'czw', 'pt', 'sob'][date.getDay()];
+  return `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="6.5" fill="#fff"/><text x="14" y="9.5" text-anchor="middle" font-family="-apple-system, Arial, sans-serif" font-size="7" font-weight="700" fill="#ff3b30">${day.toUpperCase()}</text><text x="14" y="23.5" text-anchor="middle" font-family="-apple-system, Arial, sans-serif" font-size="15" font-weight="400" fill="#1c1c1e">${date.getDate()}</text></svg>`;
+}
 const PLACE_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a8 8 0 00-8 8c0 5.2 5.3 10 7.3 11.7a1 1 0 001.4 0C14.7 20 20 15.2 20 10a8 8 0 00-8-8zm0 11a3 3 0 110-6 3 3 0 010 6z"/></svg>`;
 const COURT_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="1"/><path d="M5 12h14M5 7.5h14M5 16.5h14M12 2.5v5M12 16.5v5"/></svg>`;
 const NOTE_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"/><path d="M9 11h6M9 15h6"/></svg>`;
@@ -5259,8 +5270,8 @@ function openPlanIcs(session) {
 function renderPlanCalendarSection(session) {
   if (!canAddPlanToCalendar(session)) return '';
   const open = Number(planCalendarMenuSessionId) === Number(session.id);
-  const google = `<button type="button" class="plan-invite-menu__btn" data-plan-calendar="google" data-session-id="${session.id}" role="menuitem">Kalendarz Google</button>`;
-  const ics = `<button type="button" class="plan-invite-menu__btn" data-plan-calendar="ics" data-session-id="${session.id}" role="menuitem">Kalendarz iPhone lub inny</button>`;
+  const google = `<button type="button" class="plan-invite-menu__btn" data-plan-calendar="google" data-session-id="${session.id}" role="menuitem">${GOOGLE_CALENDAR_ICON}<span>Kalendarz Google</span></button>`;
+  const ics = `<button type="button" class="plan-invite-menu__btn" data-plan-calendar="ics" data-session-id="${session.id}" role="menuitem">${renderIosCalendarIcon(new Date(session.scheduledAt))}<span>Kalendarz iPhone lub inny</span></button>`;
   return `
     <div class="plan-invite-wrap">
       <button type="button" class="btn btn--secondary btn--full plan-detail__invite" data-plan-calendar="menu" data-session-id="${session.id}" aria-expanded="${open ? 'true' : 'false'}">
@@ -11547,7 +11558,6 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
 
 // v344: złoty medal zamiast pucharu (puchar sugerował wygranie całej ligi)
 const MEDAL_ICON = `<svg class="winner-trophy" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1.5h4.8l3.4 6.6-3.9 2z" fill="#4a90e2"/><path d="M19 1.5h-4.8l-3.4 6.6 3.9 2z" fill="#e2574c"/><circle cx="12" cy="15.5" r="7" fill="#f5c842"/><circle cx="12" cy="15.5" r="5.1" fill="none" stroke="#b8860b" stroke-width="1"/><path d="M12.9 18.6h-1.6v-4.5l-1.3.5v-1.3l2.6-1h.3z" fill="#7a5600"/></svg>`;
-const RANKING_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6v12M12 10v8M16 4v14"/><path d="M4 20h16"/></svg>`;
 
 const WHISTLE_ICON = '<span class="whistle-icon" aria-hidden="true"></span>';
 
@@ -15976,17 +15986,17 @@ function renderStatsMenu() {
   return `
     <div class="menu-list">
       <button class="menu-card" data-stats-view="global" type="button">
-        <div class="menu-card__icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+        <div class="menu-card__icon">${STATS_GLOBAL_ICON}</div>
         <div class="menu-card__text"><h2>Statystyki globalne</h2><p>Mecze, sety, punkty i czasy z całej ligi</p></div>
         <svg class="menu-card__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
       </button>
       <button class="menu-card" data-stats-view="players" type="button">
-        <div class="menu-card__icon">${RANKING_ICON}</div>
+        <div class="menu-card__icon">${STATS_RANKING_ICON}</div>
         <div class="menu-card__text"><h2>Ranking zawodników</h2><p>Kto wygrał najwięcej setów</p></div>
         <svg class="menu-card__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
       </button>
       <button class="menu-card" data-stats-view="h2h" type="button">
-        <div class="menu-card__icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 12h8M12 8v8"/><circle cx="7" cy="7" r="3"/><circle cx="17" cy="17" r="3"/></svg></div>
+        <div class="menu-card__icon">${STATS_H2H_ICON}</div>
         <div class="menu-card__text"><h2>Konfrontacja</h2><p>Porównaj zawodników lub drużyny w bezpośrednich meczach</p></div>
         <svg class="menu-card__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
       </button>
