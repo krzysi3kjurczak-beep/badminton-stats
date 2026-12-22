@@ -10265,3 +10265,9 @@ html, body { overflow-x: clip; }
 @supports not (overflow: clip) { html { overflow-x: hidden; } }
 .form-card__res { border: 0; cursor: pointer; font-family: inherit; }
 .form-card__res:active { transform: scale(0.94); }
+/* v411: stały rozmiar siatki — niedozwolone liczby tylko przygaszone; podpowiedź 15/21 */
+.score-pick__num--off { opacity: 0.18; pointer-events: none; }
+.score-pick__num--hint { color: var(--accent); font-weight: 800; border-color: rgba(61, 214, 140, 0.4); }
+.score-pick__clear:disabled { opacity: 0.4; }
+.score-pick__sheet { animation: none; }
+.score-pick { animation: fadeIn 0.15s ease; }

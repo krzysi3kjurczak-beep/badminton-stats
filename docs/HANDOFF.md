@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v412 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v412`; `index.html` → `APP_CACHE_VER = '412'` |
-| **Skrypty** | `js/app.js?v=412`, `js/cloud.js?v=412`, `js/push.js?v=412`, `css/styles.css?v=412` |
+| **Ostatni push** | v413 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v413`; `index.html` → `APP_CACHE_VER = '413'` |
+| **Skrypty** | `js/app.js?v=413`, `js/cloud.js?v=413`, `js/push.js?v=413`, `css/styles.css?v=413` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -841,6 +841,7 @@ matchSeriesExpanded: Set<seriesId>
 | v410 | Bezpieczniejsze dosyłanie do chmury (healCloud): tylko mecze, najwyżej raz na 5 min — bez wskrzeszania scalonych zawodników i bez pętli wysyłek. |
 | v411 | Wynik seta z listy wg przepisów (bez wpisywania), cofanie i czyszczenie punktów na żywo, anulowany set bez czasu; seria debla: „Zakończ grę” i jedno podsumowanie; różowy przycisk sam po 15 min; „Wyczyść” (miotełka) i „Przeczytaj wszystkie”; podsumowanie miesiąca i roku o 20:00 (błękit); Zgłoś błąd (fiolet) + Poznaj apkę; kolorowe ikony push; podium w profilu; zdjęcia w zrzutach; menu w ekranie; krzyżyk w secie; aparat tylko dla zalogowanych; czytelna seria setów. |
 | v412 | Kafelki formy otwierają mecz (wstecz → profil); wyłączenie powiadomień na telefon wyłącza wszystkie rodzaje (poza osobistymi) i chowa listę, włączenie włącza wszystkie. |
+| v413 | Okno wyniku seta bez odświeżania i ze stałym rozmiarem (niedozwolone liczby przygaszone), podpowiedź 15/21; nowa ikona miotełki. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
@@ -883,7 +884,7 @@ matchSeriesExpanded: Set<seriesId>
 28. **Wake Lock** — w podglądzie przeglądarki w aplikacji Claude blokada jest odrzucana (`NotAllowedError`); testuj logikę przez podmianę `navigator.wakeLock`, działanie na telefonie
 31. **Ekran ładowania** (`#boot-cover` w `index.html`) używa `icons/icon-512.png` z zaokrągleniem 22% i ramką `rx=58` — przy zmianie ikony zmień oba miejsca
 33. **`healCloud` (cloud.js)** dosyła do chmury **tylko mecze** i najwyżej raz na 5 min (v410). Nie rozszerzaj na zawodników/drużyny: gość scalony z kontem znika bez tombstone i stary telefon by go wskrzeszał; bez limitu czasu dwa urządzenia mogłyby dosyłać sobie ligę (~600 kB) w pętli
-34. **Wynik seta (v411)** wybiera się w oknie `#score-pick` (`openScorePick`, `isValidFinalSetScore` = set kończy się dokładnie na tym punkcie; `getScorePickOptions`). Pola `#archive-score-*` / `#set-score-*` zostały, ale są tylko do odczytu — nie wracaj do wpisywania. Niepełnego seta na żywo nie da się zapisać: „Zakończ set” otwiera wybór wyniku, inaczej trzeba anulować set (jego czas odejmuje się od zegara meczu: `m.voidSetSec`)
+34. **Wynik seta (v411, v413)** — okno budowane raz, kolejne dotknięcia tylko zmieniają klasy (bez migania); siatka zawsze 0…limit, niedozwolone liczby przygaszone (`score-pick__num--off`), przy pustym wyborze podpowiedź liczby docelowej (15/21, `--hint`). Wynik wybiera się w oknie `#score-pick` (`openScorePick`, `isValidFinalSetScore` = set kończy się dokładnie na tym punkcie; `getScorePickOptions`). Pola `#archive-score-*` / `#set-score-*` zostały, ale są tylko do odczytu — nie wracaj do wpisywania. Niepełnego seta na żywo nie da się zapisać: „Zakończ set” otwiera wybór wyniku, inaczej trzeba anulować set (jego czas odejmuje się od zegara meczu: `m.voidSetSec`)
 35. **Zgłoś błąd (v411)** → `bug_report` (fiolet) do zawodników z `player.appAdmin` (ustawia `ensureAdminPlayerFlag` na telefonie admina). Gdy admin jeszcze się nie zalogował po v411, zgłoszenie nie ma adresata — zostaje link mailto
 36. **Ikony push (v411)**: tekstu powiadomienia systemowego nie da się pokolorować — kolor kategorii niesie ikona `icons/notif-{pink,gold,violet,blue}.png` (`notifIconFor` w `sw.js` i `push.js`)
 32. **`syncNavGuards`** cofa historię tylko o własne wpisy (`history.state.bmBack`) — inaczej `history.go(-n)` wychodził poza aplikację i wyglądało to jak samoczynne przeładowanie

@@ -12373,7 +12373,8 @@ const EDIT_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" s
 const FINISH_FLAG_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 21V3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 4h14v10H5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path fill="currentColor" d="M5 4h3.5v2.5H5zM12 4h3.5v2.5H12zM8.5 6.5H12V9H8.5zM15.5 6.5H19V9h-3.5zM5 9h3.5v2.5H5zM12 9h3.5v2.5H12zM8.5 11.5H12V14H8.5zM15.5 11.5H19V14h-3.5z"/></svg>`;
 const BUG_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="8" width="10" height="12" rx="5"/><path d="M9 8V7a3 3 0 016 0v1M12 12v8M7 13H3M21 13h-4M7.5 17.5L4 20M16.5 17.5L20 20M7.5 9.5L4 7M16.5 9.5L20 7"/></svg>';
 const TOUR_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M15.8 8.2l-2.2 5.4-5.4 2.2 2.2-5.4z"/></svg>';
-const BROOM_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 3.5l-7.2 7.2"/><path d="M10.6 9.4l4 4"/><path d="M9.8 10.2c-2.6-.6-5 .9-6 3.4l6.6 6.6c2.5-1 4-3.4 3.4-6"/><path d="M6.3 16.7l-2 2M8.6 18.9l-1.5 1.6"/></svg>`;
+// v411: miotełka — trzonek, opaska i zamaszysta szczotka (jak pozostałe ikony: obrys 2 px)
+const BROOM_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.6 9V3.6a1.4 1.4 0 012.8 0V9"/><rect x="8.4" y="9" width="7.2" height="3" rx="1"/><path d="M8.6 12c-1.6 2-2.6 4.4-2.6 6.8 0 1.4 1 2.2 2.4 2.2h7.2c1.9 0 3.2-1.2 3.4-2.9-1.6.5-3.3-.1-4.1-1.5"/><path d="M15.4 12c.3 1.9 1 3.6 2.2 5"/><path d="M11 16.5c-.4 1.3-.5 2.6-.3 4"/></svg>`;
 const TRASH_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>`;
 const ARCHIVE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="5" rx="1"/><path d="M4.5 9v10a1 1 0 001 1h13a1 1 0 001-1V9M10 13h4"/></svg>`;
 const CANCEL_SET_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10h7a4 4 0 014 4v0a4 4 0 01-4 4H5"/><path d="M7 6L3 10l4 4"/></svg>`;
@@ -13783,30 +13784,53 @@ function renderScorePick() {
   const s = scorePick;
   const m = s && matches.find(x => x.id === s.matchId);
   if (!m) { closeScorePick(); return; }
-  const other = s.active === 'A' ? s.b : s.a;
-  const mine = s.active === 'A' ? s.a : s.b;
-  const opts = getScorePickOptions(other, s.target);
-  const valid = isValidFinalSetScore(s.a, s.b, s.target);
-  const tile = side => {
-    const v = side === 'A' ? s.a : s.b;
-    const name = formatTeam(side === 'A' ? m.teamA : m.teamB, getTeamMeta(m, side), m);
-    return `<button type="button" class="score-pick__tile${s.active === side ? ' score-pick__tile--on' : ''}" data-action="score-pick-side" data-side="${side}"><span class="score-pick__name">${escAttr(name)}</span><span class="score-pick__val">${v ?? '–'}</span></button>`;
-  };
-  const html = `
+  let el = document.getElementById('score-pick');
+  // v411: okno budowane raz — kolejne dotknięcia tylko zmieniają klasy (bez migania i bez zmiany rozmiaru)
+  if (!el) {
+    const cap = getSetPointsCap(s.target);
+    const tile = side => {
+      const name = formatTeam(side === 'A' ? m.teamA : m.teamB, getTeamMeta(m, side), m);
+      return `<button type="button" class="score-pick__tile" data-action="score-pick-side" data-side="${side}"><span class="score-pick__name">${escAttr(name)}</span><span class="score-pick__val" data-val="${side}">–</span></button>`;
+    };
+    el = document.createElement('div');
+    el.id = 'score-pick';
+    el.className = 'score-pick';
+    el.innerHTML = `
     <div class="score-pick__backdrop" data-action="score-pick-close"></div>
     <div class="score-pick__sheet" role="dialog" aria-label="Wynik seta">
       <div class="score-pick__head"><p class="score-pick__title">Wynik seta ${s.setN || ''}</p><button type="button" class="score-pick__x" data-action="score-pick-close" aria-label="Zamknij">${CLOSE_ICON}</button></div>
       <div class="score-pick__tiles">${tile('A')}<span class="score-pick__sep">:</span>${tile('B')}</div>
-      <p class="score-pick__hint">${other == null ? 'Wybierz punkty' : 'Możliwe wyniki wg przepisów'}</p>
-      <div class="score-pick__grid">${opts.map(v => `<button type="button" class="score-pick__num${v === mine ? ' score-pick__num--on' : ''}" data-action="score-pick-num" data-v="${v}">${v}</button>`).join('')}</div>
+      <p class="score-pick__hint"></p>
+      <div class="score-pick__grid">${Array.from({ length: cap + 1 }, (_, v) => `<button type="button" class="score-pick__num" data-action="score-pick-num" data-v="${v}">${v}</button>`).join('')}</div>
       <div class="score-pick__foot">
-        <button type="button" class="score-pick__clear" data-action="score-pick-clear"${s.a == null && s.b == null ? ' disabled' : ''} aria-label="Wyczyść wybór">${BROOM_ICON}<span>Wyczyść</span></button>
-        <button type="button" class="btn btn--primary score-pick__ok${valid ? '' : ' btn--disabled'}" data-action="score-pick-ok"${valid ? '' : ' disabled'}>Zatwierdź</button>
+        <button type="button" class="score-pick__clear" data-action="score-pick-clear" aria-label="Wyczyść wybór">${BROOM_ICON}<span>Wyczyść</span></button>
+        <button type="button" class="btn btn--primary score-pick__ok" data-action="score-pick-ok">Zatwierdź</button>
       </div>
     </div>`;
-  let el = document.getElementById('score-pick');
-  if (!el) { el = document.createElement('div'); el.id = 'score-pick'; el.className = 'score-pick'; document.body.appendChild(el); }
-  el.innerHTML = html;
+    document.body.appendChild(el);
+  }
+  const other = s.active === 'A' ? s.b : s.a;
+  const mine = s.active === 'A' ? s.a : s.b;
+  const allowed = new Set(getScorePickOptions(other, s.target));
+  const valid = isValidFinalSetScore(s.a, s.b, s.target);
+  el.querySelectorAll('.score-pick__tile').forEach(b => b.classList.toggle('score-pick__tile--on', b.dataset.side === s.active));
+  el.querySelector('[data-val="A"]').textContent = s.a ?? '–';
+  el.querySelector('[data-val="B"]').textContent = s.b ?? '–';
+  el.querySelector('.score-pick__hint').textContent = other == null ? 'Wybierz punkty' : 'Możliwe wyniki wg przepisów';
+  el.querySelectorAll('.score-pick__num').forEach(b => {
+    const v = Number(b.dataset.v);
+    const ok = allowed.has(v);
+    b.disabled = !ok;
+    b.classList.toggle('score-pick__num--off', !ok);
+    b.classList.toggle('score-pick__num--on', v === mine);
+    // podpowiedź: przy pierwszym wyborze zwykle zwycięzca ma 15 (albo 21)
+    b.classList.toggle('score-pick__num--hint', s.a == null && s.b == null && v === s.target);
+  });
+  const clear = el.querySelector('.score-pick__clear');
+  clear.disabled = s.a == null && s.b == null;
+  const okBtn = el.querySelector('.score-pick__ok');
+  okBtn.disabled = !valid;
+  okBtn.classList.toggle('btn--disabled', !valid);
 }
 
 function confirmScorePick() {
