@@ -13823,8 +13823,8 @@ function renderScorePick() {
     b.disabled = !ok;
     b.classList.toggle('score-pick__num--off', !ok);
     b.classList.toggle('score-pick__num--on', v === mine);
-    // podpowiedź: przy pierwszym wyborze zwykle zwycięzca ma 15 (albo 21)
-    b.classList.toggle('score-pick__num--hint', s.a == null && s.b == null && v === s.target);
+    // podpowiedź: przy pierwszym wyborze zwycięzca zwykle ma 15 (mecze do 21 już nie są grane — bez podpowiedzi)
+    b.classList.toggle('score-pick__num--hint', s.a == null && s.b == null && s.target === 15 && v === 15);
   });
   const clear = el.querySelector('.score-pick__clear');
   clear.disabled = s.a == null && s.b == null;

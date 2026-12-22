@@ -10222,7 +10222,7 @@ body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area
 .score-pick__val { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .score-pick__hint { margin: 6px 0 8px; font-size: 0.75rem; color: var(--text-muted); text-align: center; }
 .score-pick__grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.score-pick__num { height: 42px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255,255,255,0.04); color: var(--text-primary); font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.score-pick__num { height: 42px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255,255,255,0.04); color: var(--text-primary); font-size: 1rem; font-weight: 500; font-variant-numeric: tabular-nums; cursor: pointer; }
 .score-pick__num:active { background: rgba(61,214,140,0.18); }
 .score-pick__num--on { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); }
 .score-pick__foot { display: flex; gap: 10px; margin-top: 14px; }
@@ -10267,7 +10267,7 @@ html, body { overflow-x: clip; }
 .form-card__res:active { transform: scale(0.94); }
 /* v411: stały rozmiar siatki — niedozwolone liczby tylko przygaszone; podpowiedź 15/21 */
 .score-pick__num--off { opacity: 0.18; pointer-events: none; }
-.score-pick__num--hint { color: var(--accent); font-weight: 800; border-color: rgba(61, 214, 140, 0.4); }
+.score-pick__num--hint { font-weight: 800; font-size: 1.08rem; }
 .score-pick__clear:disabled { opacity: 0.4; }
 .score-pick__sheet { animation: none; }
 .score-pick { animation: fadeIn 0.15s ease; }
