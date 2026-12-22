@@ -1,5 +1,8 @@
 :root {
   --admin: #a78bfa;
+  --personal: #f472b6;
+  --personal-bg: rgba(244, 114, 182, 0.08);
+  --personal-border: rgba(244, 114, 182, 0.4);
   --admin-strong: #8b5cf6;
   --admin-bg: rgba(139, 92, 246, 0.12);
   --admin-border: rgba(167, 139, 250, 0.45);
@@ -9809,3 +9812,56 @@ button { font-family: inherit; }
 .season-select__opt--on::after { content: '✓'; }
 .season-select--field .season-select__btn { width: 100%; justify-content: space-between; height: 40px; }
 .matches-page__toolbar-row .season-select { margin: 0; }
+
+/* v375: centrum powiadomień — narzędzia z ikonami, zaznaczanie w panelu */
+.notif-center-panel__bar { padding: 6px 8px 6px 16px; }
+.notif-select-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--border); background: rgba(61, 214, 140, 0.04); }
+.notif-select-bar__all { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border: 0; background: none; color: var(--text-secondary); font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+.notif-select-bar__all .notif-center__select-mark { position: static; transform: none; }
+.notif-select-bar__tools { display: flex; gap: 2px; }
+.notif-tool { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 58px; padding: 5px 4px; border: 0; border-radius: 10px; background: none; color: var(--accent); font-size: 0.64rem; font-weight: 600; cursor: pointer; }
+.notif-tool svg { width: 21px; height: 21px; }
+.notif-tool:active { background: rgba(255, 255, 255, 0.06); }
+.notif-tool:disabled { color: var(--text-muted); opacity: 0.45; cursor: default; }
+.notif-tool--danger { color: #f0857d; }
+.notif-center-panel__done { padding: 8px 12px; border: 0; border-radius: 10px; background: rgba(61, 214, 140, 0.14); color: var(--accent); font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+.env-icon__flap { transform-box: view-box; transform-origin: 12px 9.6px; transition: transform 0.26s ease; }
+.env-icon--open .env-icon__flap { transform: scaleY(-1); }
+.notif-center__item { position: relative; align-items: center; }
+.notif-center__item--selectable { padding-left: 16px; }
+.notif-center__item--selectable .notif-center__select-mark { position: static; transform: none; flex-shrink: 0; }
+.notif-center__select-mark svg { opacity: 0; }
+.notif-center__select-mark--on svg { opacity: 1; }
+.notif-center__dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.notif-center__item--personal { box-shadow: inset 3px 0 0 var(--personal); }
+.notif-center__item--personal .notif-center__item-icon { color: var(--personal); background: var(--personal-bg); }
+.notif-center__item--personal .notif-center__dot { background: var(--personal); }
+.notif-float .notif-center__item-icon[class*="--personal_"] { color: var(--personal); background: var(--personal-bg); }
+
+/* v375: powiadomienia osobiste — różowe, dla każdego konta */
+.personal-notify { border-color: var(--personal-border); background: var(--personal-bg); }
+.personal-notify .security-row__icon, .personal-notify .security-row__title { color: var(--personal); }
+.personal-notify .ui-switch--on { background: var(--personal); border-color: var(--personal); }
+.personal-notify:not(.personal-notify--on) .security-row { padding-bottom: 0; }
+.personal-notify__label { margin: 2px 0 8px; font-size: 0.76rem; font-weight: 600; color: var(--text-secondary); }
+.personal-notify__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.personal-notify__tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 8px 2px 6px;
+  border: 1px solid rgba(244, 114, 182, 0.22); border-radius: 12px; background: rgba(244, 114, 182, 0.05); color: var(--text-secondary);
+  font-size: 0.7rem; font-weight: 600; cursor: pointer;
+}
+.personal-notify__tile > span:not(.personal-notify__check) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.personal-notify__tile .avatar-sm { border-color: rgba(244, 114, 182, 0.45); }
+.personal-notify__tile--on { border-color: var(--personal); background: rgba(244, 114, 182, 0.16); color: var(--text-primary); }
+.personal-notify__check { position: absolute; top: 4px; right: 4px; display: flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 50%; background: var(--personal); color: #fff; }
+.personal-notify__check svg { width: 10px; height: 10px; }
+.personal-notify__hint { grid-column: 1 / -1; margin: 0; font-size: 0.78rem; color: var(--text-muted); }
+.personal-notify__share { display: block; width: 100%; margin-top: 10px; padding: 6px 0 0; border: 0; background: none; color: var(--personal); font-size: 0.76rem; font-weight: 600; text-align: center; cursor: pointer; }
+
+/* v375: „Koniec na dziś” — mały różowy przycisk; po wysłaniu wyszarzony z ✓ */
+.personal-done {
+  width: auto; max-width: 100%; margin: 12px auto; padding: 9px 16px; gap: 8px; border-radius: 999px;
+  border-color: var(--personal-border); background: var(--personal-bg); color: var(--personal); font-size: 0.84rem;
+}
+.personal-done svg { width: 16px; height: 16px; }
+.personal-done--sent, .personal-done--sent:disabled { padding: 9px 16px; border-color: var(--border); background: var(--bg-elevated); color: var(--text-muted); font-weight: 500; cursor: default; opacity: 1; }

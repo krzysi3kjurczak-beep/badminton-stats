@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v374';
+const CACHE = 'badminton-stats-v375';
 
 const ASSETS = [
   './',
@@ -80,6 +80,11 @@ self.addEventListener('notificationclick', event => {
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
       for (const client of list) {
         if ('focus' in client) {
+          // v375: otwarta aplikacja przechodzi sama do zdarzenia, bez przeładowania
+          if (data.notifId) {
+            client.postMessage({ type: 'open-notif', notifId: data.notifId });
+            return client.focus();
+          }
           client.focus();
           if ('navigate' in client) return client.navigate(url);
           return;

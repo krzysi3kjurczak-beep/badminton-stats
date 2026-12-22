@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v374 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v374`; `index.html` → `APP_CACHE_VER = '374'` |
-| **Skrypty** | `js/app.js?v=374`, `js/cloud.js?v=374`, `js/push.js?v=374`, `css/styles.css?v=374` |
+| **Ostatni push** | v375 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v375`; `index.html` → `APP_CACHE_VER = '375'` |
+| **Skrypty** | `js/app.js?v=375`, `js/cloud.js?v=375`, `js/push.js?v=375`, `css/styles.css?v=375` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -724,6 +724,7 @@ matchSeriesExpanded: Set<seriesId>
 | v372 | Rankingi: zawodnicy / drużyny (`rankingEntityView`, `getPlayerRanking`, `getTeamRanking`), 4. kryterium = zdobyte punkty, kolumny przełączane nagłówkiem (przyklejony), poziomo pełna szerokość i wszystkie kolumny (`app--ranking`); pasek „Miejsce w rankingu” w profilu zawodnika i drużyny (`renderRankCard`); statystyki w przesuwanych stronach (`.stats-pages`; 3 przy setach na żywo, inaczej 2) |
 | v373 | Przełączniki w jednej pigułce (`.stats-format-toggle`, też Rodzaj/Wynik w filtrach), sezon jako małe menu (`renderSeasonBar` → `.season-select`), rząd `renderStatsControls` (format + sezon); ranking: linia pod Zawodnicy/Drużyny, przełączenie bez przebudowy ekranu |
 | v374 | Porządki: historia w profilu zawodnika idzie za przełącznikiem Łącznie/Singiel/Debel (bez „Rodzaj” i „Sezon” w jej filtrach), konfrontacja bez powtórzonego „Wygrane mecze”, jednolite nazwy czasu i tempa, „Lider” z opisem wszystkich sezonów; usunięte ~40 nieużywanych funkcji i ~1300 linii nieużywanego CSS |
+| v375 | Powiadomienia: klik i push prowadzą do zdarzenia (mecz, set, osiągnięcie, plan bez auto-zapisu; `?notif=ID` + postMessage z sw.js), centrum z kopertami przeczytane/nowe, Zaznacz, Wyczyść, kosz; `readAt/unreadAt/deletedAt` scalane po czasie (`isNotifRead`). Osobiste dla każdego konta: różowy panel, kafelki osób z kontem, link do aplikacji; „Koniec na dziś” różowy, tylko w dniu meczu, raz. Serwis: „Pierwszy serwis w secie”, „Sety wygrane z/bez pierwszego serwisu”, karta „Punkty”; prostsze pomoce „?”, bez zdublowanych pasków tempa w secie. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |

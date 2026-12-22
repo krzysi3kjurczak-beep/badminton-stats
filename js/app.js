@@ -1306,6 +1306,11 @@ function mergeSignupInvites(local, remote) {
   return [...map.values()].filter(inv => (inv.createdAt || 0) > cutoff).slice(-80);
 }
 
+/** v375: przeczytane, jeśli ostatnio oznaczono jako przeczytane (a nie z powrotem jako nowe). */
+function isNotifRead(n) {
+  return !!n?.readAt && n.readAt >= (n.unreadAt || 0);
+}
+
 function mergePlanNotifications(local, remote) {
   const map = new Map();
   [...local, ...remote].forEach(n => {
@@ -1315,9 +1320,11 @@ function mergePlanNotifications(local, remote) {
       map.set(n.id, n);
       return;
     }
-    const readAt = n.readAt || prev.readAt || null;
+    // v375: przeczytane / nieprzeczytane / usunięte — wygrywa późniejszy znacznik z obu stron
+    const latest = k => Math.max(n[k] || 0, prev[k] || 0) || null;
+    const marks = { readAt: latest('readAt'), unreadAt: latest('unreadAt'), deletedAt: latest('deletedAt') };
     const pushRelayedAt = n.pushRelayedAt || prev.pushRelayedAt || undefined;
-    const merged = (n.createdAt || 0) >= (prev.createdAt || 0) ? { ...n, readAt } : { ...prev, readAt };
+    const merged = (n.createdAt || 0) >= (prev.createdAt || 0) ? { ...n, ...marks } : { ...prev, ...marks };
     if (pushRelayedAt) merged.pushRelayedAt = pushRelayedAt;
     map.set(n.id, merged);
   });
@@ -3096,7 +3103,7 @@ function getNotifiablePlayerIds(rawIds) {
 
 function findOpenNotifDup({ type, playerId, sessionId, matchId, dedupeKey }) {
   return planNotifications.some(n =>
-    !n.readAt
+    !isNotifRead(n)
     && planPlayerIdEq(n.playerId, playerId)
     && n.type === type
     && (dedupeKey != null
@@ -3190,20 +3197,22 @@ function buildNotifPushData(notif) {
     notifType: notif.type,
     tag: `league-notif-${notif.id}`,
   };
+  // v375: aplikacja sama wie, dokąd prowadzi powiadomienie (mecz, set, plan, osiągnięcie)
+  const open = `${getAppShareUrl()}?notif=${notif.id}`;
   if (notif.token) {
     data.kind = 'plan';
     data.planToken = notif.token;
-    data.url = getPlanInviteUrl(notif.token);
+    data.url = open;
   } else if (notif.matchId) {
     data.kind = 'match';
     data.matchId = notif.matchId;
-    data.url = `${getAppShareUrl()}?match=${notif.matchId}`;
+    data.url = `${open}&match=${notif.matchId}`;
   } else if (notif.joinToken) {
     data.kind = 'join';
     data.url = getSignupInviteUrl(notif.joinToken);
   } else {
     data.kind = 'app';
-    data.url = getAppShareUrl();
+    data.url = open;
   }
   return data;
 }
@@ -3415,23 +3424,33 @@ const PERSONAL_DAY_MS = 12 * 60 * 60 * 1000;
 /** v366: „Skończyłem na dziś” — tylko przy ostatnim zakończonym meczu dnia i gdy odbiorca w nim nie grał. */
 function getPersonalDoneState(m) {
   const me = getCurrentPlayer();
-  const to = me?.personalNotify?.on ? getPlayer(me.personalNotify.toPlayerId) : null;
+  const cfg = me?.personalNotify;
+  const to = cfg?.on ? getPlayer(cfg.toPlayerId) : null;
   if (!to || m.status !== 'finished' || isMatchArchive(m)) return null;
+  // tylko w dniu meczu (po północy przycisk znika) i przy ostatnim meczu tego dnia z udziałem tego konta
+  if (m.date !== localIsoDate()) return null;
   const plays = x => getMatchPlayerIds(x).some(id => planPlayerIdEq(id, me.id));
-  const recent = matches.filter(x => plays(x) && Date.now() - (x.createdAt || 0) < PERSONAL_DAY_MS);
-  if (!recent.includes(m) || recent.some(x => x.status !== 'finished' || (x.createdAt || 0) > (m.createdAt || 0))) return null;
+  if (!plays(m)) return null;
+  const today = matches.filter(x => plays(x) && x.date === m.date);
+  if (today.some(x => x.status !== 'finished' || (x.createdAt || 0) > (m.createdAt || 0))) return null;
   if (getMatchPlayerIds(m).some(id => planPlayerIdEq(id, to.id))) return null;
-  const won = recent.filter(x => x.result === 'win' && getWinningTeamIds(x)?.some(id => planPlayerIdEq(id, me.id))).length;
-  const lost = recent.filter(x => x.result === 'win').length - won;
-  return { me, to, won, lost, drawn: recent.length - won - lost, sent: planNotifications.some(n => n.dedupeKey === `pers-done-${m.id}-${me.id}-${to.id}`) };
+  const won = today.filter(x => x.result === 'win' && getWinningTeamIds(x)?.some(id => planPlayerIdEq(id, me.id))).length;
+  const lost = today.filter(x => x.result === 'win').length - won;
+  const sent = planNotifications.some(n => n.type === 'personal_done' && planPlayerIdEq(n.fromPlayerId, me.id) && today.some(x => Number(x.id) === Number(n.matchId)));
+  return { me, to, won, lost, drawn: today.length - won - lost, sent };
+}
+
+function localIsoDate(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function renderPersonalDoneButton(m) {
   const s = getPersonalDoneState(m);
   if (!s) return '';
+  const name = escAttr(s.to.displayName);
   return s.sent
-    ? `<p class="personal-done personal-done--sent">${HEART_ICON}<span>${escAttr(s.to.displayName)} wie, że to koniec na dziś</span></p>`
-    : `<button class="personal-done" data-action="personal-done" data-match-id="${m.id}" type="button">${HEART_ICON}<span>Koniec na dziś — powiadom: ${escAttr(s.to.displayName)}</span></button>`;
+    ? `<button class="personal-done personal-done--sent" type="button" disabled>${CHECK_SMALL_ICON}<span>Wysłano: ${name} wie, że to koniec na dziś</span></button>`
+    : `<button class="personal-done" data-action="personal-done" data-match-id="${m.id}" type="button">${HEART_ICON}<span>Koniec na dziś — powiadom: ${name}</span></button>`;
 }
 
 document.addEventListener('click', e => {
@@ -3495,9 +3514,8 @@ function ensurePersonalNotifyDefault() {
 
 function setPersonalNotify(patch) {
   const me = getCurrentPlayer();
-  if (!me || !isAppAdmin()) return;
+  if (!me || !hasAuthAccount()) return;
   me.personalNotify = { on: false, toPlayerId: null, ...(me.personalNotify || {}), ...patch };
-  if (!me.personalNotify.toPlayerId) me.personalNotify.on = false;
   touchPlayerUpdated(me);
   saveState({ immediatePush: true });
   updateProfileNotificationsCardDOM();
@@ -3505,37 +3523,58 @@ function setPersonalNotify(patch) {
 
 function renderPersonalNotifySection() {
   const me = getCurrentPlayer();
-  if (!me || !isAppAdmin()) return '';
+  if (!me || !hasAuthAccount()) return '';
   const cfg = me.personalNotify || {};
-  const list = players.filter(p => !p.isGuest && p.id !== me.id).sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  const list = players.filter(p => !p.isGuest && p.authUserId && p.id !== me.id).sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  const tile = p => {
+    const on = planPlayerIdEq(p.id, cfg.toPlayerId);
+    return `<button type="button" class="personal-notify__tile${on ? ' personal-notify__tile--on' : ''}" data-action="personal-pick" data-player-id="${p.id}" aria-pressed="${on}">
+            ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span>${escAttr(p.displayName)}</span>${on ? `<span class="personal-notify__check" aria-hidden="true">${CHECK_SMALL_ICON}</span>` : ''}
+          </button>`;
+  };
   return `
-        <div class="personal-notify">
+        <div class="personal-notify${cfg.on ? ' personal-notify--on' : ''}">
           <div class="security-row">
             <span class="security-row__icon">${HEART_ICON}</span>
             <span class="security-row__text">
               <span class="security-row__title">Powiadomienia osobiste</span>
-              <span class="security-row__sub security-row__sub--wrap">Wybrana osoba wie, jak Ci idzie, gdy nie gra z Tobą</span>
+              <span class="security-row__sub security-row__sub--wrap">Bliska osoba wie, jak Ci idzie, gdy nie gra z Tobą</span>
             </span>
             ${renderUiSwitch({ on: !!cfg.on, action: 'toggle-personal-notify', label: 'Powiadomienia osobiste' })}
           </div>
-          <select class="profile-card__input personal-notify__select" id="personal-notify-player" aria-label="Kto dostaje powiadomienia">
-            <option value="">Wybierz osobę…</option>
-            ${list.map(p => `<option value="${p.id}"${planPlayerIdEq(p.id, cfg.toPlayerId) ? ' selected' : ''}>${escAttr(p.displayName)}</option>`).join('')}
-          </select>
+          ${cfg.on ? `
+          <p class="personal-notify__label">${cfg.toPlayerId ? 'Powiadomienia dostaje' : 'Kto ma dostawać powiadomienia?'}</p>
+          <div class="personal-notify__grid">${list.map(tile).join('') || '<p class="personal-notify__hint">Nikt poza Tobą nie ma jeszcze konta.</p>'}</div>
+          <button type="button" class="personal-notify__share" data-action="personal-share-app">Tej osoby nie ma na liście? Wyślij jej link do aplikacji</button>` : ''}
         </div>`;
 }
 
 document.addEventListener('click', e => {
-  if (!e.target.closest?.('[data-action="toggle-personal-notify"]')) return;
-  const cfg = getCurrentPlayer()?.personalNotify;
-  if (!cfg?.on && !cfg?.toPlayerId) { showToast('Najpierw wybierz osobę', 'info'); return; }
-  setPersonalNotify({ on: !cfg.on });
+  if (e.target.closest?.('[data-action="toggle-personal-notify"]')) {
+    setPersonalNotify({ on: !getCurrentPlayer()?.personalNotify?.on });
+    return;
+  }
+  const pick = e.target.closest?.('[data-action="personal-pick"]');
+  if (pick) {
+    const id = Number(pick.dataset.playerId);
+    setPersonalNotify({ toPlayerId: planPlayerIdEq(id, getCurrentPlayer()?.personalNotify?.toPlayerId) ? null : id });
+    return;
+  }
+  if (e.target.closest?.('[data-action="personal-share-app"]')) void sharePersonalAppLink();
 });
-document.addEventListener('change', e => {
-  if (e.target.id !== 'personal-notify-player') return;
-  const id = parseInt(e.target.value, 10) || null;
-  setPersonalNotify({ toPlayerId: id, on: !!id });
-});
+
+/** Ktoś bez konta: link do aplikacji, w której można obserwować mecze bez logowania. */
+async function sharePersonalAppLink() {
+  const url = getAppShareUrl();
+  const text = `${getCurrentPlayer()?.displayName || 'Zapraszam'} — zobacz, jak mi idzie w badmintonie. Otwórz aplikację i wybierz „Obserwuj”. Gdy założysz konto, będę mógł wysyłać Ci powiadomienia.`;
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Badminton App', text, url }); return; }
+    await navigator.clipboard.writeText(`${text}\n${url}`);
+    showToast('Skopiowano link do aplikacji', 'success');
+  } catch (err) {
+    if (err?.name !== 'AbortError') showToast('Nie udało się udostępnić linku', 'warn');
+  }
+}
 
 function notifyMatchFinished(m) {
   if (!m || m.status !== 'finished') return;
@@ -4102,7 +4141,7 @@ function relayPendingGuestPushes() {
       n.pushRelayedAt = t;
       changed = true;
       if (t - (n.createdAt || 0) >= PUSH_RELAY_MAX_AGE_MS) return;
-      if (n.readAt) return;
+      if (isNotifRead(n) || n.deletedAt) return;
       const copy = getPlanNotificationCopy(n);
       void BadmintonPush?.sendWebPush?.([n.playerId], {
         title: copy.title,
@@ -4120,7 +4159,7 @@ function processIncomingPlanNotifications() {
   if (pid == null) return; // v357: w aplikacji zawsze — przełącznik dotyczy tylko telefonu
   const now = Date.now();
   planNotifications
-    .filter(n => planPlayerIdEq(n.playerId, pid) && !n.readAt)
+    .filter(n => planPlayerIdEq(n.playerId, pid) && !isNotifRead(n) && !n.deletedAt)
     .filter(n => shouldDeliverNotificationToPlayer(n.type, pid))
     .forEach(n => {
       void showLocalPlanPush(n);
@@ -4237,14 +4276,14 @@ function getUnreadPlanNotifications() {
   const pid = userSession.playerId;
   if (pid == null) return [];
   return planNotifications
-    .filter(n => planPlayerIdEq(n.playerId, pid) && !n.readAt)
+    .filter(n => planPlayerIdEq(n.playerId, pid) && !isNotifRead(n))
     .filter(isPlanNotificationVisible)
     .filter(n => shouldDeliverNotificationToPlayer(n.type, pid))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
 function isPlanNotificationVisible(n) {
-  if (!n) return false;
+  if (!n || n.deletedAt) return false;
   if (n.type === 'match_set_won' || n.type === 'match_set_lost') return false;
   if (n.type !== 'league_invite' && !n.matchId) {
     const session = findPlannedSessionByToken(n.token) || getPlannedSession(n.sessionId);
@@ -4302,16 +4341,23 @@ function formatNotifRelativeTime(ts) {
 }
 
 function markAllPlanNotificationsRead() {
+  setPlanNotificationsRead(getUnreadPlanNotifications().map(n => n.id), true);
+}
+
+/** v375: oznacz wybrane jako przeczytane albo z powrotem jako nowe. */
+function setPlanNotificationsRead(ids, read) {
   const pid = userSession.playerId;
-  if (pid == null) return;
+  if (pid == null || !ids.length) return;
+  const idSet = new Set(ids.map(Number));
+  const now = Date.now();
   let changed = false;
   planNotifications.forEach(n => {
-    if (planPlayerIdEq(n.playerId, pid) && !n.readAt && isPlanNotificationVisible(n)) {
-      n.readAt = Date.now();
-      changed = true;
-    }
+    if (!planPlayerIdEq(n.playerId, pid) || !idSet.has(Number(n.id)) || isNotifRead(n) === read) return;
+    if (read) n.readAt = now;
+    else n.unreadAt = now;
+    changed = true;
   });
-  if (changed) saveState();
+  if (changed) saveState({ immediatePush: true });
 }
 
 function closeNotifCenter() {
@@ -4321,7 +4367,7 @@ function closeNotifCenter() {
 
 function enterNotifListSelectMode(notifId) {
   notifListSelectMode = true;
-  notifListSelectedIds = new Set([Number(notifId)]);
+  notifListSelectedIds = new Set(notifId == null ? [] : [Number(notifId)]);
   if (navigator.vibrate) navigator.vibrate(12);
 }
 
@@ -4334,7 +4380,6 @@ function toggleNotifListSelection(notifId) {
   const id = Number(notifId);
   if (notifListSelectedIds.has(id)) notifListSelectedIds.delete(id);
   else notifListSelectedIds.add(id);
-  if (!notifListSelectedIds.size) exitNotifListSelectMode();
 }
 
 function selectAllNotifListItems() {
@@ -4356,12 +4401,17 @@ function deletePlanNotificationsByIds(ids) {
   const pid = userSession.playerId;
   if (pid == null) return;
   const idSet = new Set(ids.map(id => Number(id)));
-  const before = planNotifications.length;
-  planNotifications = planNotifications.filter(n => !(planPlayerIdEq(n.playerId, pid) && idSet.has(Number(n.id))));
-  if (planNotifications.length === before) return;
+  const now = Date.now();
+  let changed = false;
+  // v375: znacznik zamiast wycięcia — inaczej powiadomienie wracało z chmury przy scaleniu
+  planNotifications.forEach(n => {
+    if (!planPlayerIdEq(n.playerId, pid) || !idSet.has(Number(n.id)) || n.deletedAt) return;
+    n.deletedAt = now;
+    changed = true;
+  });
+  if (!changed) return;
   saveState({ immediatePush: true });
   exitNotifListSelectMode();
-  if (!getPlanNotificationsForInbox().length) closeNotifCenter();
 }
 
 function dismissNotifFloat() {
@@ -4396,21 +4446,36 @@ function showNotifFloatingBanner(notif) {
   notifFloatTimer = setTimeout(dismissNotifFloat, 4000);
 }
 
+/** v375: koperta — zamknięta (nowe) / otwarta (przeczytane); klapka obraca się przy kliknięciu. */
+function renderEnvelopeIcon(open) {
+  return `<svg class="env-icon${open ? ' env-icon--open' : ''}" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="9" width="18" height="11" rx="2"/><path class="env-icon__flap" d="M3.6 9.6L12 15.2l8.4-5.6"/></svg>`;
+}
+
+const CHECK_SMALL_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>';
+
+const NOTIF_SELECT_ICON = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 12.5l3 3 5-6"/></svg>';
+
+function renderNotifTool(action, icon, label, { disabled = false, cls = '' } = {}) {
+  return `<button type="button" class="notif-tool${cls}" data-action="${action}"${disabled ? ' disabled' : ''}>${icon}<span>${label}</span></button>`;
+}
+
 function renderNotifListSelectBar() {
   const items = getPlanNotificationsForInbox();
   const n = notifListSelectedIds.size;
-  const showSelectAll = items.length > 1 && !areAllNotifListItemsSelected();
+  const picked = items.filter(x => notifListSelectedIds.has(Number(x.id)));
+  const all = items.length && picked.length === items.length;
   return `
-    <div class="match-list-select-bar notif-list-select-bar" role="toolbar" aria-label="Zaznaczone powiadomienia">
-      <div class="match-list-select-bar__meta">
-        <p class="match-list-select-bar__count">${n} ${plCountLabel(n, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}</p>
-        ${showSelectAll ? '<button type="button" class="match-list-select-bar__all" data-action="notif-list-select-all">Zaznacz wszystkie</button>' : ''}
-      </div>
-      <div class="match-list-select-bar__actions">
-        <button class="btn btn--secondary match-list-select-bar__btn" data-action="notif-list-select-cancel" type="button">Anuluj</button>
-        <button class="btn btn--danger match-list-select-bar__btn${n ? '' : ' btn--disabled'}" data-action="notif-list-select-delete" type="button"${n ? '' : ' disabled'}>Usuń</button>
-      </div>
-    </div>`;
+      <div class="notif-select-bar" role="toolbar" aria-label="Zaznaczone powiadomienia">
+        <button type="button" class="notif-select-bar__all" data-action="notif-list-select-all" aria-pressed="${all ? 'true' : 'false'}">
+          <span class="notif-center__select-mark${all ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>
+          <span>${n ? `${n} ${plCountLabel(n, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}` : 'Zaznacz wszystkie'}</span>
+        </button>
+        <div class="notif-select-bar__tools">
+          ${renderNotifTool('notif-list-mark-read', renderEnvelopeIcon(false), 'Przeczytane', { disabled: !picked.some(x => !isNotifRead(x)) })}
+          ${renderNotifTool('notif-list-mark-unread', renderEnvelopeIcon(true), 'Nowe', { disabled: !picked.some(isNotifRead) })}
+          ${renderNotifTool('notif-list-select-delete', TRASH_ICON, 'Usuń', { disabled: !n, cls: ' notif-tool--danger' })}
+        </div>
+      </div>`;
 }
 
 function renderNotifCenterPanel() {
@@ -4419,39 +4484,53 @@ function renderNotifCenterPanel() {
   const listHtml = items.length
     ? items.map(n => {
       const copy = getPlanNotificationCopy(n);
-      const read = !!n.readAt;
+      const read = isNotifRead(n);
       const selected = notifListSelectMode && notifListSelectedIds.has(Number(n.id));
-      const selectMark = notifListSelectMode
-        ? `<span class="notif-center__select-mark${selected ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${selected ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>' : ''}</span>`
-        : '';
-      return `<button type="button" class="notif-center__item${read ? ' notif-center__item--read' : ''}${selected ? ' notif-center__item--selected' : ''}${notifListSelectMode ? ' notif-center__item--selectable' : ''}" data-action="${notifListSelectMode ? 'toggle-notif-select' : 'open-plan-notification'}" data-notif-id="${n.id}">
-        ${selectMark}
+      const personal = isPersonalNotifType(n.type);
+      return `<button type="button" class="notif-center__item${read ? ' notif-center__item--read' : ''}${personal ? ' notif-center__item--personal' : ''}${selected ? ' notif-center__item--selected' : ''}${notifListSelectMode ? ' notif-center__item--selectable' : ''}" data-action="${notifListSelectMode ? 'toggle-notif-select' : 'open-plan-notification'}" data-notif-id="${n.id}">
+        ${notifListSelectMode ? `<span class="notif-center__select-mark${selected ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>` : ''}
         <span class="notif-center__item-icon notif-center__item-icon--${escAttr(n.type)}">${getPlanNotificationIcon(n.type)}</span>
         <span class="notif-center__item-body">
           <span class="notif-center__item-title">${escAttr(copy.title)}</span>
           <span class="notif-center__item-text">${copy.bannerHtml}</span>
           <span class="notif-center__item-time">${formatNotifRelativeTime(n.createdAt)}</span>
         </span>
+        ${read || notifListSelectMode ? '' : '<span class="notif-center__dot" aria-label="Nowe"></span>'}
       </button>`;
     }).join('')
     : '<p class="match-detail__empty notif-center__empty">Brak powiadomień</p>';
+  const bar = !items.length ? '' : notifListSelectMode ? renderNotifListSelectBar() : `
+      <div class="notif-center-panel__bar">
+        <span class="notif-center-panel__count">${unread ? `${unread} ${plCountLabel(unread, { one: 'nowe', few: 'nowe', many: 'nowych' })}` : 'Wszystkie przeczytane'}</span>
+        <div class="notif-select-bar__tools">
+          ${renderNotifTool('mark-all-notifications-read', renderEnvelopeIcon(false), 'Przeczytane', { disabled: !unread })}
+          ${renderNotifTool('notif-list-select-start', NOTIF_SELECT_ICON, 'Zaznacz')}
+          ${renderNotifTool('notif-list-clear', TRASH_ICON, 'Wyczyść', { cls: ' notif-tool--danger' })}
+        </div>
+      </div>`;
   return `
     <div class="notif-center-backdrop" data-action="close-notif-center"></div>
     <div class="notif-center-panel${notifListSelectMode ? ' notif-center-panel--select-mode' : ''}" role="dialog" aria-label="Powiadomienia">
       <div class="notif-center-panel__head">
         <h2 class="notif-center-panel__title">Powiadomienia</h2>
         <div class="notif-center-panel__actions">
-          <button type="button" class="icon-btn" data-action="close-notif-center" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          ${notifListSelectMode
+            ? '<button type="button" class="notif-center-panel__done" data-action="notif-list-select-cancel">Gotowe</button>'
+            : '<button type="button" class="icon-btn" data-action="close-notif-center" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>'}
         </div>
       </div>
-      ${unread && !notifListSelectMode ? `
-      <div class="notif-center-panel__bar">
-        <span class="notif-center-panel__count">${unread} ${plCountLabel(unread, { one: 'nieprzeczytane', few: 'nieprzeczytane', many: 'nieprzeczytanych' })}</span>
-        <button type="button" class="notif-center-panel__mark" data-action="mark-all-notifications-read">Oznacz jako przeczytane</button>
-      </div>` : ''}
+      ${bar}
       <div class="notif-center-panel__list">${listHtml}</div>
-    </div>
-    ${notifListSelectMode ? renderNotifListSelectBar() : ''}`;
+    </div>`;
+}
+
+/** Koperta rusza klapką, potem akcja (jak kłódka w panelu admina). */
+function runEnvelopeAction(btn, fn) {
+  const icon = btn.querySelector('.env-icon');
+  if (!icon) { fn(); return; }
+  btn.disabled = true;
+  icon.classList.toggle('env-icon--open');
+  setTimeout(fn, 280);
 }
 
 function handleNotifUiClick(e) {
@@ -4482,14 +4561,43 @@ function handleNotifUiClick(e) {
   }
 
   if (e.target.closest('[data-action="notif-list-select-all"]')) {
+    if (areAllNotifListItemsSelected()) notifListSelectedIds.clear();
+    else selectAllNotifListItems();
+    refreshNotifCenterUi();
+    return;
+  }
+
+  if (e.target.closest('[data-action="notif-list-select-start"]')) {
+    enterNotifListSelectMode(null);
+    refreshNotifCenterUi();
+    return;
+  }
+
+  // „Wyczyść” = zaznacz wszystkie; usunięcie dopiero koszem, żeby nie skasować przez pomyłkę
+  if (e.target.closest('[data-action="notif-list-clear"]')) {
+    enterNotifListSelectMode(null);
     selectAllNotifListItems();
     refreshNotifCenterUi();
     return;
   }
 
+  const readBtn = e.target.closest('[data-action="notif-list-mark-read"], [data-action="notif-list-mark-unread"]');
+  if (readBtn) {
+    if (readBtn.disabled) return;
+    const read = readBtn.dataset.action === 'notif-list-mark-read';
+    runEnvelopeAction(readBtn, () => {
+      setPlanNotificationsRead([...notifListSelectedIds], read);
+      exitNotifListSelectMode();
+      refreshNotifCenterUi();
+    });
+    return;
+  }
+
   if (e.target.closest('[data-action="notif-list-select-delete"]')) {
     if (!notifListSelectedIds.size) return;
+    const n = notifListSelectedIds.size;
     deletePlanNotificationsByIds([...notifListSelectedIds]);
+    showToast(`Usunięto ${n} ${plCountLabel(n, { one: 'powiadomienie', few: 'powiadomienia', many: 'powiadomień' })}`, 'success');
     refreshNotifCenterUi();
     return;
   }
@@ -4507,9 +4615,13 @@ function handleNotifUiClick(e) {
     return;
   }
 
-  if (e.target.closest('[data-action="mark-all-notifications-read"]')) {
-    markAllPlanNotificationsRead();
-    refreshNotifCenterUi();
+  const markAll = e.target.closest('[data-action="mark-all-notifications-read"]');
+  if (markAll) {
+    if (markAll.disabled) return;
+    runEnvelopeAction(markAll, () => {
+      markAllPlanNotificationsRead();
+      refreshNotifCenterUi();
+    });
     return;
   }
 
@@ -4584,7 +4696,7 @@ function sendPlanInAppInvites(session, playerIds) {
     const p = getPlayer(pid);
     if (!p || p.isGuest) return;
     const dup = planNotifications.some(n =>
-      !n.readAt && planPlayerIdEq(n.playerId, pid) && Number(n.sessionId) === Number(session.id) && n.type === 'invite',
+      !isNotifRead(n) && planPlayerIdEq(n.playerId, pid) && Number(n.sessionId) === Number(session.id) && n.type === 'invite',
     );
     if (dup) return;
     invited.push(pid);
@@ -4618,7 +4730,7 @@ function sendLeagueInAppInvites(playerIds) {
     const p = getPlayer(pid);
     if (!p || p.isGuest) return;
     const dup = planNotifications.some(n =>
-      !n.readAt && planPlayerIdEq(n.playerId, pid) && n.type === 'league_invite' && n.joinToken === token,
+      !isNotifRead(n) && planPlayerIdEq(n.playerId, pid) && n.type === 'league_invite' && n.joinToken === token,
     );
     if (dup) return;
     invited.push(pid);
@@ -4633,11 +4745,16 @@ function sendLeagueInAppInvites(playerIds) {
   });
 }
 
+let pendingNotifScroll = null;
+
 function openPlanNotification(notifId) {
   const n = planNotifications.find(x => Number(x.id) === Number(notifId));
-  if (!n) return;
-  n.readAt = Date.now();
+  if (!n || n.deletedAt) return false;
+  if (!isNotifRead(n)) n.readAt = Date.now();
   notifCenterOpen = false;
+  profileOpen = false;
+  setPlayOpen = false;
+  setDetailN = null;
   exitNotifListSelectMode();
   planInviteMenuSessionId = null;
   planInAppInviteSessionId = null;
@@ -4652,11 +4769,26 @@ function openPlanNotification(notifId) {
     currentTab = hasAuthAccount() ? 'profile' : 'welcome';
     openMatchId = null;
     openPlannedSessionId = null;
+  } else if (n.type === 'achievement' || n.type === 'personal_achievement') {
+    // v375: osiągnięcie → profil zawodnika (albo drużyny) przewinięty do odznak
+    const team = n.meta?.teamId ? getTeam(n.meta.teamId) : null;
+    currentTab = 'players';
+    openMatchId = null;
+    openPlannedSessionId = null;
+    playersRosterTab = team ? 'teams' : 'players';
+    openTeamId = team ? team.id : null;
+    openPlayerId = team ? null : Number(n.type === 'personal_achievement' ? n.fromPlayerId : n.playerId);
+    pendingNotifScroll = '.achievements-card';
   } else if (n.matchId) {
     currentTab = 'matches';
     matchesRosterTab = 'matches';
     openMatchId = n.matchId;
     openPlannedSessionId = null;
+    const m = matches.find(x => Number(x.id) === Number(n.matchId));
+    if (!m) showToast('Ten mecz został usunięty', 'info');
+    // set wygrany / przegrany → od razu ten set
+    const setN = Number(n.meta?.n);
+    if (m && /^personal_set_/.test(n.type) && m.sets?.some(s => s.n === setN && s.status === 'finished')) openFinishedSetDetail(setN, m);
   } else {
     currentTab = 'matches';
     matchesRosterTab = 'planning';
@@ -4667,7 +4799,40 @@ function openPlanNotification(notifId) {
   }
   saveState();
   render();
+  if (pendingNotifScroll) {
+    const sel = pendingNotifScroll;
+    pendingNotifScroll = null;
+    setTimeout(() => document.querySelector(sel)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 250);
+  }
+  return true;
 }
+
+/** v375: push na telefonie → `?notif=ID` (albo wiadomość z service workera). Czekamy, aż powiadomienie przyjdzie z chmury. */
+const PENDING_NOTIF_KEY = 'badminton-pending-notif';
+
+function parseNotifFromUrl() {
+  const id = parseInt(new URLSearchParams(window.location.search).get('notif') || '', 10);
+  if (!id) return;
+  try { sessionStorage.setItem(PENDING_NOTIF_KEY, JSON.stringify({ id, at: Date.now() })); } catch (_) {}
+  const url = new URL(window.location.href);
+  url.searchParams.delete('notif');
+  window.history.replaceState({}, document.title, url.pathname + url.search);
+}
+
+function resolvePendingNotifOpen() {
+  let p = null;
+  try { p = JSON.parse(sessionStorage.getItem(PENDING_NOTIF_KEY) || 'null'); } catch (_) {}
+  if (!p) return;
+  if (Date.now() - p.at > 60000) { sessionStorage.removeItem(PENDING_NOTIF_KEY); return; }
+  if (!userSession.loggedIn || userSession.playerId == null) return;
+  if (openPlanNotification(p.id)) sessionStorage.removeItem(PENDING_NOTIF_KEY);
+}
+
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (e.data?.type !== 'open-notif' || !e.data.notifId) return;
+  try { sessionStorage.setItem(PENDING_NOTIF_KEY, JSON.stringify({ id: Number(e.data.notifId), at: Date.now() })); } catch (_) {}
+  resolvePendingNotifOpen();
+});
 
 function resolvePendingPlanAfterAuth() {
   const pending = getPendingPlanInvite();
@@ -10692,22 +10857,21 @@ function buildMatchTimelineSegments(m) {
 }
 
 const STAT_HELP_TEXTS = {
-  'Najdłuższa seria punktów': 'Najwięcej punktów zdobytych z rzędu w jednym secie. Liczone tylko z setów, w których punkty dodawano na bieżąco przyciskiem +.',
-  'Odrobiona strata': 'Największa strata punktowa w secie, który mimo to udało się wygrać.',
-  'Punkty przy swoim serwisie': 'Ile procent wymian wygranych, gdy ta strona serwowała. W badmintonie serwuje ten, kto wygrał poprzednią wymianę.',
-  'Punkty przy serwisie rywala': 'Ile procent wymian wygranych przy serwisie przeciwnika — czyli jak często udało się odebrać serwis.',
+  'Najdłuższa seria punktów': 'Najwięcej punktów zdobytych z rzędu w jednym secie.',
+  'Odrobiona strata': 'Największa strata punktów w secie, który mimo to udało się wygrać.',
+  'Punkty przy swoim serwisie': 'Jaki procent wymian wygrano, gdy serwowała ta strona.',
+  'Punkty przy serwisie rywala': 'Jaki procent wymian wygrano, gdy serwował rywal.',
+  'Punkty przy serwisie rywali': 'Jaki procent wymian wygrano, gdy serwowali rywale.',
   'Lotki setowe': 'Ile razy brakowało jednego punktu do wygrania seta.',
-  'Obronione lotki setowe': 'Ile razy przeciwnikowi brakowało jednego punktu do seta, a ta strona wygrała tę wymianę.',
-  'Średni czas punktu': 'Średni czas jednej wymiany razem z przerwą do następnego serwisu (czas gry seta podzielony przez liczbę punktów).',
-  'Skuteczność meczów': 'Ile procent meczów wygrane. Np. 6 wygranych z 10 = 60%.',
-  'Skuteczność setów': 'Ile procent setów wygrane. Np. 9 wygranych z 15 = 60%.',
-  'Tempo (pkt/min)': 'Ile punktów pada średnio na minutę gry. Przerwy i pauzy się nie liczą. Więcej = szybsze wymiany.',
-  'Sety na przewagi': 'Sety, w których było 14:14 i grało się do 2 punktów różnicy, np. 17:15.',
-  'Wygrane na przewagi': 'Sety wygrane po grze na przewagi (od 14:14), np. 17:15.',
-  'Wygrane przy swoim serwisie': 'Sety wygrane, gdy ta strona zaczynała set serwisem. Porównaj z wygranymi przy serwisie przeciwnika, żeby sprawdzić, czy start z serwisem pomaga.',
-  'Wygrane przy serwisie rywala': 'Sety wygrane, gdy set zaczynał serwisem przeciwnik.',
-  'Wygrane przy serwisie rywali': 'Sety wygrane, gdy set zaczynali przeciwnicy.',
-  'Punkty przy serwisie rywali': 'Ile procent wymian wygranych przy serwisie przeciwników — czyli jak często udało się odebrać serwis.',
+  'Obronione lotki setowe': 'Ile razy rywalowi brakowało jednego punktu do seta, a ten punkt zdobyła ta strona.',
+  'Średni czas punktu': 'Ile średnio trwa jedna wymiana razem z chwilą do następnego serwisu.',
+  'Skuteczność meczów': 'Jaki procent meczów wygrano. Np. 6 z 10 to 60%.',
+  'Skuteczność setów': 'Jaki procent setów wygrano. Np. 9 z 15 to 60%.',
+  'Tempo (pkt/min)': 'Ile punktów pada średnio w minucie gry, bez przerw. Więcej = szybsza gra.',
+  'Sety na przewagi': 'Sety, w których był remis tuż przed końcem (np. 14:14) i trzeba było wygrać dwoma punktami.',
+  'Wygrane na przewagi': 'Sety wygrane po grze na przewagi, np. 17:15.',
+  'Sety wygrane z pierwszym serwisem': 'Wygrane sety, w których ta strona serwowała jako pierwsza.',
+  'Sety wygrane bez pierwszego serwisu': 'Wygrane sety, w których pierwszy serwował rywal.',
   'Przewaga': 'Różnica punktów w tym secie.',
 };
 
@@ -10883,14 +11047,14 @@ function renderMatchTimeline(m) {
           <span class="match-timeline__tip-time"></span>
         </div>
       </div>
-      <p class="match-timeline__summary">Realna gra ${tl.playPct}% · Przerwy ${tl.restPct}%</p>
+      <p class="match-timeline__summary">Gra ${tl.playPct}% · Przerwy ${tl.restPct}%</p>
       <button type="button" class="match-timeline__legend-toggle" data-action="toggle-timeline-legend">Legenda kolorów</button>
       <div class="match-timeline__legend" id="match-timeline-legend" hidden>
         ${isSeriesFollowUp(m) ? '' : `<label class="match-timeline__legend-item match-timeline__legend-item--check">
           <input type="checkbox" class="match-timeline__filter-cb" data-action="timeline-filter" data-timeline-kind="warmup"${warmupChecked}>
           <i class="match-timeline__swatch match-timeline__swatch--warmup"></i>Rozgrzewka
         </label>`}
-        <span class="match-timeline__legend-item"><i class="match-timeline__swatch match-timeline__swatch--play"></i>Realna gra</span>
+        <span class="match-timeline__legend-item"><i class="match-timeline__swatch match-timeline__swatch--play"></i>Gra</span>
         <span class="match-timeline__legend-item"><i class="match-timeline__swatch match-timeline__swatch--rest"></i>Przerwy między setami</span>
       </div>
     </div>`;
@@ -12003,8 +12167,8 @@ function renderSideStatsBlock(side, scope = 'match-side', { compact = false, tea
       ${renderInfoStatRow('Najwyższa przewaga', side.a.maxMargin || '—', side.b.maxMargin || '—')}
       ${renderInfoStatRow('Średnia przewaga', side.a.avgMargin ?? '—', side.b.avgMargin ?? '—')}
       ${renderInfoStatRow('Wygrane na przewagi', side.a.marginSets, side.b.marginSets, null, scope)}
-      ${renderInfoStatRow('Wygrane przy swoim serwisie', side.a.serveWins, side.b.serveWins, null, scope)}
-      ${renderInfoStatRow(team ? 'Wygrane przy serwisie rywali' : 'Wygrane przy serwisie rywala', side.a.serveWinsNoShuttle, side.b.serveWinsNoShuttle, null, scope)}
+      ${renderInfoStatRow('Sety wygrane z pierwszym serwisem', side.a.serveWins, side.b.serveWins, null, scope)}
+      ${renderInfoStatRow('Sety wygrane bez pierwszego serwisu', side.a.serveWinsNoShuttle, side.b.serveWinsNoShuttle, null, scope)}
     </div>`;
 }
 
@@ -12021,16 +12185,13 @@ function renderSetSummaryRows(m, set) {
   if (leader) rows.push(`<div class="info-match-row"><span>Przewaga</span><strong class="info-match-row__val">${leaderName} +${diff}</strong></div>`);
   if (tempo) {
     rows.push(`<div class="info-match-row info-match-row--help">
-            <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp(`tempo-set-${set.n}`, 'Ile punktów (obu stron razem) padało na minutę gry w tym secie. Więcej = szybsze wymiany.', 'Tempo (pkt/min)')}</span>
+            <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp(`tempo-set-${set.n}`, 'Ile punktów (obu stron razem) padało w minucie gry w tym secie.', 'Tempo (pkt/min)')}</span>
             <strong class="info-match-row__val">${tempo}</strong>
           </div>`);
   }
   if (deuce) rows.push('<div class="info-match-row"><span>Na przewagi</span><strong class="info-match-row__val">Tak</strong></div>');
-  const sideTempo = pts => (pts / (playSec / 60)).toFixed(1);
-  const bars = tempo
-    ? `<div class="info-stats set-detail__bars">${renderInfoStatRow('Punkty na minutę', sideTempo(set.scoreA), sideTempo(set.scoreB))}</div>` : '';
   const pbp = renderSetPbpRows(m, set);
-  return rows.length || pbp ? `${bars}<div class="info-match-rows">${rows.join('')}</div>${pbp}` : '';
+  return rows.length || pbp ? `<div class="info-match-rows">${rows.join('')}</div>${pbp}` : '';
 }
 
 function renderMatchInfoPanel(m) {
@@ -12062,15 +12223,15 @@ function renderMatchInfoPanel(m) {
         ${showTiming ? renderMatchTimeline(m) : ''}
         <div class="info-match-rows">
           ${showTiming ? `<div class="info-match-row"><span>Czas meczu</span><strong class="info-match-row__val info-match-row__val--live info-match-row__val--total" id="info-stat-total">${formatSportClock(match.totalDur)}</strong></div>` : ''}
-          ${showTiming ? `<div class="info-match-row"><span>Czas realnej gry</span><strong class="info-match-row__val info-match-row__val--live info-match-row__val--play" id="info-stat-play">${formatSportClock(match.playDur)}</strong></div>` : ''}
-          ${showTiming ? `<div class="info-match-row"><span>Czas odpoczynku</span><strong class="info-match-row__val info-match-row__val--live info-match-row__val--rest" id="info-stat-rest">${formatSportClock(match.restDur)}</strong></div>` : ''}
+          ${showTiming ? `<div class="info-match-row"><span>Czas gry</span><strong class="info-match-row__val info-match-row__val--live info-match-row__val--play" id="info-stat-play">${formatSportClock(match.playDur)}</strong></div>` : ''}
+          ${showTiming ? `<div class="info-match-row"><span>Czas przerw</span><strong class="info-match-row__val info-match-row__val--live info-match-row__val--rest" id="info-stat-rest">${formatSportClock(match.restDur)}</strong></div>` : ''}
           ${showTiming ? `<div class="info-match-row"><span>Średni czas seta</span><strong class="info-match-row__val">${formatSportClock(match.avgDur)}</strong></div>` : ''}
           ${showTiming ? `<div class="info-match-row"><span>Średni czas przerwy</span><strong class="info-match-row__val" id="info-stat-avg-break">${match.avgBreakDur ? formatSportClock(match.avgBreakDur) : '—'}</strong></div>` : ''}
           ${hasFinishedSets(m) ? `<div class="info-match-row info-match-row--help">
-            <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp('tempo-match', 'Ile punktów (obu stron razem) padało na minutę gry. Przerwy i pauzy się nie liczą.', 'Tempo (pkt/min)')}</span>
+            <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp('tempo-match', 'Ile punktów (obu stron razem) padało w minucie gry, bez przerw.', 'Tempo (pkt/min)')}</span>
             <strong class="info-match-row__val">${match.tempo}</strong>
           </div>
-          <div class="info-match-row"><span>Średnia punktów w secie</span><strong class="info-match-row__val">${match.avgPtsPerSet}</strong></div>
+          <div class="info-match-row"><span>Średnio punktów w secie</span><strong class="info-match-row__val">${match.avgPtsPerSet}</strong></div>
           <div class="info-match-row info-match-row--help">
             <span class="info-match-row__label">Sety na przewagi${renderStatHelp('deuce-match', STAT_HELP_TEXTS['Sety na przewagi'], 'Sety na przewagi')}</span>
             <strong class="info-match-row__val">${match.deuceSets}</strong>
@@ -12078,7 +12239,6 @@ function renderMatchInfoPanel(m) {
           ${match.shortestSet ? `<div class="info-match-row"><span>Najkrótszy set</span><strong class="info-match-row__val">Set ${match.shortestSet.n} · ${formatSportClock(match.shortestSet.durationSec)}</strong></div>` : ''}
           ${match.longestSet ? `<div class="info-match-row"><span>Najdłuższy set</span><strong class="info-match-row__val">Set ${match.longestSet.n} · ${formatSportClock(match.longestSet.durationSec)}</strong></div>` : ''}
           ${match.highestMarginSet ? `<div class="info-match-row"><span>Set z najwyższą przewagą</span><strong class="info-match-row__val">${formatSetMarginLabel(match.highestMarginSet)}</strong></div>` : ''}
-          <div class="info-match-row"><span>Typ meczu</span><strong class="info-match-row__val">${m.teamA.length > 1 ? 'Debel' : 'Singiel'}</strong></div>
         </div>
           </div>
         </div>
@@ -12857,14 +13017,13 @@ function softUpdatePlayerDetail(playerId) {
     'Punkty w deblu': stats.totalPoints,
     [pointsLabel]: stats.totalPoints,
     'Remisy': stats.matchesDrawn,
-    'Śr. punktów / set': stats.avgPointsPerSet,
+    'Średnio punktów w secie': stats.avgPointsPerSet,
     'Tempo (pkt/min)': stats.tempo,
     'Wygrane na przewagi': stats.marginSets,
     'Najwyższa przewaga': stats.maxMargin > 0 ? stats.maxMargin : undefined,
     'Średnia przewaga': stats.avgMargin,
-    'Wygrane przy swoim serwisie': stats.serveWins,
-    'Wygrane przy serwisie rywala': stats.serveWinsNoShuttle,
-    'Wygrane przy serwisie rywali': stats.serveWinsNoShuttle,
+    'Sety wygrane z pierwszym serwisem': stats.serveWins,
+    'Sety wygrane bez pierwszego serwisu': stats.serveWinsNoShuttle,
     'Łączny czas gry': formatDuration(stats.totalPlaySec),
     'Czas w singlu': formatDuration(stats.totalPlaySec),
     'Czas w deblu': formatDuration(stats.totalPlaySec),
@@ -13818,6 +13977,7 @@ function scheduleLeagueStateUiApply() {
   leagueUiApplyTimer = setTimeout(() => {
     leagueUiApplyTimer = null;
     applyLeagueStateUiFromCloud();
+    resolvePendingNotifOpen();
   }, 48);
 }
 
@@ -15062,17 +15222,17 @@ function renderParticipantStatsRows(stats, { formatView = 'combined', team = fal
       title: 'Punkty i tempo',
       rows: [
         [pointsLabel, stats.totalPoints],
-        ['Śr. punktów / set', stats.avgPointsPerSet],
+        ['Średnio punktów w secie', stats.avgPointsPerSet],
         ['Tempo (pkt/min)', stats.tempo],
       ],
     },
     { title: 'Przewagi', rows: margins },
   ];
   const flow = [{
-    title: 'Serwis na start seta',
+    title: 'Pierwszy serwis w secie',
     rows: [
-      ['Wygrane przy swoim serwisie', stats.serveWins],
-      [rivals ? 'Wygrane przy serwisie rywali' : 'Wygrane przy serwisie rywala', stats.serveWinsNoShuttle],
+      ['Sety wygrane z pierwszym serwisem', stats.serveWins],
+      ['Sety wygrane bez pierwszego serwisu', stats.serveWinsNoShuttle],
     ],
   }];
   if (stats.pbpSets > 0) flow.push({ title: 'Punkt po punkcie', note: pbpSectionNote(stats.pbpSets), rows: pbpStatRows(stats, rivals) });
@@ -15080,7 +15240,7 @@ function renderParticipantStatsRows(stats, { formatView = 'combined', team = fal
   // v372: strony przesuwane w bok zamiast jednej długiej listy; bez setów na żywo „Serwis” idzie do punktów
   const pages = flow.length > 1
     ? [['Wyniki', sections], ['Punkty', points], ['Przebieg gry', flow]]
-    : [['Wyniki', sections], ['Punkty i serwis', [...points, ...flow]]];
+    : [['Wyniki', sections], ['Punkty', [...points, ...flow]]];
   const group = section => `
     <div class="participant-stats-group">
       <p class="participant-stats-group__label">${section.title}</p>
@@ -15248,10 +15408,10 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, separate = false }
       rows: marginRows,
     },
     {
-      title: 'Serwis na start seta',
+      title: 'Pierwszy serwis w secie',
       rows: [
-        ['Wygrane przy swoim serwisie', a.serveWins, b.serveWins],
-        [rivals ? 'Wygrane przy serwisie rywali' : 'Wygrane przy serwisie rywala', a.serveWinsNoShuttle, b.serveWinsNoShuttle],
+        ['Sety wygrane z pierwszym serwisem', a.serveWins, b.serveWins],
+        ['Sety wygrane bez pierwszego serwisu', a.serveWinsNoShuttle, b.serveWinsNoShuttle],
       ],
     },
   );
@@ -22553,6 +22713,7 @@ parseJoinFromUrl();
 parsePlanFromUrl();
 ensureGuestClaimAuthRoute();
 parseMatchFromUrl();
+parseNotifFromUrl();
 resolvePendingPlanOnBoot();
 resolvePendingMatchOnBoot();
 ensureSessionRoleForLoggedInUser();
