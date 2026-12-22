@@ -13930,14 +13930,79 @@ function sendBugReport() {
     appAlert('Nie udało się znaleźć administratora. Użyj linku poniżej, aby wysłać e-mail.', 'warn');
     return;
   }
-  const sent = queueLeagueNotification({
-    playerIds: admins, type: 'bug_report', fromPlayerId: me.id,
-    dedupeKey: `bug-${me.id}-${Date.now()}`, meta: { text, at: Date.now(), view: currentTab },
-  });
-  if (!sent && !admins.includes(Number(me.id))) { showToast('Nie udało się wysłać', 'warn'); return; }
+  // v416: najpierw chowamy klawiaturę i okno, dopiero potem powiadomienie (u admina wysyłającego do siebie
+  // dymek, push i zamykana klawiatura naraz dawały „skaczący” ekran)
+  document.activeElement?.blur?.();
   bugReportDraft = '';
   closeBugReport();
-  showToast('Wysłano do administratora — dziękujemy!', 'success');
+  const at = Date.now();
+  const view = currentTab;
+  setTimeout(() => {
+    queueLeagueNotification({
+      playerIds: admins, type: 'bug_report', fromPlayerId: me.id,
+      dedupeKey: `bug-${me.id}-${at}`, meta: { text, at, view },
+    });
+    showToast('Wysłano do administratora — dziękujemy!', 'success');
+    updateHeaderNotifBtn();
+    if (adminBugsOpen) render();
+  }, 400);
+}
+
+/* ===== v416: centrum zgłoszonych błędów w panelu admina ===== */
+let adminBugsOpen = false;
+let adminBugsSelected = new Set();
+
+function getAdminBugReports() {
+  const me = userSession.playerId;
+  return planNotifications
+    .filter(n => n.type === 'bug_report' && planPlayerIdEq(n.playerId, me) && !n.bugDoneAt)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+function renderAdminBugs() {
+  const list = getAdminBugReports();
+  const ids = list.map(n => Number(n.id));
+  adminBugsSelected = new Set([...adminBugsSelected].filter(id => ids.includes(id)));
+  const sel = adminBugsSelected.size;
+  const all = sel && sel === list.length;
+  return `
+    <div class="profile-panel sub-screen admin-archive admin-bugs">
+      <div class="back-bar"><button class="back-btn" data-action="admin-bugs-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Profil</button></div>
+      <h2 class="admin-archive__title">${BUG_ICON}<span>Zgłoszone błędy</span></h2>
+      ${list.length ? `
+      <div class="admin-bugs__bar">
+        <span class="admin-bugs__count">${sel ? `${sel} ${plCountLabel(sel, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}` : `${list.length} ${plCountLabel(list.length, { one: 'zgłoszenie', few: 'zgłoszenia', many: 'zgłoszeń' })}`}</span>
+        <div class="admin-bugs__tools">
+          <button type="button" class="notif-tool" data-action="admin-bugs-all">${all ? 'Odznacz' : 'Zaznacz wszystkie'}</button>
+          ${sel ? `<button type="button" class="notif-tool notif-tool--danger" data-action="admin-bugs-delete">${TRASH_ICON}<span>Usuń</span></button>` : `<button type="button" class="notif-tool" data-action="admin-bugs-clear">${BROOM_ICON}<span>Wyczyść</span></button>`}
+        </div>
+      </div>
+      <p class="admin-bugs__hint">Dotknij zgłoszenia, aby je zaznaczyć. Usuń te, które są już zrobione.</p>
+      ${list.map(n => {
+        const on = adminBugsSelected.has(Number(n.id));
+        return `
+        <button type="button" class="admin-bugs__item${on ? ' admin-bugs__item--on' : ''}" data-action="admin-bugs-toggle" data-bug-id="${n.id}">
+          <span class="admin-bugs__head"><strong>${escAttr(getPlayerName(n.fromPlayerId) || 'Zawodnik')}</strong><small>${escAttr(formatNotifRelativeTime(n.createdAt))}</small></span>
+          <span class="admin-bugs__text">${escAttr(String(n.meta?.text || ''))}</span>
+        </button>`;
+      }).join('')}` : '<p class="match-detail__empty">Brak zgłoszeń. Wszystko zrobione!</p>'}
+    </div>`;
+}
+
+function markAdminBugsDone(ids) {
+  const set = new Set(ids.map(Number));
+  if (!set.size) return;
+  const now = Date.now();
+  planNotifications.forEach(n => {
+    if (n.type !== 'bug_report' || !set.has(Number(n.id))) return;
+    n.bugDoneAt = now;
+    if (!isNotifRead(n)) n.readAt = now;
+  });
+  adminBugsSelected.clear();
+  saveState({ immediatePush: true });
+  updateHeaderNotifBtn();
+  render();
+  showToast(set.size === 1 ? 'Usunięto zgłoszenie' : `Usunięto ${set.size} zgłoszeń`, 'success');
 }
 
 function openBugReport() {
@@ -13958,7 +14023,7 @@ function closeBugReport() {
 function openBugReportView(n) {
   saveState();
   render();
-  appAlert(String(n.meta?.text || ''), 'info', `Zgłoszenie: ${getPlayerName(n.fromPlayerId)}`);
+  appAlert(String(n.meta?.text || ''), 'bug', `Zgłoszenie: ${getPlayerName(n.fromPlayerId)}`);
 }
 
 document.addEventListener('click', e => {
@@ -14557,8 +14622,10 @@ function renderMatchInviteRow(m) {
   const spectatorOnMatch = isSpectatorReadOnly() && openMatchId === m.id;
   if (!active && !hasActiveReferee(m)) return '';
   const showWatch = canEditMatch(m) || (spectatorOnMatch && active);
-  const showRefereeInvite = isMatchParticipant(m) && !hasActiveReferee(m) && active;
-  const canRequestRef = userSession.loggedIn && hasAuthAccount()
+  // v416: zaprosić sędziego może też założyciel meczu, który sam nie gra (i admin) — wcześniej nie miał żadnego przycisku
+  const ownInviteRight = isMatchParticipant(m) || isMatchCreator(m);
+  const showRefereeInvite = (ownInviteRight || isAppAdmin()) && canEditMatch(m) && !hasActiveReferee(m) && active;
+  const canRequestRef = userSession.loggedIn && hasAuthAccount() && !showRefereeInvite
     && !isMatchParticipant(m) && !isMatchCreator(m) && !isMatchRefereeMode(m)
     && !hasActiveReferee(m) && isMatchLiveActive(m) && !hasFreshRefereeRequest(m);
   const showRefereeRequest = canRequestRef;
@@ -14574,7 +14641,7 @@ function renderMatchInviteRow(m) {
         Zaproś do kibicowania
       </button>` : ''}
       ${showRefereeInvite ? `
-      <button class="match-invite-row__btn match-invite-row__btn--referee" data-action="share-referee-invite" type="button">
+      <button class="match-invite-row__btn match-invite-row__btn--referee${adminOnlyClass(ownInviteRight)}" data-action="share-referee-invite" type="button">
         ${WHISTLE_ICON}
         Zaproś do sędziowania
       </button>` : ''}
@@ -19251,6 +19318,7 @@ function healFabBlockingState() {
 const APP_ALERT_META = {
   error: { title: 'Błąd', icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>' },
   warn: { title: 'Uwaga', icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' },
+  bug: { title: 'Zgłoszenie błędu', icon: BUG_ICON.replace('width="18" height="18"', 'width="22" height="22"') },
   info: { title: 'Informacja', icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>' },
 };
 
@@ -19948,6 +20016,10 @@ function renderAdminPanel() {
         ${ARCHIVE_ICON}
         Archiwum (${getArchivedPlanningSessions().length})
       </button>
+      <button class="admin-action" data-action="admin-bugs-open" type="button">
+        ${BUG_ICON}
+        Zgłoszone błędy (${getAdminBugReports().length})
+      </button>
       <div class="admin-panel__group">
         <select class="profile-card__input admin-panel__select" id="admin-delete-player-select" aria-label="Zawodnik do usunięcia">
           <option value="">Wybierz zawodnika…</option>
@@ -20077,6 +20149,27 @@ document.addEventListener('click', e => {
   } else if (action === 'admin-archive-back') {
     adminArchiveOpen = false;
     render();
+  } else if (action === 'admin-bugs-open') {
+    if (!adminPanelUnlocked) return;
+    adminBugsOpen = true;
+    adminBugsSelected.clear();
+    render();
+    window.scrollTo(0, 0);
+  } else if (action === 'admin-bugs-back') {
+    adminBugsOpen = false;
+    render();
+  } else if (action === 'admin-bugs-toggle') {
+    const id = Number(el.dataset.bugId);
+    if (adminBugsSelected.has(id)) adminBugsSelected.delete(id); else adminBugsSelected.add(id);
+    render();
+  } else if (action === 'admin-bugs-all') {
+    const ids = getAdminBugReports().map(n => Number(n.id));
+    adminBugsSelected = adminBugsSelected.size === ids.length ? new Set() : new Set(ids);
+    render();
+  } else if (action === 'admin-bugs-delete') {
+    markAdminBugsDone([...adminBugsSelected]);
+  } else if (action === 'admin-bugs-clear') {
+    markAdminBugsDone(getAdminBugReports().map(n => n.id));
   } else if (action === 'admin-archive-match') {
     profileOpen = false;
     openPlannedSessionId = null;
@@ -20727,6 +20820,7 @@ function renderProfile() {
   }
 
   if (adminArchiveOpen && adminPanelUnlocked && isAppAdmin()) return renderAdminArchive();
+  if (adminBugsOpen && adminPanelUnlocked && isAppAdmin()) return renderAdminBugs();
 
   return `
     <div class="profile-panel sub-screen">
@@ -21509,7 +21603,7 @@ function renderAuthGateChrome(appEl) {
 function render() {
   clearStuckOverlays();
   if (!profileOpen) { adminPanelUnlocked = false; adminUnlockOpen = false; }
-  if (!adminPanelUnlocked) adminArchiveOpen = false;
+  if (!adminPanelUnlocked) { adminArchiveOpen = false; adminBugsOpen = false; }
   if (planInAppInviteSessionId || planAssignPicker || leagueInAppInviteOpen) {
     const onPlanDetail = currentTab === 'matches' && matchesRosterTab === 'planning' && openPlannedSessionId;
     if (!onPlanDetail) closePlanOverlays();
@@ -24766,7 +24860,7 @@ const BACK_OVERLAY_ACTIONS = [
   'match-list-select-cancel', 'notif-list-select-cancel', 'plan-list-select-cancel',
 ];
 const BACK_SCREEN_ACTIONS = [
-  'admin-archive-back',
+  'admin-archive-back', 'admin-bugs-back',
   'spectator-player-back', 'spectator-back-to-match', 'close-match', 'player-back', 'team-back',
   'plan-back', 'stats-back', 'close-login-profile', 'back-to-welcome',
 ];

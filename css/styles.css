@@ -10273,3 +10273,19 @@ html, body { overflow-x: clip; }
 .score-pick { animation: fadeIn 0.15s ease; }
 /* v415: krzyżyk szczegółów seta nad nagłówkiem (nagłówek ma z-index 12 i przykrywał przycisk) */
 .match-info-glass--panel > .set-detail-glass__close { z-index: 30; }
+
+/* v416: zgłoszenie błędu w całości fioletowe; centrum zgłoszeń w panelu admina */
+.app-alert--bug { --alert-color: var(--admin); }
+.app-alert--bug .app-alert__ok { background: rgba(167, 139, 250, 0.18); border-color: var(--admin); }
+.app-alert--bug .app-alert__message { white-space: pre-wrap; }
+.admin-bugs__bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 4px; }
+.admin-bugs__count { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
+.admin-bugs__tools { display: flex; gap: 6px; }
+.admin-bugs__hint { margin: 0 0 10px; font-size: 0.75rem; color: var(--text-muted); }
+.admin-bugs__item { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-bottom: 8px; padding: 12px 14px; border: 1px solid var(--admin-border); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-secondary); text-align: left; font: inherit; cursor: pointer; }
+.admin-bugs__item--on { border-color: var(--admin); box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.35); background: rgba(167, 139, 250, 0.08); }
+.admin-bugs__head { display: flex; justify-content: space-between; gap: 8px; }
+.admin-bugs__head strong { color: var(--text-primary); font-size: 0.92rem; }
+.admin-bugs__head small { color: var(--text-muted); font-size: 0.74rem; }
+.admin-bugs__text { font-size: 0.88rem; line-height: 1.4; white-space: pre-wrap; word-break: break-word; color: var(--text-primary); }
+.admin-bugs .notif-tool:not(.notif-tool--danger) { color: var(--admin); }
