@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v404 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v404`; `index.html` → `APP_CACHE_VER = '404'` |
-| **Skrypty** | `js/app.js?v=404`, `js/cloud.js?v=404`, `js/push.js?v=404`, `css/styles.css?v=404` |
+| **Ostatni push** | v405 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v405`; `index.html` → `APP_CACHE_VER = '405'` |
+| **Skrypty** | `js/app.js?v=405`, `js/cloud.js?v=405`, `js/push.js?v=405`, `css/styles.css?v=405` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -495,6 +495,13 @@ notifFloatShownIds, notifFloatTimer
 
 ---
 
+## Instalacja aplikacji (v405)
+
+- **Baner** `#pwa-install` (pływający, lekko dryfuje): zalogowany w przeglądarce, nie w aplikacji (`isStandaloneApp`), na telefonie albo gdy Chrome dał `beforeinstallprompt`. Widoczny w każdym widoku poza setem na żywo i oknem instalacji. Krzyżyk chowa go **do końca sesji** (`sessionStorage badminton-install-hide`), nie na zawsze
+- Klik → okno `#install-sheet` (montowane na `#app`) z tą samą treścią co krok 2 zaproszenia (`renderInviteInstallStep({ sheet: true })`): Android/Chrome — przycisk „Zainstaluj” (`runDeferredInstall`), iPhone — instrukcja Udostępnij → Do ekranu początkowego
+- Po instalacji (`appinstalled` lub akceptacja) → `localStorage badminton-app-installed`, a na Androidzie po 1,2 s próba otwarcia aplikacji (`openInstalledAppNow` → link `intent://`). Gdy aplikacja jest zainstalowana, baner w przeglądarce Androida zmienia się w „Otwórz”. iPhone nie pozwala otworzyć aplikacji z przeglądarki
+- Samouczek ma krok „Zainstaluj aplikację” tylko w przeglądarce (`onlyIf` w `APP_TOUR_STEPS`); przycisk „Przewodnik” jest małą pigułką na górze profilu obok konta
+
 ## Ty kontra rywal (v402)
 
 - Na profilu **innego** zawodnika (zalogowany, nie kibic) karta `renderRivalH2HCard`: bilans wygranych meczów, remisy, sety, 5 ostatnich wyników (zielone/czerwone), w bieżącym sezonie statystyk. Bez wspólnych meczów karty nie ma
@@ -803,6 +810,7 @@ matchSeriesExpanded: Set<seriesId>
 | v402 | Ekran nie gaśnie przy meczu/secie na żywo (Wake Lock); cofnięcie punktu strzałką lub przesunięciem wyniku w dół; karta „Ty kontra …” na profilu rywala → Konfrontacja (wstecz do rywala); podsumowanie miesiąca (monthly_summary, tylko gdy grał); ramka na zrzucie pamiątkowym; powiadomienia: usuwanie przesunięciem, oznaczanie tylko po zaznaczeniu, nowe koperty i teksty; dokumentacja odświeżona. |
 | v403 | Nowa ikona aplikacji (pełne tło, osobna maskable dla Androida, favicony); profil: zdjęcie i imię na górze, Bezpieczeństwo pod spodem; pusta lista zaplanowanych gier z przyciskiem „Zaplanuj grę”. |
 | v404 | Link do aplikacji otwiera się raz: bez przeładowań przy zmianie service workera (wcześniej podwójna instalacja i 2 przeładowania), launch_handler w manifeście, linki bez index.html, offline z linkiem z parametrami. |
+| v405 | Pływający baner instalacji dla zalogowanych w przeglądarce → okno instalacji, po instalacji aplikacja otwiera się sama (Android); samouczek z nowymi funkcjami i krokiem instalacji; mały przycisk „Przewodnik” na górze profilu. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |

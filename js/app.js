@@ -20164,7 +20164,13 @@ function renderProfile() {
 
   return `
     <div class="profile-panel sub-screen">
-      ${renderProfileSyncBadge()}
+      <div class="profile-top-row">
+        ${renderProfileSyncBadge()}
+        <button class="profile-guide" data-action="start-app-tour" type="button" aria-label="Przewodnik po aplikacji, ${getAppTourSteps().length - 1} kroków">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 015.4 1c0 1.9-2.7 2.4-2.7 4"/><path d="M12 17.6h.01"/></svg>
+          <span>Przewodnik</span>
+        </button>
+      </div>
       <div class="profile-card">
         <div class="profile-card__avatar-row">
           <div class="profile-avatar-stack">
@@ -20191,15 +20197,6 @@ function renderProfile() {
       ${renderSecurityCard(cloudUser)}
 
       ${renderProfileNotificationsCard()}
-
-      <button class="profile-tour" data-action="start-app-tour" type="button">
-        <span class="profile-tour__icon" aria-hidden="true">🏸</span>
-        <span class="profile-tour__text">
-          <span class="profile-tour__title">Przewodnik po aplikacji</span>
-          <span class="profile-tour__sub">7 kroków, niecała minuta</span>
-        </span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-      </button>
 
       <button class="btn btn--full profile-logout" data-action="logout" type="button">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
@@ -20523,54 +20520,104 @@ function isIOSInstallable() {
   return /iPad|iPhone|iPod/i.test(navigator.userAgent) && !isStandaloneApp();
 }
 
+/* v405: zalogowany w przeglądarce bez zainstalowanej aplikacji → pływający baner w każdym widoku.
+   Krzyżyk chowa go tylko do następnego otwarcia; klik otwiera okno instalacji (drugi etap). */
+const APP_INSTALLED_KEY = 'badminton-app-installed';
+const INSTALL_HIDE_SESSION_KEY = 'badminton-install-hide';
+let installSheetOpen = false;
+
+function isAppMarkedInstalled() {
+  try { return localStorage.getItem(APP_INSTALLED_KEY) === '1'; } catch (_) { return false; }
+}
+
+function markAppInstalled() {
+  try { localStorage.setItem(APP_INSTALLED_KEY, '1'); } catch (_) {}
+}
+
+function canOfferAppInstall() {
+  if (isStandaloneApp()) return false;
+  const os = getMobileOs();
+  return !!deferredInstallPrompt || os === 'ios' || os === 'android';
+}
+
 function updateInstallBanner() {
   const el = document.getElementById('pwa-install');
   if (!el) return;
-
-  const installable = !isStandaloneApp() && (deferredInstallPrompt || isIOSInstallable());
   const loggedIn = userSession.loggedIn && !needsWelcomeScreen() && !shouldShowPlayerAuthChrome();
-  let show = false;
-
-  if (loggedIn && installable) {
-    if (profileOpen) {
-      show = !installHiddenThisProfileVisit;
-    } else {
-      show = !localStorage.getItem(INSTALL_DISMISS_KEY);
-    }
-  }
-
+  let hidden = false;
+  try { hidden = sessionStorage.getItem(INSTALL_HIDE_SESSION_KEY) === '1'; } catch (_) {}
+  const show = loggedIn && canOfferAppInstall() && !hidden && !installSheetOpen && !setPlayOpen
+    && (!isAppMarkedInstalled() || getMobileOs() === 'android');
   el.hidden = !show;
   document.getElementById('app')?.classList.toggle('app--install-banner', show);
-
+  const installed = isAppMarkedInstalled() || inviteInstalledHere;
+  const title = el.querySelector('.pwa-install__title');
+  const sub = el.querySelector('.pwa-install__sub');
   const btn = document.getElementById('pwa-install-btn');
-  if (btn && isIOSInstallable() && !deferredInstallPrompt) {
-    btn.textContent = 'Jak?';
-  } else if (btn) {
-    btn.textContent = 'Zainstaluj';
-  }
+  if (title) title.textContent = installed ? 'Aplikacja jest zainstalowana' : 'Zainstaluj aplikację';
+  if (sub) sub.textContent = installed ? 'Otwórz ją zamiast przeglądarki' : 'Pełny ekran i powiadomienia';
+  if (btn) btn.textContent = installed ? 'Otwórz' : 'Zainstaluj';
+}
+
+function openInstalledAppNow() {
+  if (getMobileOs() !== 'android') return false;
+  try { window.location.href = buildOpenInstalledAppIntent(); return true; } catch (_) { return false; }
+}
+
+function renderInstallSheet() {
+  return `
+    <div class="install-sheet" id="install-sheet" role="dialog" aria-modal="true">
+      <button class="install-sheet__backdrop" data-action="close-install-sheet" type="button" aria-label="Zamknij"></button>
+      <div class="install-sheet__panel onboard__card">
+        <button class="install-sheet__close" data-action="close-install-sheet" type="button" aria-label="Zamknij"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <img class="install-sheet__logo" src="icons/icon-192.png?v=403" width="56" height="56" alt="">
+        ${renderInviteInstallStep({ sheet: true })}
+      </div>
+    </div>`;
+}
+
+function mountInstallSheet() {
+  document.getElementById('install-sheet')?.remove();
+  if (!installSheetOpen) return;
+  document.getElementById('app')?.insertAdjacentHTML('beforeend', renderInstallSheet());
+}
+
+function openInstallSheet() {
+  installSheetOpen = true;
+  mountInstallSheet();
+  updateInstallBanner();
+}
+
+function closeInstallSheet() {
+  installSheetOpen = false;
+  mountInstallSheet();
+  updateInstallBanner();
 }
 
 async function promptPwaInstall() {
-  if (deferredInstallPrompt) {
-    deferredInstallPrompt.prompt();
-    const { outcome } = await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-    if (outcome === 'accepted') localStorage.setItem(INSTALL_DISMISS_KEY, '1');
-    updateInstallBanner();
-    return;
-  }
-  if (isIOSInstallable()) {
-    appAlert('W Safari: dotknij ikony Udostępnij na dole ekranu, potem „Dodaj do ekranu początkowego”.', 'info');
-  }
+  if (isAppMarkedInstalled() && !deferredInstallPrompt && openInstalledAppNow()) return;
+  openInstallSheet();
 }
 
 function dismissPwaInstall() {
-  if (profileOpen) {
-    installHiddenThisProfileVisit = true;
-  } else {
-    localStorage.setItem(INSTALL_DISMISS_KEY, '1');
-  }
+  try { sessionStorage.setItem(INSTALL_HIDE_SESSION_KEY, '1'); } catch (_) {}
   updateInstallBanner();
+}
+
+/** Instalacja z przycisku „Zainstaluj” (Android/Chrome) — po akceptacji aplikacja otwiera się sama. */
+function runDeferredInstall() {
+  if (!deferredInstallPrompt) { render(); mountInstallSheet(); return; }
+  deferredInstallPrompt.prompt();
+  deferredInstallPrompt.userChoice.then(({ outcome }) => {
+    deferredInstallPrompt = null;
+    if (outcome === 'accepted') {
+      inviteInstalledHere = true;
+      markAppInstalled();
+    }
+    if (shouldShowInviteOnboarding()) render();
+    mountInstallSheet();
+    updateInstallBanner();
+  }).catch(() => { render(); mountInstallSheet(); });
 }
 
 function renderPasswordRecoveryScreen() {
@@ -20739,13 +20786,15 @@ function renderInviteOpenStep() {
     <button class="onboard__link" data-action="copy-invite-link" type="button">${AUTH_ICON_COPY}<span>Skopiuj link</span></button>`;
 }
 
-function renderInviteInstallStep() {
+function renderInviteInstallStep({ sheet = false } = {}) {
   const os = getMobileOs();
-  const skip = '<button class="onboard__link" data-action="onboard-skip-install" type="button">Pomiń — zaloguj się w przeglądarce</button>';
+  const skip = sheet
+    ? '<button class="onboard__link" data-action="close-install-sheet" type="button">Nie teraz — zostań w przeglądarce</button>'
+    : '<button class="onboard__link" data-action="onboard-skip-install" type="button">Pomiń — zaloguj się w przeglądarce</button>';
   if (inviteInstalledHere) {
     return `
       <h1 class="onboard__title">Zainstalowano!</h1>
-      <p class="onboard__text">Teraz zaloguj się już w aplikacji.</p>
+      <p class="onboard__text">${sheet ? 'Od teraz otwieraj aplikację z ekranu głównego.' : 'Teraz zaloguj się już w aplikacji.'}</p>
       ${os === 'android' ? `<a class="btn btn--primary btn--full onboard__cta" href="${escAttr(buildOpenInstalledAppIntent())}">Otwórz aplikację</a>
       <p class="onboard__hint">Nie otwiera się? Znajdziesz ją na ekranie głównym telefonu.</p>` : `<p class="onboard__hint">Znajdziesz ją na ekranie głównym telefonu.</p>`}
       ${skip}`;
@@ -21178,19 +21227,19 @@ const APP_TOUR_STEPS = [
     target: '.bottom-nav__item[data-tab="stats"]',
     tab: 'stats',
     title: 'Statystyki',
-    text: 'Ranking ligi. Kliknij zawodnika lub drużynę, by zobaczyć szczegóły, konfrontację i osiągnięcia.',
+    text: 'Ranking ligi, konfrontacje i rekordy. Na profilu rywala karta „Ty kontra …” pokaże Wasz bilans. Na początku miesiąca dostaniesz podsumowanie poprzedniego.',
   },
   {
     target: '.bottom-nav__item[data-tab="matches"]',
     tab: 'matches',
     title: 'Mecze',
-    text: 'Wyniki i mecze na żywo. W zakładce Zaplanowane umawiacie się na grę.',
+    text: 'Wyniki i mecze na żywo. W zakładce Zaplanowane umawiacie się na grę — przyciskiem „Zaplanuj grę” albo plusem.',
   },
   {
     target: '#fab',
     tab: 'matches',
     title: 'Nowy mecz',
-    text: 'Plusem zakładasz mecz albo planujesz grę. Licz punkty plusami na żywo — dostaniesz więcej statystyk.',
+    text: 'Plusem zakładasz mecz albo planujesz grę. Licz punkty plusami na żywo — dostaniesz więcej statystyk. Pomyłka? Przesuń wynik w dół albo dotknij strzałki, a punkt się cofnie. W trakcie meczu ekran nie gaśnie.',
   },
   {
     target: '.bottom-nav__item[data-tab="players"]',
@@ -21211,15 +21260,27 @@ const APP_TOUR_STEPS = [
   {
     target: '#notif-center-btn',
     title: 'Powiadomienia',
-    text: 'Zaproszenia, wyniki meczów, osiągnięcia i awanse w rankingu. Różowe to powiadomienia od bliskich — możesz odpowiedzieć serduszkiem, brawami albo przytulasem. Gotowe — miłej gry!',
+    text: 'Zaproszenia, wyniki, osiągnięcia i awanse. Różowe są od bliskich — odpowiesz serduszkiem albo brawami. Przesuń powiadomienie w bok, żeby je usunąć, albo przytrzymaj, żeby zaznaczyć kilka.',
+  },
+  {
+    target: '#pwa-install',
+    onlyIf: () => !isStandaloneApp() && canOfferAppInstall(),
+    title: 'Zainstaluj aplikację',
+    text: 'Grasz w przeglądarce. Zainstaluj aplikację — otworzysz ją z ekranu głównego jak każdą inną, na pełnym ekranie i z powiadomieniami. Gotowe — miłej gry!',
   },
 ];
+const APP_TOUR_END = ' Gotowe — miłej gry!';
 let appTourStep = -1;
 /** v387: pojedyncza podpowiedź o nowej funkcji (zamiast całego samouczka). */
 let appTourOnly = null;
 
 function getAppTourSteps() {
-  return appTourOnly || APP_TOUR_STEPS;
+  if (appTourOnly) return appTourOnly;
+  const steps = APP_TOUR_STEPS.filter(s => !s.onlyIf || s.onlyIf());
+  // ostatni krok kończy się „Gotowe — miłej gry!”
+  const last = steps[steps.length - 1];
+  if (last && !last.text.endsWith(APP_TOUR_END)) steps[steps.length - 1] = { ...last, text: last.text + APP_TOUR_END };
+  return steps;
 }
 
 function isTourTargetVisible(el) {
@@ -22929,13 +22990,7 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="onboard-install"]')) {
-    if (!deferredInstallPrompt) { render(); return; }
-    deferredInstallPrompt.prompt();
-    deferredInstallPrompt.userChoice.then(({ outcome }) => {
-      deferredInstallPrompt = null;
-      if (outcome === 'accepted') inviteInstalledHere = true;
-      render();
-    }).catch(() => render());
+    runDeferredInstall();
     return;
   }
 
@@ -24119,7 +24174,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',
@@ -24561,17 +24616,28 @@ window.addEventListener('pageshow', () => {
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
   deferredInstallPrompt = e;
+  // Chrome proponuje instalację → aplikacji tu nie ma (np. odinstalowana)
+  try { localStorage.removeItem(APP_INSTALLED_KEY); } catch (_) {}
   updateInstallBanner();
   if (shouldShowInviteOnboarding() && getInviteOnboardingStep() === 2) render();
+  if (installSheetOpen) mountInstallSheet();
 });
 
 window.addEventListener('appinstalled', () => {
   deferredInstallPrompt = null;
   inviteInstalledHere = true;
+  markAppInstalled();
   if (shouldShowInviteOnboarding()) render();
-  localStorage.setItem(INSTALL_DISMISS_KEY, '1');
+  mountInstallSheet();
   updateInstallBanner();
+  // v405: po instalacji od razu otwieramy aplikację (Android; komputer otwiera okno sam)
+  setTimeout(() => { if (!isStandaloneApp()) openInstalledAppNow(); }, 1200);
 });
+
+document.addEventListener('click', e => {
+  if (e.target.closest('#install-sheet [data-action="close-install-sheet"]')) { closeInstallSheet(); return; }
+  if (e.target.closest('#install-sheet [data-action="onboard-install"]')) { e.stopPropagation(); runDeferredInstall(); }
+}, true);
 
 document.getElementById('pwa-install-btn')?.addEventListener('click', () => {
   promptPwaInstall().catch(() => {});
