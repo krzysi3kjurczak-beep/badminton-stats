@@ -10091,3 +10091,7 @@ body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area
 .shot-suggest { touch-action: pan-y; }
 .shot-suggest:not(.shot-suggest--in) { transition-duration: .18s; }
 .shot-fly { transition: none; }
+.top-bar__shots-btn { transition: color .35s ease; }
+.top-bar__shots-btn--got { color: var(--accent); }
+.top-bar__avatar .avatar-sm { border-width: 1.5px; }
+.shot-fly { max-height: none; }

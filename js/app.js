@@ -17752,11 +17752,9 @@ async function inlineShotImages() {
 async function captureAppView() {
   const lib = await loadHtmlToImage();
   const restore = await inlineShotImages();
-  const unpin = pinTopBarForShot();
   try {
     return await captureAppViewRaw(lib);
   } finally {
-    unpin();
     restore();
   }
 }
@@ -17785,7 +17783,7 @@ function shotNavHeight() {
 
 async function captureAppViewRaw(lib) {
   const w = window.innerWidth;
-  const h = window.innerHeight - shotNavHeight();
+  const h = window.innerHeight - shotNavHeight() - shotTopHeight();
   const y = window.scrollY || document.documentElement.scrollTop || 0;
   const bg = getComputedStyle(document.body).backgroundColor || '#0f1419';
   return lib.toBlob(document.body, {
@@ -17803,7 +17801,13 @@ async function captureAppViewRaw(lib) {
 
 // v393: w zrzucie bez dolnego menu i pływających przycisków (plus, komunikaty)
 var SHOT_SKIP_IDS = ['toast', 'app-tour', 'shot-float', 'shot-gallery', 'shot-flash', 'fab-anchor', 'referee-ask', 'shot-suggest'];
-var SHOT_SKIP_CLASSES = ['bottom-nav', 'fab-anchor', 'fab', 'fab-menu'];
+var SHOT_SKIP_CLASSES = ['bottom-nav', 'fab-anchor', 'fab', 'fab-menu', 'top-bar'];
+
+/** v399: zrzut bez górnego paska — pasek jest „sticky”, więc po pominięciu treść sama przesuwa się w górę. */
+function shotTopHeight() {
+  const bar = document.querySelector('.top-bar');
+  return bar && bar.offsetParent !== null ? Math.round(bar.getBoundingClientRect().height) : 0;
+}
 
 async function saveShotsToDevice(shots) {
   if (!shots.length) return;
@@ -17932,6 +17936,7 @@ function playShotAnimation(blob) {
   flash.id = 'shot-flash';
   flash.className = 'shot-flash';
   flash.style.bottom = `${bottom}px`;
+  flash.style.top = `${shotTopHeight()}px`;
   document.body.appendChild(flash);
   setTimeout(() => flash.remove(), 450);
   const btn = (document.getElementById('shots-btn') || shotBtn)?.getBoundingClientRect();
@@ -17941,6 +17946,7 @@ function playShotAnimation(blob) {
   img.className = 'shot-fly';
   img.src = url;
   img.style.bottom = `${bottom}px`;
+  img.style.top = `${shotTopHeight()}px`;
   document.body.appendChild(img);
   const go = () => {
     const r = img.getBoundingClientRect();
@@ -17959,7 +17965,11 @@ function playShotAnimation(blob) {
       img.remove();
       URL.revokeObjectURL(url);
       const g = document.getElementById('shots-btn');
-      g?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)', color: 'var(--accent)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' });
+      if (g) {
+        g.classList.add('top-bar__shots-btn--got');
+        g.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)', offset: 0.25 }, { transform: 'scale(1)' }], { duration: 520, easing: 'ease-out' });
+        setTimeout(() => g.classList.remove('top-bar__shots-btn--got'), 1400);
+      }
     };
   };
   if (img.complete) requestAnimationFrame(go);
