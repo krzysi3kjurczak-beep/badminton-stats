@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v424 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v424`; `index.html` → `APP_CACHE_VER = '424'` |
-| **Skrypty** | `js/app.js?v=424`, `js/cloud.js?v=424`, `js/push.js?v=424`, `css/styles.css?v=424` |
+| **Ostatni push** | v425 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v425`; `index.html` → `APP_CACHE_VER = '425'` |
+| **Skrypty** | `js/app.js?v=425`, `js/cloud.js?v=425`, `js/push.js?v=425`, `css/styles.css?v=425` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -853,6 +853,7 @@ matchSeriesExpanded: Set<seriesId>
 | v422 | Nie można grać i sędziować naraz; cały tryb sędziego na niebiesko (wynik seta, serwis, okna potwierdzeń); Forma: 5 ostatnich meczów. |
 | v423 | Zgłoszone błędy: zaznaczanie bez odświeżania; po odblokowaniu panelu admina widok sam przewija się do panelu. |
 | v424 | Usuwanie zawodnika z fioletowych kafelków (PIN bez zmian), luźniejszy panel admina; fioletowe zaproszenie admina pod Sędziuj; niedostępne Zakończ mecz ukryte. |
+| v425 | Naprawa różowego przycisku dla bliskich (gdy bliska osoba grała część meczów dnia lub wisiał porzucony mecz); ponowne dotknięcie liczby zeruje wynik seta; podpis Zareaguj pod reakcjami. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
@@ -901,6 +902,7 @@ matchSeriesExpanded: Set<seriesId>
 39. **Złoty zwycięzca (v417)**: w karcie meczu (`match-hero__row--win`) zwycięzca jest biały; złoto (`--mywin`) tylko, gdy wygrał zalogowany na tym telefonie (`isUserSideInMatch`, `isUserMatchWin`)
 40. **Nazwa gościa (v418)**: admin w profilu gościa ma mały fioletowy ołówek przy nazwie (`.guest-rename__pen`, v419; formularz `renderGuestRenameAdmin`, `guestRenameId`) → pole + Anuluj/Zapisz (Enter zapisuje); `renamePlayer` sprawdza unikalność, podbija `updatedAt` i zapisuje od razu do chmury
 37. **Zaproś do sędziowania (v420)** widzi tylko grający w meczu, zalogowany własnym kontem (nie gość). Założyciel, który nie gra, ma „Sędziuj” (niebieski). Admin, który nie gra i nie sędziuje, ma dodatkowo fioletowe „Zaproś do sędziowania” (`adminRefInvite`, v421)
+46. **v425**: `getPersonalDoneState` — bliska osoba, która grała część meczów dnia, nie blokuje już przycisku na cały dzień (liczą się mecze bez niej); porzucony mecz (bez setów >30 min albo nieruszany 3 h) nie blokuje. Auto-wysyłka po 15 min działa, gdy apka jest otwarta u kogoś zalogowanego (do 6 h). Ponowne dotknięcie wybranej liczby w `#score-pick` zeruje oba wyniki. Pod reakcjami podpis „Zareaguj” (`.notif-reacts-wrap`)
 45. **v424**: usuwanie zawodnika w panelu admina — „Usuń zawodnika” otwiera fioletowe okno z kafelkami (`mountAdminDeletePicker`, `adminDeletePickId`; jeden wybór, okno od razu się zamyka, „Zmień”), potem dotychczasowe okno z PIN-em (`deletePlayerOpen`); grający teraz — kafelek wyłączony. Panel z większymi odstępami. Fioletowe zaproszenie admina pod „Sędziuj”, wyśrodkowane, szerokość połowy (`match-invite-row--with-admin`). Niedostępne „Zakończ mecz” jest ukryte
 44. **Panel admina (v423)**: zaznaczanie zgłoszeń bez `render()` (`updateAdminBugsSelectionDOM`, pasek `renderAdminBugsBar`); po odblokowaniu i po powrocie z Archiwum/Zgłoszeń `scrollToAdminPanel()` — `window.scrollTo` z wyliczoną pozycją (`scrollIntoView` nie działa przy `overflow-x: clip`), 380 ms po zamknięciu klawiatury
 42. **Grasz albo sędziujesz (v422)**: `isMatchRefereeMode` zwraca false dla grającego, `isRefereePlayingInMatch` — sędzia, który gra, nie liczy się jako sędzia (`hasActiveReferee`). Grający zawsze wpisuje wynik w zwykłym widoku

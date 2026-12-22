@@ -3681,13 +3681,25 @@ function getPersonalDoneState(m, me = getCurrentPlayer()) {
   if (m && !plays(m)) return null;
   const day = matches.filter(x => plays(x) && x.date === today && !isMatchArchive(x));
   if (!day.length) return null;
-  if (day.some(x => x.status !== 'finished')) return null;
-  const tos = getPersonalRecipients(cfg).filter(id => !day.some(x => getMatchPlayerIds(x).some(p => planPlayerIdEq(p, id)))).map(getPlayer);
-  if (!tos.length) return null;
+  // v425: porzucony mecz (bez setów, stary albo nieruszany od 3 h) nie blokuje już przycisku
+  const now = Date.now();
+  const stillPlaying = x => {
+    if (x.status === 'finished') return false;
+    const touched = Math.max(x.updatedAt || 0, x.createdAt || 0);
+    if (touched && now - touched > 3 * 60 * 60 * 1000) return false;
+    const started = (x.sets || []).length || x.liveSet;
+    return started || !x.createdAt || now - x.createdAt < 30 * 60 * 1000;
+  };
+  if (day.some(stillPlaying)) return null;
   const lastSent = planNotifications
     .filter(n => (n.type === 'personal_done' || n.type === 'personal_more') && planPlayerIdEq(n.fromPlayerId, me.id) && n.meta?.date === today)
     .reduce((t, n) => Math.max(t, n.createdAt || 0), 0);
-  const fresh = lastSent ? day.filter(x => (x.createdAt || 0) > lastSent) : day;
+  // v425: bliska osoba, która grała z nami część meczów dnia, dostaje info o pozostałych (wcześniej przycisk znikał na cały dzień)
+  const inMatch = (x, id) => getMatchPlayerIds(x).some(p => planPlayerIdEq(p, id));
+  const newer = (lastSent ? day.filter(x => (x.createdAt || 0) > lastSent) : day).filter(x => x.status === 'finished');
+  const tos = getPersonalRecipients(cfg).filter(id => newer.some(x => !inMatch(x, id))).map(getPlayer);
+  if (!tos.length) return null;
+  const fresh = newer.filter(x => !tos.some(p => inMatch(x, p.id)));
   if (!fresh.length) return null;
   const tally = list => {
     const won = list.filter(x => x.result === 'win' && getWinningTeamIds(x)?.some(id => planPlayerIdEq(id, me.id))).length;
@@ -3815,7 +3827,7 @@ function renderNotifReactions(n) {
   if (chosen) return `<span class="notif-reacts"><span class="notif-react notif-react--sent" aria-label="Wysłano">${chosen === 'heart' ? HEART_ICON : `<span class="notif-react__emoji">${PERSONAL_REACTIONS[chosen].emoji}</span>`}</span></span>`;
   if (!notifReactWindow?.has(Number(n.id)) || !canReactNotif(n)) return '';
   const btn = kind => `<span class="notif-react notif-react--${kind}" role="button" tabindex="0" data-action="notif-react" data-react="${kind}" data-notif-id="${n.id}" aria-label="${PERSONAL_REACTIONS[kind].label}">${kind === 'heart' ? HEART_ICON : `<span class="notif-react__emoji" aria-hidden="true">${PERSONAL_REACTIONS[kind].emoji}</span>`}</span>`;
-  return `<span class="notif-reacts">${getReactionKinds(n.type).map(btn).join('')}</span>`;
+  return `<span class="notif-reacts-wrap"><span class="notif-reacts">${getReactionKinds(n.type).map(btn).join('')}</span><span class="notif-reacts__label">Zareaguj</span></span>`;
 }
 
 /** v384: teksty z formą żeńską — [on|ona] wybierane po imieniu nadawcy. */
@@ -13975,6 +13987,13 @@ document.addEventListener('click', e => {
     const v = Number(t.dataset.v);
     const key = scorePick.active === 'A' ? 'a' : 'b';
     const otherKey = key === 'a' ? 'b' : 'a';
+    // v425: ponowne dotknięcie wybranej liczby zeruje wybór — znów wszystkie opcje
+    if (scorePick[key] === v) {
+      scorePick.a = null;
+      scorePick.b = null;
+      renderScorePick();
+      return;
+    }
     scorePick[key] = v;
     if (scorePick[otherKey] != null && !isValidFinalSetScore(scorePick.a, scorePick.b, scorePick.target)) scorePick[otherKey] = null;
     if (scorePick[otherKey] == null) scorePick.active = otherKey === 'a' ? 'A' : 'B';
