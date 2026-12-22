@@ -1325,7 +1325,7 @@ function mergePlanNotifications(local, remote) {
     }
     // v375: przeczytane / nieprzeczytane / usunięte — wygrywa późniejszy znacznik z obu stron
     const latest = k => Math.max(n[k] || 0, prev[k] || 0) || null;
-    const marks = { readAt: latest('readAt'), unreadAt: latest('unreadAt'), deletedAt: latest('deletedAt'), heartAt: latest('heartAt'), reactedAt: latest('reactedAt') };
+    const marks = { readAt: latest('readAt'), unreadAt: latest('unreadAt'), deletedAt: latest('deletedAt'), heartAt: latest('heartAt'), reactedAt: latest('reactedAt'), reactClosedAt: latest('reactClosedAt') };
     // v382: reakcja (serduszko / oklaski) z tej strony, która zareagowała
     const reaction = (n.reactedAt || 0) >= (prev.reactedAt || 0) ? (n.reaction || prev.reaction) : (prev.reaction || n.reaction);
     if (reaction) marks.reaction = reaction;
@@ -3414,25 +3414,50 @@ function notifyPersonalStart(m) {
   });
 }
 
-function notifyMatchSetFinished(m, set) {
-  forEachPersonalWatch(m, (pid, to, side) => {
-    const own = side === 'A' ? set.scoreA : set.scoreB;
-    const other = side === 'A' ? set.scoreB : set.scoreA;
-    queuePersonal(m, own > other ? 'personal_set_won' : 'personal_set_lost', pid, to, `set${set.n}`, { n: set.n, score: `${own}:${other}` });
-  });
-}
+/** v383: powiadomienia osobiste po każdym secie wyłączone (za dużo) — zostaje podsumowanie po meczu. */
+function notifyMatchSetFinished() {}
 
 function notifyPersonalMatchFinished(m) {
   forEachPersonalWatch(m, (pid, to, side) => {
     const own = side === 'A' ? m.scoreA : m.scoreB;
     const other = side === 'A' ? m.scoreB : m.scoreA;
     const type = own > other ? 'personal_match_won' : own < other ? 'personal_match_lost' : 'personal_match_draw';
-    const prev = matches
-      .filter(x => x.id !== m.id && x.status === 'finished' && getMatchPlayerIds(x).some(id => planPlayerIdEq(id, pid)))
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
-    const lostBefore = !!prev && prev.result === 'win' && !getWinningTeamIds(prev)?.some(id => planPlayerIdEq(id, pid));
-    queuePersonal(m, type, pid, to, 'match', { score: `${own}:${other}`, finally: lostBefore });
+    queuePersonal(m, type, pid, to, 'match', { score: `${own}:${other}`, ...describePersonalMatch(m, pid, side, own > other) });
   });
+}
+
+/** v383: przebieg meczu do tekstu powiadomienia — pewnie / na styk / odrobione straty / seria. */
+function describePersonalMatch(m, pid, side, won) {
+  const sets = (m.sets || []).filter(s => s.status === 'finished' && s.scoreA !== s.scoreB)
+    .map(s => ({ own: side === 'A' ? s.scoreA : s.scoreB, other: side === 'A' ? s.scoreB : s.scoreA }));
+  const wonSets = sets.filter(s => s.own > s.other);
+  const lostSets = sets.filter(s => s.own < s.other);
+  const margins = sets.map(s => Math.abs(s.own - s.other));
+  const avg = margins.length ? margins.reduce((a, b) => a + b, 0) / margins.length : 0;
+  const tight = sets.some(s => Math.abs(s.own - s.other) <= 2);
+  let k = 'plain';
+  if (won) {
+    if (sets[0] && sets[0].own < sets[0].other) k = 'comeback';
+    else if (!lostSets.length && avg >= 8) k = 'crush';
+    else if (!lostSets.length) k = 'sweep';
+    else if (tight || lostSets.length >= wonSets.length - 1) k = 'close';
+  } else if (sets.length) {
+    if (sets[0] && sets[0].own > sets[0].other) k = 'led';
+    else if (tight) k = 'close';
+    else if (!wonSets.length && avg >= 8) k = 'heavy';
+  }
+  // seria wygranych z tym meczem (albo przerwana seria przy porażce)
+  const history = matches
+    .filter(x => x.status === 'finished' && x.result === 'win' && getMatchPlayerIds(x).some(id => planPlayerIdEq(id, pid)))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const start = history.findIndex(x => Number(x.id) === Number(m.id));
+  let streak = 0;
+  for (const x of history.slice(start + 1)) {
+    if (!getWinningTeamIds(x)?.some(id => planPlayerIdEq(id, pid))) break;
+    streak += 1;
+  }
+  const prevLost = history[start + 1] && !getWinningTeamIds(history[start + 1])?.some(id => planPlayerIdEq(id, pid));
+  return { k, streak: won ? streak + 1 : streak, finally: won && !!prevLost };
 }
 
 /** v366: „Skończyłem na dziś” — tylko przy ostatnim zakończonym meczu dnia i gdy odbiorca w nim nie grał. */
@@ -3498,14 +3523,38 @@ document.addEventListener('click', e => {
 
 /** v382: reakcje bliskiej osoby (serduszko albo oklaski, jedna) na każde powiadomienie osobiste. */
 const PERSONAL_REACTIONS = {
-  heart: { emoji: '❤️', label: 'Wyślij serduszko', toast: 'Wysłano serduszko ❤️' },
-  clap: { emoji: '👏', label: 'Wyślij oklaski', toast: 'Wysłano oklaski 👏' },
+  heart: { emoji: '❤️', label: 'Serduszko', toast: 'Wysłano serduszko ❤️' },
+  clap: { emoji: '👏', label: 'Brawa', toast: 'Wysłano brawa 👏' },
+  sad: { emoji: '😢', label: 'Smutno mi', toast: 'Wysłano 😢' },
+  hug: { emoji: '🤗', label: 'Trzymaj się', toast: 'Wysłano „trzymaj się” 🤗' },
 };
-const CLAP_ICON = '<span class="notif-react__emoji" aria-hidden="true">👏</span>';
+const NEGATIVE_PERSONAL_TYPES = ['personal_match_lost', 'personal_set_lost'];
+
+function getReactionKinds(type) {
+  return NEGATIVE_PERSONAL_TYPES.includes(type) ? ['sad', 'hug'] : ['heart', 'clap'];
+}
+
+/** Reakcje widać tylko przy pierwszym obejrzeniu: centrum otwarte z nowym powiadomieniem (do zamknięcia) albo push. */
+let notifReactWindow = null;
+
+function syncNotifReactWindow() {
+  if (notifCenterOpen && !notifReactWindow) {
+    notifReactWindow = new Set(planNotifications.filter(n => canReactNotif(n) && !isNotifRead(n)).map(n => Number(n.id)));
+  } else if (!notifCenterOpen && notifReactWindow) {
+    const now = Date.now();
+    planNotifications.forEach(n => {
+      if (!notifReactWindow.has(Number(n.id)) || n.reactClosedAt) return;
+      n.reactClosedAt = now;
+      if (!isNotifRead(n)) n.readAt = now;
+    });
+    notifReactWindow = null;
+    saveState();
+  }
+}
 
 function canReactNotif(n) {
   return !!n && isPersonalNotifType(n.type) && !['personal_heart', 'personal_sent', 'personal_reaction'].includes(n.type)
-    && planPlayerIdEq(n.playerId, userSession.playerId) && !!n.fromPlayerId;
+    && planPlayerIdEq(n.playerId, userSession.playerId) && !!n.fromPlayerId && !n.reactClosedAt;
 }
 
 function getNotifReaction(n) {
@@ -3514,9 +3563,10 @@ function getNotifReaction(n) {
 
 function sendPersonalReaction(notifId, kind = 'heart') {
   const n = planNotifications.find(x => Number(x.id) === Number(notifId));
-  if (!PERSONAL_REACTIONS[kind] || !canReactNotif(n) || getNotifReaction(n)) return false;
+  if (!PERSONAL_REACTIONS[kind] || !canReactNotif(n) || getNotifReaction(n) || !getReactionKinds(n.type).includes(kind)) return false;
   n.reaction = kind;
   n.reactedAt = Date.now();
+  n.reactClosedAt = n.reactedAt;
   if (!isNotifRead(n)) n.readAt = n.reactedAt;
   queueLeagueNotification({
     playerIds: [n.fromPlayerId], type: 'personal_reaction', matchId: n.matchId, fromPlayerId: userSession.playerId,
@@ -3528,13 +3578,25 @@ function sendPersonalReaction(notifId, kind = 'heart') {
 
 function renderNotifReactions(n) {
   const chosen = getNotifReaction(n);
-  const btn = kind => {
-    const icon = kind === 'heart' ? HEART_ICON : CLAP_ICON;
-    if (chosen && chosen !== kind) return '';
-    return `<span class="notif-react notif-react--${kind}${chosen === kind ? ' notif-react--sent' : ''}" role="button" tabindex="0" data-action="notif-react" data-react="${kind}" data-notif-id="${n.id}" aria-label="${chosen ? 'Wysłano' : PERSONAL_REACTIONS[kind].label}">${icon}</span>`;
-  };
-  return `<span class="notif-reacts">${btn('heart')}${btn('clap')}</span>`;
+  if (chosen) return `<span class="notif-reacts"><span class="notif-react notif-react--sent" aria-label="Wysłano">${chosen === 'heart' ? HEART_ICON : `<span class="notif-react__emoji">${PERSONAL_REACTIONS[chosen].emoji}</span>`}</span></span>`;
+  if (!notifReactWindow?.has(Number(n.id)) || !canReactNotif(n)) return '';
+  const btn = kind => `<span class="notif-react notif-react--${kind}" role="button" tabindex="0" data-action="notif-react" data-react="${kind}" data-notif-id="${n.id}" aria-label="${PERSONAL_REACTIONS[kind].label}">${kind === 'heart' ? HEART_ICON : `<span class="notif-react__emoji" aria-hidden="true">${PERSONAL_REACTIONS[kind].emoji}</span>`}</span>`;
+  return `<span class="notif-reacts">${getReactionKinds(n.type).map(btn).join('')}</span>`;
 }
+
+const PERSONAL_MATCH_STORY = {
+  personal_match_won: {
+    crush: ['{N} rozbił rywala {s}. Zero litości!', '{N} zdominował mecz {s}. Pokaz siły!'],
+    sweep: ['{N} wygrał pewnie {s}, bez straty seta.', 'Czysto i pewnie: {N} wygrał {s}.'],
+    close: ['{N} wygrał na styk {s}. Ale były emocje!', 'Nerwówka do końca, ale {N} wygrał {s}!'],
+    comeback: ['{N} przegrywał, ale się nie poddał i wygrał {s}! Co za powrót.', 'Pierwszy set nie wyszedł, ale {N} odwrócił mecz i wygrał {s}!'],
+  },
+  personal_match_lost: {
+    close: ['{N} przegrał {s}, ale zabrakło naprawdę niewiele.', 'Było blisko! {N} przegrał {s} po zaciętej walce.'],
+    heavy: ['{N} przegrał {s}. Rywal był dziś za mocny. Przyda się przytulas.', 'Dziś nie poszło: {N} przegrał {s}. Głowa do góry!'],
+    led: ['{N} prowadził, ale przegrał {s}. Szkoda!', 'Dobry początek, gorszy koniec: {N} przegrał {s}.'],
+  },
+};
 
 const PERSONAL_TEXTS = {
   personal_done: { title: '🏠 {N} skończył grać', texts: ['{N} skończył grać i wraca do domu. {b}'] },
@@ -3575,16 +3637,22 @@ function getPersonalNotificationCopy(n) {
     .replace('{k}', meta.more ? 'grałeś jeszcze dalej' : 'na dziś koniec gry')
     .replace('{a}', a ? `${a.icon} ${a.title}` : 'nową odznakę');
   if (n.type === 'personal_reaction') {
-    const clap = meta.r === 'clap';
-    const pool = clap
-      ? ['{N} bije Ci brawo!', '{N} klaszcze z daleka. Brawo Ty!', 'Oklaski od: {N}. Tak trzymaj!']
-      : ['{N} przesyła Ci serduszko.', '{N} kibicuje Ci z daleka ❤️', 'Serduszko od: {N}. Ktoś jest z Ciebie dumny.'];
+    const R = {
+      heart: ['❤️ {N} przesyła serduszko', ['{N} przesyła Ci serduszko.', '{N} kibicuje Ci z daleka ❤️', 'Serduszko od: {N}. Ktoś jest z Ciebie dumny.']],
+      clap: ['👏 {N} bije brawo', ['{N} bije Ci brawo!', '{N} klaszcze z daleka. Brawo Ty!', 'Brawa od: {N}. Tak trzymaj!']],
+      sad: ['😢 {N} smuci się z Tobą', ['{N} smuci się razem z Tobą.', '{N} też jest smutno. Następnym razem będzie lepiej.']],
+      hug: ['🤗 {N}: trzymaj się!', ['{N} mówi: trzymaj się! Następny mecz będzie Twój.', '{N} przesyła przytulasa. Głowa do góry!']],
+    }[meta.r] || null;
+    const [title, pool] = R || ['❤️ {N} przesyła serduszko', ['{N} przesyła Ci serduszko.']];
     const body = fill(pool[(meta.v || 0) % pool.length]);
-    return { title: fill(clap ? '👏 {N} bije brawo' : '❤️ {N} przesyła serduszko'), body, bannerHtml: escAttr(body) };
+    return { title: fill(title), body, bannerHtml: escAttr(body) };
   }
-  const text = n.type === 'personal_match_won' && meta.finally
+  const story = PERSONAL_MATCH_STORY[n.type]?.[meta.k];
+  let text = n.type === 'personal_match_won' && meta.finally && (!meta.k || meta.k === 'plain')
     ? '{N} wreszcie wygrał! Mecz {s}.'
-    : def.texts[(meta.v || 0) % def.texts.length];
+    : story ? story[(meta.v || 0) % story.length] : def.texts[(meta.v || 0) % def.texts.length];
+  if (n.type === 'personal_match_won' && meta.streak >= 2) text += ` To już ${meta.streak}. wygrana z rzędu! 🔥`;
+  if (n.type === 'personal_match_lost' && meta.streak >= 3) text += ` Koniec serii ${meta.streak} wygranych.`;
   const body = fill(text);
   return { title: fill(def.title), body, bannerHtml: escAttr(body) };
 }
@@ -4636,7 +4704,7 @@ function renderNotifCenterPanel() {
           <span class="notif-center__item-text">${copy.bannerHtml}</span>
           <span class="notif-center__item-time">${formatNotifRelativeTime(n.createdAt)}</span>
         </span>
-        ${canReactNotif(n) && !notifListSelectMode ? renderNotifReactions(n) : ''}
+        ${!notifListSelectMode && isPersonalNotifType(n.type) && planPlayerIdEq(n.playerId, userSession.playerId) ? renderNotifReactions(n) : ''}
         ${read || notifListSelectMode ? '' : '<span class="notif-center__dot" aria-label="Nowe"></span>'}
       </button>`;
     }).join('')
@@ -4784,6 +4852,7 @@ function handleNotifUiClick(e) {
 }
 
 function mountNotifCenterPanel() {
+  syncNotifReactWindow();
   const existing = document.getElementById('notif-center-root');
   if (!notifCenterOpen) {
     existing?.remove();
@@ -4899,6 +4968,7 @@ function openPlanNotification(notifId) {
   const n = planNotifications.find(x => Number(x.id) === Number(notifId));
   if (!n || n.deletedAt) return false;
   if (!isNotifRead(n)) n.readAt = Date.now();
+  if (canReactNotif(n)) n.reactClosedAt = Date.now();
   notifCenterOpen = false;
   profileOpen = false;
   setPlayOpen = false;
@@ -4982,7 +5052,7 @@ function resolvePendingHeart() {
   if (!id || !userSession.loggedIn || userSession.playerId == null) return;
   if (!planNotifications.some(x => Number(x.id) === id)) return;
   sessionStorage.removeItem(PENDING_HEART_KEY);
-  sendPersonalReaction(id, kind);
+  if (!sendPersonalReaction(id, kind)) showToast('Reakcja na to powiadomienie została już wysłana albo minęła', 'info');
   render();
 }
 

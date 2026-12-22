@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v382';
+const CACHE = 'badminton-stats-v383';
 
 const ASSETS = [
   './',
@@ -67,8 +67,10 @@ self.addEventListener('push', event => {
       data,
       // v380: odpowiedź serduszkiem prosto z powiadomienia „koniec na dziś”
       // v382: reakcje bliskiej osoby na każde powiadomienie osobiste
-      actions: String(data.notifType || '').startsWith('personal_') && !['personal_heart', 'personal_sent', 'personal_reaction'].includes(data.notifType)
-        ? [{ action: 'heart', title: '❤️ Serduszko' }, { action: 'clap', title: '👏 Oklaski' }] : [],
+      actions: !String(data.notifType || '').startsWith('personal_') || ['personal_heart', 'personal_sent', 'personal_reaction'].includes(data.notifType) ? []
+        : ['personal_match_lost', 'personal_set_lost'].includes(data.notifType)
+          ? [{ action: 'sad', title: '😢 Smutno mi' }, { action: 'hug', title: '🤗 Trzymaj się' }]
+          : [{ action: 'heart', title: '❤️ Serduszko' }, { action: 'clap', title: '👏 Brawa' }],
     }),
   );
 });
@@ -80,7 +82,7 @@ self.addEventListener('notificationclick', event => {
   if (data.url) url = data.url;
   else if (data.planToken) url = new URL(`./?plan=${encodeURIComponent(data.planToken)}`, self.location).href;
   else if (data.matchId) url = new URL(`./?match=${data.matchId}`, self.location).href;
-  if ((event.action === 'heart' || event.action === 'clap') && data.notifId) {
+  if (['heart', 'clap', 'sad', 'hug'].includes(event.action) && data.notifId) {
     const heartUrl = new URL(`./?notif=${data.notifId}&react=${event.action}`, self.location).href;
     event.waitUntil(
       clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {

@@ -65,8 +65,10 @@
       icon: 'icons/icon-192.png',
       badge: 'icons/icon-192.png',
       data,
-      actions: String(data.notifType || '').startsWith('personal_') && !['personal_heart', 'personal_sent', 'personal_reaction'].includes(data.notifType)
-        ? [{ action: 'heart', title: '❤️ Serduszko' }, { action: 'clap', title: '👏 Oklaski' }] : [],
+      actions: !String(data.notifType || '').startsWith('personal_') || ['personal_heart', 'personal_sent', 'personal_reaction'].includes(data.notifType) ? []
+        : ['personal_match_lost', 'personal_set_lost'].includes(data.notifType)
+          ? [{ action: 'sad', title: '😢 Smutno mi' }, { action: 'hug', title: '🤗 Trzymaj się' }]
+          : [{ action: 'heart', title: '❤️ Serduszko' }, { action: 'clap', title: '👏 Brawa' }],
     });
     return true;
   }
