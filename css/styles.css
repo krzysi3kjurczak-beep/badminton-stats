@@ -10042,3 +10042,14 @@ button { font-family: inherit; }
 .shot-gallery__select-actions { position: fixed; left: 0; right: 0; bottom: 0; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0)); }
 .shot-float { touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; }
 .shot-gallery__mark { background: rgba(15, 20, 25, 0.85); }
+
+/* v395: zrzut tylko w aplikacji — błysk i miniatura do aparatu nad dolnym menu; narzędzia ikonami */
+.shot-flash { bottom: 0; }
+.shot-fly { position: fixed; left: 0; right: 0; top: 0; width: 100vw; height: auto; max-height: calc(100vh - 64px); object-fit: contain; object-position: top; z-index: 1299; pointer-events: none; border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.6); transform-origin: center; transition: transform .6s cubic-bezier(.5,0,.3,1) .12s, opacity .6s ease .12s; }
+.shot-tools { display: flex; justify-content: center; gap: 18px; }
+.shot-tools .notif-tool { min-width: 72px; padding: 8px 6px; font-size: 0.68rem; }
+.shot-tools .notif-tool svg { width: 24px; height: 24px; }
+.shot-gallery__view .shot-tools { margin-top: 4px; }
+.shot-gallery__select-actions .shot-tools { justify-content: space-around; }
+.shot-gallery__bar.notif-select-bar { padding-right: 12px; }
+body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area-inset-bottom, 0)); }
