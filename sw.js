@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v410';
+const CACHE = 'badminton-stats-v411';
 
 const ASSETS = [
   './',
@@ -18,6 +18,10 @@ const ASSETS = [
   './icons/icon-512.png',
   './icons/icon-maskable-192.png',
   './icons/icon-maskable-512.png',
+  './icons/notif-pink.png',
+  './icons/notif-gold.png',
+  './icons/notif-violet.png',
+  './icons/notif-blue.png',
   './icons/logo-mark.png',
   './icons/logo-hero.png',
   './icons/invite-banner.svg',
@@ -53,6 +57,16 @@ self.addEventListener('message', e => {
   if (e.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+// v411: kolor ikony powiadomienia jak w centrum powiadomień (tekstu push nie da się pokolorować)
+function notifIconFor(type) {
+  const t = String(type || '');
+  if (t.startsWith('personal_')) return 'icons/notif-pink.png';
+  if (['match_finished_won', 'achievement', 'win_streak', 'rank_up'].includes(t)) return 'icons/notif-gold.png';
+  if (t === 'bug_report') return 'icons/notif-violet.png';
+  if (t === 'monthly_summary' || t === 'yearly_summary') return 'icons/notif-blue.png';
+  return 'icons/icon-192.png';
+}
+
 self.addEventListener('push', event => {
   let payload = { title: 'Badminton App', body: '', data: {} };
   try {
@@ -64,7 +78,7 @@ self.addEventListener('push', event => {
   event.waitUntil(
     self.registration.showNotification(payload.title || 'Badminton App', {
       body: payload.body || '',
-      icon: 'icons/icon-192.png',
+      icon: notifIconFor(data.notifType),
       badge: 'icons/icon-192.png',
       tag,
       data,
@@ -125,7 +139,8 @@ self.addEventListener('fetch', e => {
   if (AVATAR_URL.test(path)) {
     e.respondWith(
       caches.open(AVATAR_CACHE).then(cache =>
-        cache.match(e.request).then(cached => cached || fetch(e.request).then(res => {
+        // v411: zrzut ekranu prosi o kopię z CORS — „nieprzezroczysta” z pamięci by mu nie wystarczyła
+        cache.match(e.request).then(cached => (cached && !(cached.type === 'opaque' && e.request.mode === 'cors') ? cached : null) || fetch(e.request).then(res => {
           if (res.ok || res.type === 'opaque') cache.put(e.request, res.clone());
           return res;
         })),

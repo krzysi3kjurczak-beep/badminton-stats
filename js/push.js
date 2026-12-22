@@ -52,6 +52,16 @@
     return navigator.serviceWorker.ready;
   }
 
+  // v411: kolor ikony powiadomienia jak w centrum powiadomień (tekstu push nie da się pokolorować)
+  function notifIconFor(type) {
+    const t = String(type || '');
+    if (t.startsWith('personal_')) return 'icons/notif-pink.png';
+    if (['match_finished_won', 'achievement', 'win_streak', 'rank_up'].includes(t)) return 'icons/notif-gold.png';
+    if (t === 'bug_report') return 'icons/notif-violet.png';
+    if (t === 'monthly_summary' || t === 'yearly_summary') return 'icons/notif-blue.png';
+    return 'icons/icon-192.png';
+  }
+
   async function showViaServiceWorker(title, body, data = {}) {
     const notifId = data.notifId;
     if (wasShown(notifId)) return false;
@@ -62,7 +72,7 @@
     await reg.showNotification(title, {
       body,
       tag,
-      icon: 'icons/icon-192.png',
+      icon: notifIconFor(data.notifType),
       badge: 'icons/icon-192.png',
       data,
       actions: !String(data.notifType || '').startsWith('personal_') || ['personal_heart', 'personal_sent', 'personal_reaction'].includes(data.notifType) ? []

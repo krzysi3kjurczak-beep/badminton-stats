@@ -67,7 +67,7 @@ const SUBTITLES = {
   'stats-global': 'Statystyki globalne',
   'stats-players': 'Rankingi',
   'stats-h2h': 'Konfrontacja',
-  'stats-month': 'Podsumowanie miesiąca',
+  'stats-month': 'Podsumowanie',
   'match-detail': 'Mecz',
   'add-set': 'Nowy set',
   'new-match': 'Nowy mecz',
@@ -3297,9 +3297,12 @@ const NOTIFICATION_TYPE_CATEGORIES = {
   match_finished_won: 'matches',
   match_finished_lost: 'matches',
   match_finished_draw: 'matches',
+  series_finished: 'matches',
   referee_assigned: 'matches',
   win_streak: 'progress',
   monthly_summary: 'progress',
+  yearly_summary: 'progress',
+  bug_report: 'referee',
   achievement: 'progress',
   rank_up: 'progress',
   referee_request: 'referee',
@@ -3624,16 +3627,16 @@ function describePersonalMatch(m, pid, side, won) {
 }
 
 /** v366: „Skończyłem na dziś” — tylko przy ostatnim zakończonym meczu dnia i gdy odbiorca w nim nie grał. */
-function getPersonalDoneState(m) {
-  const me = getCurrentPlayer();
+function getPersonalDoneState(m, me = getCurrentPlayer()) {
   const cfg = me?.personalNotify;
-  if (!cfg?.on || m.status !== 'finished' || isMatchArchive(m)) return null;
+  if (!cfg?.on || (m && (m.status !== 'finished' || isMatchArchive(m)))) return null;
   // v380: z każdego zakończonego meczu dnia, ale raz na dzień; po kolejnych meczach — „jednak grałem dalej”
   const today = localIsoDate();
-  if (m.date !== today) return null;
+  if (m && m.date !== today) return null;
   const plays = x => getMatchPlayerIds(x).some(id => planPlayerIdEq(id, me.id));
-  if (!plays(m)) return null;
-  const day = matches.filter(x => plays(x) && x.date === today);
+  if (m && !plays(m)) return null;
+  const day = matches.filter(x => plays(x) && x.date === today && !isMatchArchive(x));
+  if (!day.length) return null;
   if (day.some(x => x.status !== 'finished')) return null;
   const tos = getPersonalRecipients(cfg).filter(id => !day.some(x => getMatchPlayerIds(x).some(p => planPlayerIdEq(p, id)))).map(getPlayer);
   if (!tos.length) return null;
@@ -3647,8 +3650,39 @@ function getPersonalDoneState(m) {
     const lost = list.filter(x => x.result === 'win').length - won;
     return { won, lost, drawn: list.length - won - lost };
   };
-  return { me, tos, more: !!lastSent, count: fresh.length, ...tally(fresh), lastId: Math.max(...fresh.map(x => Number(x.id))) };
+  // tylko mecze z zapisanym końcem (od v411) — starsze nie uruchamiają automatycznej wysyłki
+  const lastFinishAt = fresh.every(x => x.finishedAt) ? Math.max(...fresh.map(x => x.finishedAt)) : 0;
+  return { me, tos, more: !!lastSent, count: fresh.length, ...tally(fresh), lastId: Math.max(...fresh.map(x => Number(x.id))), lastFinishAt };
 }
+
+/** v411: wysłanie „koniec gry” bliskim — przyciskiem albo samo po 15 min, gdy ktoś zapomni. */
+const PERSONAL_AUTO_MS = 15 * 60 * 1000;
+
+function sendPersonalDone(m, s, { auto = false } = {}) {
+  const type = s.more ? 'personal_more' : 'personal_done';
+  const meta = { won: s.won, lost: s.lost, drawn: s.drawn, count: s.count, date: localIsoDate() };
+  s.tos.forEach(to => queuePersonal(m, type, s.me.id, to.id, `${type}-${s.lastId}`, meta));
+  // potwierdzenie w centrum powiadomień wysyłającego (bez pusha)
+  queueLeagueNotification({
+    playerIds: [s.me.id], type: 'personal_sent', matchId: m.id, fromPlayerId: s.me.id, silent: true,
+    dedupeKey: `pers-sent-${type}-${s.lastId}`, meta: { to: s.tos.map(p => p.id), more: s.more, auto },
+  });
+}
+
+function processPersonalAutoSend() {
+  if (!userSession.loggedIn || getSessionRole() !== 'player' || !hasAuthAccount()) return;
+  const now = Date.now();
+  players.forEach(p => {
+    if (p.isGuest || !p.personalNotify?.on) return;
+    const s = getPersonalDoneState(null, p);
+    if (!s || !s.lastFinishAt || now - s.lastFinishAt < PERSONAL_AUTO_MS || now - s.lastFinishAt > 6 * 60 * 60 * 1000) return;
+    const m = matches.find(x => Number(x.id) === Number(s.lastId));
+    if (!m) return;
+    sendPersonalDone(m, s, { auto: true });
+  });
+}
+
+setInterval(() => { try { processPersonalAutoSend(); } catch (err) { console.warn('personal auto', err); } }, 60 * 1000);
 
 function localIsoDate(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -3672,14 +3706,7 @@ document.addEventListener('click', e => {
   const m = matches.find(x => Number(x.id) === Number(btn.dataset.matchId));
   const s = m && getPersonalDoneState(m);
   if (!s) return;
-  const type = s.more ? 'personal_more' : 'personal_done';
-  const meta = { won: s.won, lost: s.lost, drawn: s.drawn, count: s.count, date: localIsoDate() };
-  s.tos.forEach(to => queuePersonal(m, type, s.me.id, to.id, `${type}-${s.lastId}`, meta));
-  // potwierdzenie w centrum powiadomień wysyłającego (bez pusha)
-  queueLeagueNotification({
-    playerIds: [s.me.id], type: 'personal_sent', matchId: m.id, fromPlayerId: s.me.id, silent: true,
-    dedupeKey: `pers-sent-${type}-${s.lastId}`, meta: { to: s.tos.map(p => p.id), more: s.more },
-  });
+  sendPersonalDone(m, s);
   showToast('Wysłano', 'success');
   render();
 });
@@ -3788,7 +3815,7 @@ const PERSONAL_TEXTS = {
   personal_achievement: { title: '🎖️ {N} ma nowe osiągnięcie', texts: ['{N} [zdobył|zdobyła]: {a}. [Pochwal go|Pochwal ją]!'] },
   personal_more: { title: '🏸 {N} jednak [grał|grała] dalej', texts: ['{N} nie [mógł|mogła] się powstrzymać i [zagrał|zagrała] jeszcze {c}. {b} [Prawdziwy zapaleniec|Prawdziwa zapalona zawodniczka]!', 'Jeszcze {c}! {N} ma niespożytą energię. {b}', '{N} [dorzucił|dorzuciła] jeszcze {c}. {b} Teraz już naprawdę wraca.'] },
   personal_heart: { title: '❤️ {N} przesyła serduszko', texts: ['{N} przesyła Ci serduszko.'] },
-  personal_sent: { title: '💌 Powiadomienie wysłane', texts: ['{T} {wie}, że {k}.'] },
+  personal_sent: { title: '💌 Powiadomienie wysłane', texts: ['{T} {wie}, że {k}.{auto}'] },
 };
 
 const PERSONAL_REACTION_TEXTS = {
@@ -3823,7 +3850,8 @@ function getPersonalNotificationCopy(n) {
     .replace('{T}', joinPolishList((meta.to || []).map(id => getPlayerName(id))))
     .replace('{wie}', (meta.to || []).length > 1 ? 'wiedzą' : 'wie')
     .replace('{k}', meta.more ? `${female ? 'grałaś' : 'grałeś'} jeszcze dalej` : 'na dziś koniec gry')
-    .replace('{a}', a ? `${a.icon} ${a.title}` : 'nową odznakę');
+    .replace('{a}', a ? `${a.icon} ${a.title}` : 'nową odznakę')
+    .replace('{auto}', meta.auto ? ' Wysłano automatycznie po 15 min.' : '');
   if (n.type === 'personal_reaction') {
     const [title, pool] = PERSONAL_REACTION_TEXTS[meta.r] || PERSONAL_REACTION_TEXTS.heart;
     const body = fill(pool[(meta.v || 0) % pool.length]);
@@ -4179,9 +4207,9 @@ function getAchievement(id, team = false) {
 }
 
 /** Po zakończeniu meczu: nowe odznaki dla uczestników (porównanie z historią bez tego meczu). */
-function notifyAchievements(m) {
+function notifyAchievements(m, beforeList = null) {
   if (!m || m.status !== 'finished') return;
-  const before = matches.filter(x => x.id !== m.id);
+  const before = beforeList || matches.filter(x => x.id !== m.id);
   getNotifiablePlayerIds(getMatchPlayerIds(m)).forEach(pid => {
     const prev = computePlayerAchievements(pid, before);
     const now = computePlayerAchievements(pid, matches);
@@ -4219,6 +4247,18 @@ function notifyAchievements(m) {
 }
 
 /** v384: awans w rankingu sezonu (łącznie) po meczu — tylko dla zawodnika, bez bliskich. */
+function notifyRankChangesFor(pids, beforeList, season, key, matchId) {
+  const inSeason = list => list.filter(x => matchSeasonYear(x) === season);
+  const before = getPlayerRanking(inSeason(beforeList), 'combined');
+  const after = getPlayerRanking(inSeason(matches), 'combined');
+  getNotifiablePlayerIds(pids).forEach(pid => {
+    const was = before.find(x => planPlayerIdEq(x.p.id, pid))?.rank;
+    const now = after.find(x => planPlayerIdEq(x.p.id, pid))?.rank;
+    if (!was || !now || now >= was) return;
+    queueLeagueNotification({ playerIds: [pid], type: 'rank_up', matchId, dedupeKey: key, meta: { from: was, to: now, of: after.length, season } });
+  });
+}
+
 function notifyRankChanges(m) {
   if (!m || m.status !== 'finished' || isMatchArchive(m)) return;
   const season = matchSeasonYear(m);
@@ -4318,6 +4358,7 @@ function schedulePlanReminderChecks() {
   processPlanReminders();
   planReminderTimer = setInterval(processPlanReminders, 60 * 1000);
   setTimeout(ensurePersonalNotifyDefault, 8000);
+  setTimeout(() => { try { ensureAdminPlayerFlag(); } catch (_) {} }, 9000);
 }
 
 /** v370: wynik od strony odbiorcy i z kim grał, np. „3:1 · rywal: Milan”. */
@@ -4436,6 +4477,12 @@ function getPlanNotificationCopy(n) {
       bannerHtml: `Set <strong>${escAttr(setN)}</strong> (${escAttr(setScore)}) — przegrany`,
     };
   }
+  if (n.type === 'series_finished') {
+    const s = n.meta || {};
+    const parts = [s.won && `${s.won} ${plCountLabel(s.won, { one: 'wygrany', few: 'wygrane', many: 'wygranych' })}`, s.lost && `${s.lost} ${plCountLabel(s.lost, { one: 'przegrany', few: 'przegrane', many: 'przegranych' })}`, s.draw && `${s.draw} ${plCountLabel(s.draw, { one: 'remis', few: 'remisy', many: 'remisów' })}`].filter(Boolean).join(', ');
+    const body = `${s.n} ${plCountLabel(s.n, { one: 'mecz', few: 'mecze', many: 'meczów' })}${parts ? `: ${parts}` : ''} · sety ${s.setsW}:${s.setsL}`;
+    return { title: s.won > s.lost ? '🏆 Koniec gry — dobry bilans!' : '🏸 Koniec gry', body, bannerHtml: escAttr(body) };
+  }
   if (n.type === 'match_finished_won' || n.type === 'match_finished_lost') {
     const line = getMatchResultLine(n);
     const won = n.type === 'match_finished_won';
@@ -4468,6 +4515,15 @@ function getPlanNotificationCopy(n) {
     const title = to === 1 ? '👑 Prowadzisz w rankingu!' : '📈 Awans w rankingu';
     const body = `Jesteś teraz na ${to}. miejscu (wcześniej ${from}.) · sezon ${season}`;
     return { title, body, bannerHtml: `Jesteś teraz na <strong>${escAttr(to)}. miejscu</strong> (wcześniej ${escAttr(from)}.)` };
+  }
+  if (n.type === 'yearly_summary') {
+    const s = n.meta || {};
+    const body = `${s.played} ${plCountLabel(s.played, { one: 'mecz', few: 'mecze', many: 'meczów' })} · ${s.won} ${plCountLabel(s.won, { one: 'wygrana', few: 'wygrane', many: 'wygranych' })} · ${s.days} ${plCountLabel(s.days, { one: 'dzień gry', few: 'dni gry', many: 'dni gry' })}${s.ach?.length ? ` · ${s.ach.length} ${plCountLabel(s.ach.length, { one: 'odznaka', few: 'odznaki', many: 'odznak' })}` : ''}`;
+    return { title: `🎉 Twój rok ${s.year} w badmintonie`, body, bannerHtml: `Twój <strong>rok ${escAttr(s.year)}</strong>: ${escAttr(body)}` };
+  }
+  if (n.type === 'bug_report') {
+    const text = String(n.meta?.text || '');
+    return { title: `🐞 Zgłoszenie błędu od ${fromName}`, body: text, bannerHtml: `<strong>${escAttr(fromName)}</strong>: ${escAttr(text)}` };
   }
   if (n.type === 'monthly_summary') {
     const s = n.meta || {};
@@ -4750,13 +4806,17 @@ function getPlanNotificationIcon(type) {
   if (type === 'rank_up') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>';
   }
+  if (type === 'bug_report') return BUG_ICON;
+  if (type === 'yearly_summary') {
+    return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg>';
+  }
   if (type === 'monthly_summary') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 15h2M14 15h2"/></svg>';
   }
   if (type === 'match_finished_won' || type === 'win_streak' || type === 'achievement') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4zM5 5H3v1a3 3 0 003 3M19 5h2v1a3 3 0 01-3 3"/></svg>';
   }
-  if (type === 'match_finished_lost' || type === 'match_finished_draw') {
+  if (type === 'match_finished_lost' || type === 'match_finished_draw' || type === 'series_finished') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>';
   }
   if (type === 'referee_request' || type === 'referee_assigned' || type === 'referee_approved' || type === 'referee_rejected') {
@@ -4765,7 +4825,9 @@ function getPlanNotificationIcon(type) {
   return BELL_ICON;
 }
 
-const GOLD_NOTIF_TYPES = ['match_finished_won', 'achievement', 'win_streak', 'rank_up', 'monthly_summary'];
+// v411: podsumowania miesiąca i roku w neutralnym kolorze (nie złote)
+const GOLD_NOTIF_TYPES = ['match_finished_won', 'achievement', 'win_streak', 'rank_up'];
+const SUMMARY_NOTIF_TYPES = ['monthly_summary', 'yearly_summary'];
 
 function formatNotifRelativeTime(ts) {
   if (!ts) return '';
@@ -5008,7 +5070,8 @@ function renderNotifCenterPanel() {
       const selected = notifListSelectMode && notifListSelectedIds.has(Number(n.id));
       const personal = isPersonalNotifType(n.type);
       const gold = GOLD_NOTIF_TYPES.includes(n.type);
-      return `<button type="button" class="notif-center__item${read ? ' notif-center__item--read' : ''}${personal ? ' notif-center__item--personal' : ''}${gold ? ' notif-center__item--gold' : ''}${selected ? ' notif-center__item--selected' : ''}${notifListSelectMode ? ' notif-center__item--selectable' : ''}" data-action="${notifListSelectMode ? 'toggle-notif-select' : 'open-plan-notification'}" data-notif-id="${n.id}">
+      const tone = n.type === 'bug_report' ? ' notif-center__item--admin' : SUMMARY_NOTIF_TYPES.includes(n.type) ? ' notif-center__item--summary' : '';
+      return `<button type="button" class="notif-center__item${tone}${read ? ' notif-center__item--read' : ''}${personal ? ' notif-center__item--personal' : ''}${gold ? ' notif-center__item--gold' : ''}${selected ? ' notif-center__item--selected' : ''}${notifListSelectMode ? ' notif-center__item--selectable' : ''}" data-action="${notifListSelectMode ? 'toggle-notif-select' : 'open-plan-notification'}" data-notif-id="${n.id}">
         <span class="notif-center__item-icon notif-center__item-icon--${escAttr(n.type)}">${getPlanNotificationIcon(n.type)}</span>
         <span class="notif-center__item-body">
           <span class="notif-center__item-title">${escAttr(copy.title)}</span>
@@ -5024,7 +5087,8 @@ function renderNotifCenterPanel() {
       <div class="notif-center-panel__bar">
         <span class="notif-center-panel__count">${unread ? `${unread} ${plCountLabel(unread, { one: 'nowe', few: 'nowe', many: 'nowych' })}` : 'Wszystkie przeczytane'}</span>
         <div class="notif-select-bar__tools">
-          ${renderNotifTool('notif-list-clear', TRASH_ICON, 'Wyczyść', { cls: ' notif-tool--danger' })}
+          ${renderNotifTool('notif-list-read-all', renderEnvelopeIcon(true), 'Przeczytaj wszystkie', { disabled: !unread })}
+          ${renderNotifTool('notif-list-clear', BROOM_ICON, 'Wyczyść')}
         </div>
       </div>`;
   return `
@@ -5098,11 +5162,23 @@ function handleNotifUiClick(e) {
     return;
   }
 
-  // „Wyczyść” = zaznacz wszystkie; usunięcie dopiero koszem, żeby nie skasować przez pomyłkę
+  // v411: „Wyczyść” (miotełka) od razu usuwa wszystkie powiadomienia
   if (e.target.closest('[data-action="notif-list-clear"]')) {
-    enterNotifListSelectMode(null);
-    selectAllNotifListItems();
+    const ids = getPlanNotificationsForInbox().map(n => n.id);
+    if (!ids.length) return;
+    deletePlanNotificationsByIds(ids);
     refreshNotifCenterUi();
+    showToast('Wyczyszczono powiadomienia', 'success');
+    return;
+  }
+
+  const readAll = e.target.closest('[data-action="notif-list-read-all"]');
+  if (readAll) {
+    if (readAll.disabled) return;
+    runEnvelopeAction(readAll, () => {
+      markAllPlanNotificationsRead();
+      refreshNotifCenterUi();
+    });
     return;
   }
 
@@ -5324,7 +5400,10 @@ function openPlanNotification(notifId) {
     openTeamId = team ? team.id : null;
     openPlayerId = team ? null : Number(n.type === 'personal_achievement' ? n.fromPlayerId : n.playerId);
     pendingNotifScroll = { sel: '.achievements-card', achId: n.meta?.achId };
-  } else if (n.type === 'monthly_summary') {
+  } else if (n.type === 'bug_report') {
+    openBugReportView(n);
+    return;
+  } else if (n.type === 'monthly_summary' || n.type === 'yearly_summary') {
     currentTab = 'stats';
     openMatchId = null;
     openPlannedSessionId = null;
@@ -8823,7 +8902,7 @@ function createMatchFromRotationDraft() {
       appAlert('Rozegraj co najmniej jeden set przed zmianą składów', 'warn');
       return;
     }
-    if (!finalizeMatch(live)) return;
+    if (!finalizeMatch(live, { deferNotify: true })) return;
   }
   const seriesId = ensureMatchSeriesStarted(source);
   const nextId = nextMatchId();
@@ -10638,6 +10717,23 @@ document.addEventListener('click', e => {
   btn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }, true);
 
+/** v411: każde rozwijane menu mieści się w ekranie (dawniej menu sezonu wychodziło za lewą krawędź). */
+const POP_MENU_SEL = '.season-select__menu, .dropdown-picker__menu, [role="listbox"], [role="menu"]';
+function clampOpenMenus() {
+  const vw = document.documentElement.clientWidth;
+  document.querySelectorAll(POP_MENU_SEL).forEach(el => {
+    el.style.translate = '';
+    const r = el.getBoundingClientRect();
+    if (!r.width || getComputedStyle(el).position === 'static') return;
+    let dx = 0;
+    if (r.left < 8) dx = 8 - r.left;
+    else if (r.right > vw - 8) dx = Math.max(8 - r.left, vw - 8 - r.right);
+    if (dx) el.style.translate = `${Math.round(dx)}px 0`;
+  });
+}
+document.addEventListener('click', () => requestAnimationFrame(clampOpenMenus));
+window.addEventListener('resize', () => requestAnimationFrame(clampOpenMenus));
+
 function computeWins() {
   const wins = {};
   players.forEach(p => { wins[p.id] = 0; });
@@ -10791,7 +10887,7 @@ function previousMonthKey(now = new Date()) {
 
 function computeMonthSummary(pid, month) {
   const list = matches
-    .filter(m => m.status === 'finished' && String(m.date || '').slice(0, 7) === month && playerSideInMatch(pid, m))
+    .filter(m => m.status === 'finished' && String(m.date || '').startsWith(month) && playerSideInMatch(pid, m))
     .sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
   if (!list.length) return null;
   const s = { month, played: list.length, won: 0, lost: 0, draw: 0, setsW: 0, setsL: 0, points: 0, streak: 0, partnerId: null, rivalId: null, days: 0 };
@@ -10821,21 +10917,79 @@ function computeMonthSummary(pid, month) {
   return s;
 }
 
-/** Wołane po wczytaniu ligi z chmury — wtedy wiemy, czy powiadomienie już istnieje (także usunięte). */
+/**
+ * v411: podsumowanie miesiąca przychodzi ostatniego dnia miesiąca o 20:00, a roczne 31 grudnia o 20:00 —
+ * wysyła je pierwszy zalogowany telefon, który jest wtedy otwarty (dla wszystkich zawodników z kontem).
+ * Kto przegapi, dostaje zaległe po otwarciu aplikacji (miesiąc w pierwszym tygodniu, rok do 14 stycznia).
+ * Sprawdzane po wczytaniu ligi i co 5 minut. Istniejące (także usunięte) powiadomienie blokuje duplikat.
+ */
+const SUMMARY_HOUR = 20;
+
+function getDueSummaryPeriods(now = new Date()) {
+  const ym = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const evening = now.getHours() >= SUMMARY_HOUR;
+  const out = [];
+  // zaległe: poprzedni miesiąc tylko w pierwszym tygodniu, poprzedni rok do połowy stycznia
+  if (now.getDate() <= 7) out.push({ type: 'monthly_summary', period: previousMonthKey(now) });
+  if (now.getDate() === lastDay && evening) out.push({ type: 'monthly_summary', period: ym(now) });
+  if (now.getMonth() === 0 && now.getDate() <= 14) out.push({ type: 'yearly_summary', period: String(now.getFullYear() - 1) });
+  if (now.getMonth() === 11 && now.getDate() === 31 && evening) out.push({ type: 'yearly_summary', period: String(now.getFullYear()) });
+  return out;
+}
+
+function summaryAlreadyQueued(pid, type, period) {
+  return planNotifications.some(n => planPlayerIdEq(n.playerId, pid) && n.type === type && (n.meta?.month === period || n.meta?.year === period));
+}
+
 function maybeQueueMonthlySummary() {
-  if (monthSummaryChecked || !userSession.loggedIn || userSession.playerId == null || getSessionRole() !== 'player') return;
+  if (!userSession.loggedIn || userSession.playerId == null || getSessionRole() !== 'player') return;
   monthSummaryChecked = true;
-  const pid = Number(userSession.playerId);
-  const month = previousMonthKey();
-  const key = `month-${month}`;
-  if (planNotifications.some(n => planPlayerIdEq(n.playerId, pid) && n.type === 'monthly_summary' && n.meta?.month === month)) return;
-  const s = computeMonthSummary(pid, month);
-  if (!s) return; // nic nie rozegrał — bez podsumowania
-  queueLeagueNotification({ playerIds: [pid], type: 'monthly_summary', dedupeKey: key, meta: s });
+  const targets = players.filter(p => !p.isGuest && (p.authUserId || planPlayerIdEq(p.id, userSession.playerId)));
+  getDueSummaryPeriods().forEach(({ type, period }) => {
+    targets.forEach(p => {
+      const pid = Number(p.id);
+      if (summaryAlreadyQueued(pid, type, period)) return;
+      const s = type === 'yearly_summary' ? computeYearSummary(pid, period) : computeMonthSummary(pid, period);
+      if (!s) return; // nic nie rozegrał — bez podsumowania
+      queueLeagueNotification({ playerIds: [pid], type, dedupeKey: `${type === 'yearly_summary' ? 'year' : 'month'}-${period}`, meta: s });
+    });
+  });
+}
+
+setInterval(() => { try { if (document.visibilityState === 'visible') maybeQueueMonthlySummary(); } catch (_) {} }, 5 * 60 * 1000);
+
+/** v411: rok w liczbach — to samo co miesiąc, plus najlepszy miesiąc i zdobyte w tym roku odznaki. */
+function computeYearSummary(pid, year) {
+  const s = computeMonthSummary(pid, year);
+  if (!s) return null;
+  delete s.month;
+  s.year = year;
+  const months = {};
+  matches.filter(m => m.status === 'finished' && String(m.date || '').startsWith(year) && playerSideInMatch(pid, m)).forEach(m => {
+    const k = String(m.date).slice(0, 7);
+    const side = playerSideInMatch(pid, m);
+    const won = (side === 'A' ? m.scoreA : m.scoreB) > (side === 'A' ? m.scoreB : m.scoreA);
+    months[k] = months[k] || { k, n: 0, w: 0 };
+    months[k].n += 1;
+    if (won) months[k].w += 1;
+  });
+  const best = Object.values(months).sort((x, y) => y.w - x.w || y.n - x.n)[0];
+  if (best) { s.bestMonth = best.k; s.bestMonthW = best.w; s.bestMonthN = best.n; }
+  s.months = Object.keys(months).length;
+  try {
+    const before = matches.filter(m => String(m.date || '') < `${year}-01-01`);
+    const upto = matches.filter(m => String(m.date || '') <= `${year}-12-31`);
+    const prev = computePlayerAchievements(pid, before);
+    const now = computePlayerAchievements(pid, upto);
+    s.ach = ACHIEVEMENTS.filter(a => now.has(a.id) && !prev.has(a.id)).map(a => a.id);
+  } catch (_) { s.ach = []; }
+  return s;
 }
 
 function renderStatsMonthSummary(s) {
-  const name = monthSummaryName(s.month);
+  const yearly = !!s.year && !s.month;
+  const name = yearly ? `rok ${s.year}` : monthSummaryName(s.month);
   const pct = s.played ? Math.round((s.won / s.played) * 100) : 0;
   const person = (id, n, label) => {
     const p = id != null ? getPlayer(id) : null;
@@ -10847,7 +11001,7 @@ function renderStatsMonthSummary(s) {
     <div class="sub-screen month-screen">
       <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Statystyki</button></div>
       <div class="month-card">
-        <p class="month-card__kicker">Podsumowanie miesiąca</p>
+        <p class="month-card__kicker">${yearly ? 'Podsumowanie roku' : 'Podsumowanie miesiąca'}</p>
         <h2 class="month-card__title">Twój ${escAttr(name)}</h2>
         <div class="month-card__hero">
           <span class="month-card__big">${s.won}<small>:${s.lost}</small></span>
@@ -10861,8 +11015,10 @@ function renderStatsMonthSummary(s) {
           ${tile(s.streak, 'najlepsza seria', s.streak >= 3)}
           ${tile(s.days, plCountLabel(s.days, { one: 'dzień gry', few: 'dni gry', many: 'dni gry' }))}
         </div>
+        ${yearly && s.bestMonth ? `<div class="month-card__person"><span><small>Najlepszy miesiąc</small>${escAttr(monthSummaryName(s.bestMonth))} <em>· ${s.bestMonthW} ${plCountLabel(s.bestMonthW, { one: 'wygrana', few: 'wygrane', many: 'wygranych' })} w ${s.bestMonthN} ${plCountLabel(s.bestMonthN, { one: 'meczu', few: 'meczach', many: 'meczach' })}</em></span></div>` : ''}
         ${person(s.partnerId, s.partnerN, 'Najczęściej w parze')}
         ${person(s.rivalId, s.rivalN, 'Najczęstszy rywal')}
+        ${yearly && s.ach?.length ? `<div class="month-card__ach"><small>Odznaki zdobyte w ${escAttr(s.year)}</small><div class="month-card__ach-list">${s.ach.map(id => getAchievement(id)).filter(Boolean).map(a => `<span class="month-card__ach-item" title="${escAttr(a.title)}">${a.icon}<em>${escAttr(a.title)}</em></span>`).join('')}</div></div>` : ''}
       </div>
     </div>`;
 }
@@ -12175,7 +12331,6 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
   const plusBtn = plusAction && !scoreReadonly
     ? `<button class="set-play__pt-btn set-play__pt-btn--sm" data-action="${plusAction}" type="button" aria-label="Dodaj punkt — ${name}">+</button>`
     : '';
-  const readOnlyAttr = scoreReadonly ? ' readonly tabindex="-1"' : '';
   const shuttle = isServer
     ? `<span class="set-play__serve-mark">${renderShuttleIcon(22, 'shuttle-icon set-play__shuttle')}</span>`
     : '';
@@ -12191,9 +12346,8 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
         <span class="set-play__side-name">${name}</span>
       </div>
       <div class="set-play__score-row">
-        <label class="set-play__field${scoreReadonly ? ' set-play__field--readonly' : ''}">
-          <input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="${getSetPointsCap(getMatchSetPoints(m))}" value="${score ?? ''}" placeholder="0" inputmode="numeric" aria-label="Punkty — ${name}"${readOnlyAttr}>
-          ${scoreReadonly ? '' : SET_SCORE_PEN}
+        <label class="set-play__field${scoreReadonly ? ' set-play__field--readonly' : ' set-play__field--pick'}"${scoreReadonly ? '' : ` data-action="open-score-pick" data-side="${side}"`}>
+          <input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="${getSetPointsCap(getMatchSetPoints(m))}" value="${score ?? ''}" placeholder="–" inputmode="none" readonly tabindex="-1" aria-label="Punkty — ${name}">
         </label>
         ${plusBtn}
       </div>
@@ -12201,7 +12355,8 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
 }
 
 /** v392: ołówek przy wyniku — widać, że liczbę można też wpisać (nie tylko dodawać plusem). */
-const SET_SCORE_PEN = '<span class="set-play__field-pen" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></span>';
+// v411: bez ołówka — wynik wybiera się z listy
+const SET_SCORE_PEN_UNUSED = '<span class="set-play__field-pen" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></span>';
 
 // v344: złoty medal zamiast pucharu (puchar sugerował wygranie całej ligi)
 const MEDAL_ICON = `<svg class="winner-trophy" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1.5h4.8l3.4 6.6-3.9 2z" fill="#4a90e2"/><path d="M19 1.5h-4.8l-3.4 6.6 3.9 2z" fill="#e2574c"/><circle cx="12" cy="15.5" r="7" fill="#f5c842"/><circle cx="12" cy="15.5" r="5.1" fill="none" stroke="#b8860b" stroke-width="1"/><path d="M12.9 18.6h-1.6v-4.5l-1.3.5v-1.3l2.6-1h.3z" fill="#7a5600"/></svg>`;
@@ -12216,6 +12371,9 @@ const BACK_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" s
 const EDIT_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`;
 
 const FINISH_FLAG_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 21V3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 4h14v10H5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path fill="currentColor" d="M5 4h3.5v2.5H5zM12 4h3.5v2.5H12zM8.5 6.5H12V9H8.5zM15.5 6.5H19V9h-3.5zM5 9h3.5v2.5H5zM12 9h3.5v2.5H12zM8.5 11.5H12V14H8.5zM15.5 11.5H19V14h-3.5z"/></svg>`;
+const BUG_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="8" width="10" height="12" rx="5"/><path d="M9 8V7a3 3 0 016 0v1M12 12v8M7 13H3M21 13h-4M7.5 17.5L4 20M16.5 17.5L20 20M7.5 9.5L4 7M16.5 9.5L20 7"/></svg>';
+const TOUR_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M15.8 8.2l-2.2 5.4-5.4 2.2 2.2-5.4z"/></svg>';
+const BROOM_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 3.5l-7.2 7.2"/><path d="M10.6 9.4l4 4"/><path d="M9.8 10.2c-2.6-.6-5 .9-6 3.4l6.6 6.6c2.5-1 4-3.4 3.4-6"/><path d="M6.3 16.7l-2 2M8.6 18.9l-1.5 1.6"/></svg>`;
 const TRASH_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>`;
 const ARCHIVE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="5" rx="1"/><path d="M4.5 9v10a1 1 0 001 1h13a1 1 0 001-1V9M10 13h4"/></svg>`;
 const CANCEL_SET_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10h7a4 4 0 014 4v0a4 4 0 01-4 4H5"/><path d="M7 6L3 10l4 4"/></svg>`;
@@ -13580,17 +13738,261 @@ async function finishLiveSet(m) {
     }
     return;
   }
-  const ok = await showAppConfirm({
-    title: 'Niepełny set',
-    message: 'Wynik nie kończy seta według zasad badmintona. Zapisać niepełny set?',
-    confirmLabel: 'Zapisz',
-  });
-  if (!ok) return;
-  if (commitLiveSet(m, true)) {
-    openFinishedSetDetail(setN, m);
-    render();
-  }
+  // v411: niepełnego seta się nie zapisuje — wpisz wynik końcowy wg przepisów albo anuluj set
+  openScorePick(m, 'live', null);
 }
+
+/* ===== v411: wybór wyniku seta ściśle wg przepisów (zamiast wpisywania) ===== */
+function isValidFinalSetScore(a, b, target) {
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a === b) return false;
+  const w = Math.max(a, b), l = Math.min(a, b);
+  // set kończy się dokładnie na tym punkcie — wcześniej jeszcze trwał
+  return isSetComplete(w, l, target) && !isSetComplete(w - 1, l, target);
+}
+
+function getScorePickOptions(other, target) {
+  const cap = getSetPointsCap(target);
+  const all = Array.from({ length: cap + 1 }, (_, i) => i);
+  return other == null ? all : all.filter(v => isValidFinalSetScore(v, other, target));
+}
+
+let scorePick = null;
+
+function openScorePick(m, ctx, side) {
+  const target = getMatchSetPoints(m);
+  let a = null, b = null;
+  if (ctx === 'live') {
+    a = m.liveSet?.scoreA ?? null; b = m.liveSet?.scoreB ?? null;
+    if (!isValidFinalSetScore(a, b, target)) { a = null; b = null; }
+  } else {
+    const ia = parseInt(document.getElementById('archive-score-a')?.value, 10);
+    const ib = parseInt(document.getElementById('archive-score-b')?.value, 10);
+    a = Number.isNaN(ia) ? null : ia; b = Number.isNaN(ib) ? null : ib;
+  }
+  const setN = ctx === 'live' ? m.liveSet?.n : (editSetN || ((m.sets?.filter(s => s.status !== 'live').length || 0) + 1));
+  scorePick = { matchId: m.id, ctx, a, b, active: side || (a == null ? 'A' : b == null ? 'B' : 'A'), target, setN };
+  renderScorePick();
+}
+
+function closeScorePick() {
+  scorePick = null;
+  document.getElementById('score-pick')?.remove();
+}
+
+function renderScorePick() {
+  const s = scorePick;
+  const m = s && matches.find(x => x.id === s.matchId);
+  if (!m) { closeScorePick(); return; }
+  const other = s.active === 'A' ? s.b : s.a;
+  const mine = s.active === 'A' ? s.a : s.b;
+  const opts = getScorePickOptions(other, s.target);
+  const valid = isValidFinalSetScore(s.a, s.b, s.target);
+  const tile = side => {
+    const v = side === 'A' ? s.a : s.b;
+    const name = formatTeam(side === 'A' ? m.teamA : m.teamB, getTeamMeta(m, side), m);
+    return `<button type="button" class="score-pick__tile${s.active === side ? ' score-pick__tile--on' : ''}" data-action="score-pick-side" data-side="${side}"><span class="score-pick__name">${escAttr(name)}</span><span class="score-pick__val">${v ?? '–'}</span></button>`;
+  };
+  const html = `
+    <div class="score-pick__backdrop" data-action="score-pick-close"></div>
+    <div class="score-pick__sheet" role="dialog" aria-label="Wynik seta">
+      <div class="score-pick__head"><p class="score-pick__title">Wynik seta ${s.setN || ''}</p><button type="button" class="score-pick__x" data-action="score-pick-close" aria-label="Zamknij">${CLOSE_ICON}</button></div>
+      <div class="score-pick__tiles">${tile('A')}<span class="score-pick__sep">:</span>${tile('B')}</div>
+      <p class="score-pick__hint">${other == null ? 'Wybierz punkty' : 'Możliwe wyniki wg przepisów'}</p>
+      <div class="score-pick__grid">${opts.map(v => `<button type="button" class="score-pick__num${v === mine ? ' score-pick__num--on' : ''}" data-action="score-pick-num" data-v="${v}">${v}</button>`).join('')}</div>
+      <div class="score-pick__foot">
+        <button type="button" class="score-pick__clear" data-action="score-pick-clear"${s.a == null && s.b == null ? ' disabled' : ''} aria-label="Wyczyść wybór">${BROOM_ICON}<span>Wyczyść</span></button>
+        <button type="button" class="btn btn--primary score-pick__ok${valid ? '' : ' btn--disabled'}" data-action="score-pick-ok"${valid ? '' : ' disabled'}>Zatwierdź</button>
+      </div>
+    </div>`;
+  let el = document.getElementById('score-pick');
+  if (!el) { el = document.createElement('div'); el.id = 'score-pick'; el.className = 'score-pick'; document.body.appendChild(el); }
+  el.innerHTML = html;
+}
+
+function confirmScorePick() {
+  const s = scorePick;
+  const m = s && matches.find(x => x.id === s.matchId);
+  if (!m || !isValidFinalSetScore(s.a, s.b, s.target)) return;
+  closeScorePick();
+  if (s.ctx === 'live') {
+    if (!m.liveSet || !requireMatchScore(m)) return;
+    m.liveSet.scoreA = s.a; m.liveSet.scoreB = s.b;
+    const row = m.sets?.find(x => x.n === m.liveSet.n);
+    if (row) { row.scoreA = s.a; row.scoreB = s.b; }
+    const setN = m.liveSet.n;
+    if (commitLiveSet(m, true)) { openFinishedSetDetail(setN, m); render(); }
+    return;
+  }
+  const ia = document.getElementById('archive-score-a');
+  const ib = document.getElementById('archive-score-b');
+  if (!ia || !ib) return;
+  ia.value = String(s.a); ib.value = String(s.b);
+  updateArchiveSetSaveButton();
+  const btn = document.querySelector('[data-action="save-archive-set"]');
+  if (btn && !btn.disabled) saveArchiveSet(m);
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest?.('[data-action^="score-pick"], [data-action="open-score-pick"]');
+  if (!t) return;
+  const act = t.dataset.action;
+  if (act === 'open-score-pick') {
+    const m = matches.find(x => x.id === openMatchId);
+    if (!m) return;
+    e.preventDefault();
+    const live = !!t.closest('.set-play-glass') && !!m.liveSet && !document.getElementById('archive-score-a');
+    if (live && !canScoreMatch(m)) return;
+    openScorePick(m, live ? 'live' : 'archive', t.dataset.side);
+    return;
+  }
+  if (!scorePick) return;
+  if (act === 'score-pick-close') { closeScorePick(); return; }
+  if (act === 'score-pick-side') { scorePick.active = t.dataset.side; renderScorePick(); return; }
+  if (act === 'score-pick-clear') { scorePick.a = null; scorePick.b = null; scorePick.active = 'A'; renderScorePick(); return; }
+  if (act === 'score-pick-ok') { confirmScorePick(); return; }
+  if (act === 'score-pick-num') {
+    const v = Number(t.dataset.v);
+    const key = scorePick.active === 'A' ? 'a' : 'b';
+    const otherKey = key === 'a' ? 'b' : 'a';
+    scorePick[key] = v;
+    if (scorePick[otherKey] != null && !isValidFinalSetScore(scorePick.a, scorePick.b, scorePick.target)) scorePick[otherKey] = null;
+    if (scorePick[otherKey] == null) scorePick.active = otherKey === 'a' ? 'A' : 'B';
+    renderScorePick();
+  }
+});
+
+/* ===== v411: zgłoszenie błędu → fioletowe powiadomienie (i push) u admina ===== */
+const BUG_REPORT_MAX = 200;
+const BUG_REPORT_EMAIL = 'krzysi3k.jurczak@gmail.com';
+let bugReportOpen = false;
+let bugReportDraft = '';
+
+/** Admin oznacza swój profil, żeby inne telefony wiedziały, komu wysłać zgłoszenie. */
+function ensureAdminPlayerFlag() {
+  const me = getCurrentPlayer();
+  if (!me || !isAppAdmin() || me.appAdmin) return;
+  me.appAdmin = true;
+  touchPlayerUpdated(me);
+  saveState();
+}
+
+function getAdminPlayerIds() {
+  return players.filter(p => p.appAdmin && !p.isGuest).map(p => Number(p.id));
+}
+
+function renderBugReportSheet() {
+  const len = bugReportDraft.length;
+  const mail = `mailto:${BUG_REPORT_EMAIL}?subject=${encodeURIComponent('Zgłoszenie błędu w Badminton App')}`;
+  return `
+    <div class="bug-report" role="dialog" aria-label="Zgłoś błąd">
+      <div class="bug-report__backdrop" data-action="close-bug-report"></div>
+      <div class="bug-report__sheet">
+        <div class="bug-report__head"><p class="bug-report__title">${BUG_ICON}<span>Zgłoś błąd</span></p><button type="button" class="score-pick__x" data-action="close-bug-report" aria-label="Zamknij">${CLOSE_ICON}</button></div>
+        <p class="bug-report__note">Wiadomość trafi do administratora aplikacji jako powiadomienie.</p>
+        <textarea id="bug-report-text" class="bug-report__text" maxlength="${BUG_REPORT_MAX}" rows="4" placeholder="Co nie działa? Gdzie to się stało?">${escAttr(bugReportDraft)}</textarea>
+        <div class="bug-report__meta"><span id="bug-report-count" class="bug-report__count">${len}/${BUG_REPORT_MAX}</span></div>
+        <button type="button" class="btn btn--primary btn--full bug-report__send${len ? '' : ' btn--disabled'}" data-action="send-bug-report"${len ? '' : ' disabled'}>Wyślij</button>
+        <a class="bug-report__mail" href="${mail}">Jeśli potrzebujesz dołączyć zdjęcia lub napisać dłuższą wiadomość kliknij tutaj</a>
+      </div>
+    </div>`;
+}
+
+function sendBugReport() {
+  const text = bugReportDraft.trim().slice(0, BUG_REPORT_MAX);
+  const me = getCurrentPlayer();
+  if (!text || !me) return;
+  const admins = getAdminPlayerIds();
+  if (!admins.length) {
+    appAlert('Nie udało się znaleźć administratora. Użyj linku poniżej, aby wysłać e-mail.', 'warn');
+    return;
+  }
+  const sent = queueLeagueNotification({
+    playerIds: admins, type: 'bug_report', fromPlayerId: me.id,
+    dedupeKey: `bug-${me.id}-${Date.now()}`, meta: { text, at: Date.now(), view: currentTab },
+  });
+  if (!sent && !admins.includes(Number(me.id))) { showToast('Nie udało się wysłać', 'warn'); return; }
+  bugReportDraft = '';
+  closeBugReport();
+  showToast('Wysłano do administratora — dziękujemy!', 'success');
+}
+
+function openBugReport() {
+  bugReportOpen = true;
+  document.getElementById('bug-report-root')?.remove();
+  const el = document.createElement('div');
+  el.id = 'bug-report-root';
+  el.innerHTML = renderBugReportSheet();
+  document.body.appendChild(el);
+  setTimeout(() => document.getElementById('bug-report-text')?.focus(), 60);
+}
+
+function closeBugReport() {
+  bugReportOpen = false;
+  document.getElementById('bug-report-root')?.remove();
+}
+
+function openBugReportView(n) {
+  saveState();
+  render();
+  appAlert(String(n.meta?.text || ''), 'info', `Zgłoszenie: ${getPlayerName(n.fromPlayerId)}`);
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest?.('[data-action="open-bug-report"], [data-action="close-bug-report"], [data-action="send-bug-report"]');
+  if (!t) return;
+  const act = t.dataset.action;
+  if (act === 'open-bug-report') openBugReport();
+  else if (act === 'close-bug-report') closeBugReport();
+  else if (!t.disabled) sendBugReport();
+});
+
+document.addEventListener('input', e => {
+  if (e.target.id !== 'bug-report-text') return;
+  bugReportDraft = e.target.value.slice(0, BUG_REPORT_MAX);
+  const c = document.getElementById('bug-report-count');
+  if (c) c.textContent = `${bugReportDraft.length}/${BUG_REPORT_MAX}`;
+  const btn = document.querySelector('[data-action="send-bug-report"]');
+  if (btn) { const on = !!bugReportDraft.trim(); btn.disabled = !on; btn.classList.toggle('btn--disabled', !on); }
+});
+
+/** v411: cofanie punktów od ostatniego (wielokrotnie, aż do 0:0) i czyszczenie wyniku seta na żywo. */
+function undoLiveSetPoint(m) {
+  const ls = m?.liveSet;
+  if (!ls) return;
+  const row = m.sets?.find(s => s.n === ls.n);
+  let side = typeof row?.pts === 'string' && row.pts.length ? row.pts.slice(-1) : null;
+  if (!side) {
+    if (!(ls.scoreA || 0) && !(ls.scoreB || 0)) { showToast('Brak punktów do cofnięcia', 'info'); return; }
+    side = liveUndoSide || ((ls.scoreA || 0) >= (ls.scoreB || 0) ? 'A' : 'B');
+    if (!(side === 'A' ? ls.scoreA : ls.scoreB)) side = side === 'A' ? 'B' : 'A';
+  }
+  undoLastLivePoint(m, side);
+}
+
+async function clearLiveSetScore(m) {
+  const ls = m?.liveSet;
+  if (!ls || (!(ls.scoreA || 0) && !(ls.scoreB || 0))) return;
+  const ok = await showAppConfirm({ title: 'Wyczyścić wynik seta?', message: 'Punkty wrócą do 0:0. Czas seta biegnie dalej.', confirmLabel: 'Wyczyść', danger: true });
+  if (!ok) return;
+  const live = matches.find(x => x.id === m.id);
+  if (!live?.liveSet) return;
+  hideLiveUndoChip();
+  live.liveSet.scoreA = 0; live.liveSet.scoreB = 0;
+  const row = live.sets?.find(s => s.n === live.liveSet.n);
+  if (row) { row.scoreA = 0; row.scoreB = 0; delete row.pts; delete row.ptt; delete row.pt0; delete row.pbpBad; }
+  touchMatchUpdated(live);
+  saveState({ immediatePush: true });
+  updateSetPlayDOM(live, { scoresOnly: true });
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest?.('[data-action="live-undo-point"], [data-action="live-clear-score"]');
+  if (!t) return;
+  const m = matches.find(x => x.id === openMatchId);
+  if (!m?.liveSet || !requireMatchScore(m)) return;
+  if (t.dataset.action === 'live-undo-point') undoLiveSetPoint(m);
+  else clearLiveSetScore(m);
+});
 
 function syncScoresFromSetForm(m) {
   if (!m.liveSet) return;
@@ -13674,9 +14076,8 @@ function showLiveUndoChip(m, side) {
   if (!m?.liveSet || openMatchId !== m.id) return;
   const row = document.querySelector(`.set-play__side--${side.toLowerCase()} .set-play__field`);
   if (!row) return;
+  // v411: bez strzałki przy plusie (łatwo trafić przypadkiem) — cofanie przyciskiem „Cofnij punkt” pod wynikiem
   liveUndoSide = side;
-  row.insertAdjacentHTML('beforeend', `<button type="button" class="set-play__undo" data-action="score-undo" data-side="${side}" aria-label="Cofnij ostatni punkt">${LIVE_UNDO_ICON}</button>`);
-  liveUndoTimer = setTimeout(hideLiveUndoChip, LIVE_UNDO_MS);
 }
 
 function undoLastLivePoint(m, side) {
@@ -14207,7 +14608,8 @@ function renderMatchActionsHtml(m) {
   const canEnd = (editable || refereeCtl) && canEndMatch(m);
   const nextSetN = Math.max(0, ...(m.sets || []).map(s => s.n || 0)) + 1;
   const playSetLabel = reopenMatchEdit ? 'Dodaj set' : `Rozpocznij set ${nextSetN}`;
-  const endLabel = archive || editing ? 'Zapisz mecz' : 'Zakończ mecz';
+  // v411: w trwającej serii debla kończy się całą grę (powiadomienia idą dopiero wtedy)
+  const endLabel = archive || editing ? 'Zapisz mecz' : (resolveMatchSeriesId(m) != null ? 'Zakończ grę' : 'Zakończ mecz');
   const endBtn = cls => `<button class="btn ${cls} match-actions__end${canEnd ? '' : ' btn--disabled'}" data-action="end-match" type="button"${canEnd ? '' : ' disabled'}>${archive || editing ? '' : FINISH_FLAG_ICON}<span>${endLabel}</span></button>`;
   const rotation = renderRosterRotationBtn(m);
   const pair = cls => `<div class="match-actions__pair${rotation ? '' : ' match-actions__pair--single'}">${rotation}${endBtn(cls)}</div>`;
@@ -15102,6 +15504,10 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
         </div>
 
         ${readonly ? '' : `
+        <div class="set-play__tools">
+          <button class="set-play__tool" data-action="live-undo-point" type="button">${LIVE_UNDO_ICON}<span>Cofnij punkt</span></button>
+          <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść</span></button>
+        </div>
         <button class="btn btn--primary btn--full set-play__save${refereeMode ? ' btn--referee' : ''}${isLiveSetTie(ls) ? ' set-play__save--tie' : ''}" data-action="finish-live-set" type="button">Zakończ set</button>
         ${refereeMode ? '' : `<button class="set-play__cancel" data-action="delete-set" data-set-n="${ls.n}" type="button" aria-label="Anuluj set">${CANCEL_SET_ICON} Anuluj set</button>`}`}`;
 }
@@ -15206,7 +15612,7 @@ function renderSetDetailOverlay(m, setN) {
     <div class="overlay-layer overlay-layer--set-detail">
       <div class="detail-overlay-shell">
         <div class="match-info-glass match-info-glass--panel set-detail-glass">
-          <button class="match-info-glass__back-btn match-info-glass__back-btn--inset" data-action="close-set-play" type="button" aria-label="Wróć do meczu">${BACK_ICON}</button>
+          <button class="match-info-glass__close set-detail-glass__close" data-action="close-set-play" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <div class="match-info-glass__header set-detail-glass__header">
             <p class="set-detail-glass__title">Set ${set.n}</p>
             <div class="match-info-glass__scoreboard set-detail-face${m.teamA.length < 2 ? ' set-detail-face--singles' : ''}">
@@ -15316,8 +15722,15 @@ async function deleteSetFromMatch(m, setN) {
   });
   if (!ok) return;
 
+  // v411: czas anulowanego seta nie wlicza się do czasu meczu (ani do gry, ani do przerw)
+  const voidSec = live && m.liveSet ? getLiveSetElapsed(m) : 0;
   resetOpenMatchLiveSession();
   delete m.serveDuel;
+  if (voidSec > 0 && m.matchClock) {
+    tickMatchClock(m);
+    m.matchClock.elapsedSec = Math.max(0, (m.matchClock.elapsedSec || 0) - voidSec);
+    m.voidSetSec = (m.voidSetSec || 0) + voidSec;
+  }
 
   m.sets = (m.sets || []).filter(s => {
     if (s.n === setN) return false;
@@ -15647,7 +16060,7 @@ function cancelMatchEdit() {
   render();
 }
 
-function finalizeMatch(rawM) {
+function finalizeMatch(rawM, { deferNotify = false } = {}) {
   const m = matches.find(x => x.id === rawM.id) || rawM;
   liveSettlingUntil = 0;
   const wasReferee = isMatchRefereeMode(m);
@@ -15691,12 +16104,49 @@ function finalizeMatch(rawM) {
     matchView = 'detail';
     matchInfoOpen = true;
   }
+  if (!m.finishedAt) m.finishedAt = Date.now();
   touchMatchUpdated(m);
-  notifyMatchFinished(m);
-  notifyAchievements(m); // v359: serie zwycięstw są teraz osiągnięciami
-  notifyRankChanges(m);
+  // v411: w serii debla (zmiana składów) powiadomienia dopiero po „Zakończ grę” — jedno podsumowanie całej gry
+  const seriesId = resolveMatchSeriesId(m);
+  if (deferNotify) {
+    m.notifyDeferred = true;
+  } else if (seriesId != null) {
+    notifySeriesFinished(seriesId);
+  } else {
+    notifyMatchFinished(m);
+    notifyAchievements(m); // v359: serie zwycięstw są teraz osiągnięciami
+    notifyRankChanges(m);
+  }
   saveState({ immediatePush: true });
   return true;
+}
+
+function notifySeriesFinished(seriesId) {
+  const members = getMatchSeriesMembers(seriesId).filter(x => x.status === 'finished' && !isMatchArchive(x));
+  if (!members.length) return;
+  const ids = new Set(members.map(x => Number(x.id)));
+  const last = [...members].sort(compareMatchesNewestFirst)[0];
+  const pids = [...new Set(members.flatMap(x => getMatchPlayerIds(x).map(Number)))];
+  getNotifiablePlayerIds(pids).forEach(pid => {
+    const mine = members.filter(x => playerSideInMatch(pid, x));
+    let won = 0, lost = 0, setsW = 0, setsL = 0;
+    mine.forEach(x => {
+      const side = playerSideInMatch(pid, x);
+      const a = side === 'A' ? x.scoreA : x.scoreB;
+      const b = side === 'A' ? x.scoreB : x.scoreA;
+      setsW += a || 0; setsL += b || 0;
+      if (a > b) won += 1; else if (a < b) lost += 1;
+    });
+    queueLeagueNotification({
+      playerIds: [pid], type: 'series_finished', matchId: last.id, dedupeKey: `series-fin-${seriesId}`,
+      meta: { n: mine.length, won, lost, draw: mine.length - won - lost, setsW, setsL },
+    });
+  });
+  // odznaki i ranking: stan sprzed całej gry → po grze
+  const before = matches.filter(x => !ids.has(Number(x.id)));
+  members.forEach(x => notifyAchievements(x, before));
+  notifyRankChangesFor(pids, before, matchSeasonYear(last), `rank-series-${seriesId}`, last.id);
+  members.forEach(x => { delete x.notifyDeferred; });
 }
 
 function plCountLabel(n, { one, few, many }) {
@@ -15904,11 +16354,17 @@ function renderSeasonRecordDetail(r) {
       if (last && last.m === m) last.sets.push(s);
       else byMatch.push({ m, sets: [s] });
     });
-    return `<div class="season-record__detail">${byMatch.map(({ m, sets: won }) => {
+    // v411: jasno, kto z kim grał — w statystykach globalnych samo „vs drużyna” było niezrozumiałe
+    return `<div class="season-record__detail"><p class="season-record__run-head">${escAttr(getPlayerName(id))}: ${sets.length} ${plCountLabel(sets.length, { one: 'wygrany set', few: 'wygrane sety', many: 'wygranych setów' })} z rzędu, od najstarszego meczu</p>${byMatch.map(({ m, sets: won }) => {
       const mine = m.teamA.some(x => Number(x) === Number(id)) ? 'A' : 'B';
       const rival = mine === 'A' ? 'B' : 'A';
       const scores = won.map(s => (mine === 'A' ? `${s.scoreA}:${s.scoreB}` : `${s.scoreB}:${s.scoreA}`)).join(', ');
-      return `<div class="season-record__run"><span class="season-record__run-who">vs ${escAttr(formatTeam(rival === 'A' ? m.teamA : m.teamB, getTeamMeta(m, rival), m))}<small>${formatDate(m.date, { weekday: false })}</small></span><strong>${scores}</strong></div>`;
+      // imiona zamiast nazw drużyn — od razu widać, że to ten zawodnik (i z kim grał)
+      const names = ids => (ids || []).map(x => getPlayerName(x)).join(' & ');
+      const ownIds = [...(mine === 'A' ? m.teamA : m.teamB)].sort((x, y) => (Number(x) === Number(id) ? -1 : Number(y) === Number(id) ? 1 : 0));
+      const own = names(ownIds);
+      const opp = names(rival === 'A' ? m.teamA : m.teamB);
+      return `<div class="season-record__run"><span class="season-record__run-who"><span class="season-record__line">${escAttr(own)} <span class="season-record__vs">–</span> ${escAttr(opp)}</span><small>${formatDate(m.date, { weekday: false })} · ${won.length} ${plCountLabel(won.length, { one: 'set', few: 'sety', many: 'setów' })}</small></span><strong>${scores}</strong></div>`;
     }).join('')}</div>`;
   }
   const m = r.match;
@@ -16636,7 +17092,7 @@ function getTeamRanking(pool) {
 function renderRankCard(type, id) {
   const pool = getStatsSeasonMatches();
   const cell = (label, list, entry, format) => `
-        <button type="button" class="rank-card__cell" data-action="open-ranking" data-ranking-entity="${type}s" data-stats-format="${format}">
+        <button type="button" class="rank-card__cell${entry?.rank <= 3 ? ` rank-card__cell--p${entry.rank}` : ''}" data-action="open-ranking" data-ranking-entity="${type}s" data-stats-format="${format}">
           <span class="rank-card__label">${label}</span>
           <span class="rank-card__value${entry?.rank <= 3 ? ` rank-card__value--${entry.rank}` : ''}">${entry ? `${entry.rank}.` : '—'}</span>
         </button>`;
@@ -18026,7 +18482,8 @@ var shotHintTimer = null;
 function updateShotBtn() {
   shotBtn = shotBtn || document.getElementById('shot-btn');
   if (!shotBtn) return;
-  const show = !(needsWelcomeScreen() && !rolePickerOpen && !isWatchFlowActive()) && !isRefereeUiLocked();
+  // v411: tylko zalogowany zawodnik — kibic i niezalogowany nie widzą aparatu ani galerii
+  const show = userSession.loggedIn && !isSpectatorMode() && !needsWelcomeScreen() && !isRefereeUiLocked();
   shotBtn.hidden = !show;
   const gal = document.getElementById('shots-btn');
   if (gal) gal.hidden = !show;
@@ -18085,6 +18542,19 @@ function blobToDataUrl(blob) {
 }
 
 /** Zdjęcia na ekranie zamieniamy na chwilę w dane (nieudane = puste), bo jedno złe zdjęcie psuło cały zrzut. */
+const shotImageCache = new Map();
+
+/** Ostatnia deska ratunku: obrazek z tej samej domeny (np. logo) przez canvas. */
+function imageElementToDataUrl(img) {
+  try {
+    if (!img.complete || !img.naturalWidth) return null;
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext('2d').drawImage(img, 0, 0);
+    return c.toDataURL('image/png');
+  } catch (_) { return null; }
+}
+
 async function inlineShotImages() {
   const imgs = [...document.querySelectorAll('img')].filter(img => {
     const src = img.currentSrc || img.src;
@@ -18093,12 +18563,24 @@ async function inlineShotImages() {
   const restore = [];
   await Promise.all(imgs.map(async img => {
     const src = img.currentSrc || img.src;
-    let data = null;
-    try {
-      const res = await fetch(src, { cache: 'force-cache', mode: 'cors' });
-      const type = res.headers.get('content-type') || '';
-      if (res.ok && type.startsWith('image/')) data = await blobToDataUrl(await res.blob());
-    } catch (_) {}
+    let data = shotImageCache.get(src) || null;
+    // v411: zdjęcie z pamięci przeglądarki / service workera bywa „nieprzezroczyste” (bez CORS) — wtedy
+    // pobieramy świeżą kopię pod innym adresem; inaczej zdjęcia drużyn i części zawodników znikały ze zrzutu
+    const tries = [
+      () => fetch(src, { mode: 'cors', cache: 'force-cache' }),
+      () => fetch(src, { mode: 'cors', cache: 'no-store' }),
+      () => fetch(`${src}${src.includes('?') ? '&' : '?'}shot=${Date.now()}`, { mode: 'cors', cache: 'no-store' }),
+    ];
+    for (const run of tries) {
+      if (data) break;
+      try {
+        const res = await run();
+        const type = res.headers.get('content-type') || '';
+        if (res.ok && (type.startsWith('image/') || type === 'application/octet-stream')) data = await blobToDataUrl(await res.blob());
+      } catch (_) {}
+    }
+    if (!data) data = imageElementToDataUrl(img);
+    if (data) shotImageCache.set(src, data);
     restore.push([img, img.getAttribute('src'), img.getAttribute('srcset')]);
     if (!data) { img.dataset.shotSkip = '1'; return; } // nieudane: tylko pominięte w zrzucie, ekran się nie zmienia
     img.removeAttribute('srcset');
@@ -20189,11 +20671,12 @@ function renderProfile() {
     <div class="profile-panel sub-screen">
       <div class="profile-top-row">
         ${renderProfileSyncBadge()}
-        <button class="profile-guide" data-action="start-app-tour" type="button" aria-label="Przewodnik po aplikacji, ${getAppTourSteps().length - 1} kroków">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 015.4 1c0 1.9-2.7 2.4-2.7 4"/><path d="M12 17.6h.01"/></svg>
-          <span>Przewodnik</span>
-        </button>
       </div>
+      <div class="profile-help-row">
+        <button class="profile-help-btn profile-help-btn--bug" data-action="open-bug-report" type="button">${BUG_ICON}<span>Zgłoś błąd</span></button>
+        <button class="profile-help-btn profile-help-btn--tour" data-action="start-app-tour" type="button" aria-label="Poznaj aplikację, ${getAppTourSteps().length - 1} kroków">${TOUR_ICON}<span>Poznaj apkę</span></button>
+      </div>
+
       <div class="profile-card">
         <div class="profile-card__avatar-row">
           <div class="profile-avatar-stack">
@@ -20393,9 +20876,10 @@ function findShotSuggestion() {
     };
   }
   if (currentTab === 'stats' && statsSubView === 'month' && monthSummaryMeta && Number(monthSummaryMeta.playerId) === me) {
-    const key = `month-${monthSummaryMeta.month}`;
+    const yr = monthSummaryMeta.year && !monthSummaryMeta.month;
+    const key = yr ? `year-${monthSummaryMeta.year}` : `month-${monthSummaryMeta.month}`;
     if (!seen.has(key)) {
-      return { key, title: `Twój ${monthSummaryName(monthSummaryMeta.month)} w liczbach!`, text: 'Zrób zrzut podsumowania na pamiątkę.', cta: 'Zrób zrzut' };
+      return { key, title: `Twój ${yr ? `rok ${monthSummaryMeta.year}` : monthSummaryName(monthSummaryMeta.month)} w liczbach!`, text: 'Zrób zrzut podsumowania na pamiątkę.', cta: 'Zrób zrzut' };
     }
     return null;
   }
@@ -23292,10 +23776,11 @@ content?.addEventListener('click', async e => {
       if (live && finalizeMatch(live)) render();
       return;
     }
-    const title = isMatchArchive(m) ? 'Zapisać mecz archiwalny?' : 'Zakończyć mecz?';
+    const inSeries = !isMatchArchive(m) && resolveMatchSeriesId(m) != null;
+    const title = isMatchArchive(m) ? 'Zapisać mecz archiwalny?' : inSeries ? 'Zakończyć grę?' : 'Zakończyć mecz?';
     showAppConfirm({
       title,
-      message: isMatchArchive(m) ? 'Mecz zostanie zapisany w historii.' : '',
+      message: isMatchArchive(m) ? 'Mecz zostanie zapisany w historii.' : inSeries ? 'Koniec serii ze zmianami składów. Wszyscy dostaną podsumowanie całej gry.' : '',
       confirmLabel: isMatchArchive(m) ? 'Zapisz' : 'Zakończ',
     }).then(ok => {
       if (!ok) return;
@@ -24198,7 +24683,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',
