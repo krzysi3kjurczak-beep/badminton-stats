@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v380 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v380`; `index.html` → `APP_CACHE_VER = '380'` |
-| **Skrypty** | `js/app.js?v=380`, `js/cloud.js?v=380`, `js/push.js?v=380`, `css/styles.css?v=380` |
+| **Ostatni push** | v381 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v381`; `index.html` → `APP_CACHE_VER = '381'` |
+| **Skrypty** | `js/app.js?v=381`, `js/cloud.js?v=381`, `js/push.js?v=381`, `css/styles.css?v=381` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -730,6 +730,7 @@ matchSeriesExpanded: Set<seriesId>
 | v378 | Powiadomienia osobiste: kilka osób (`personalNotify.toPlayerIds`, `toPlayerId` = pierwsza dla starszych wersji, `getPersonalRecipients`); w profilu tylko wybrane osoby + kafelek Wybierz/Zmień, wybór w różowym oknie z kafelkami (`mountPersonalPicker`); „link” w ramce. Start: jedno duże logo (min(200px,52vw), preload), płynne zniknięcie osłony (`dismissBootCover`), po 0,45 s zielony pasek biegnący dookoła kwadratu logo. |
 | v379 | Powiadomienia osobiste: kafelek „Zmień” z małą ikoną użytkownika, pusty kafelek „Dodaj”; włączenie od razu otwiera wybór osób; zamknięcie okna bez nikogo wybranego wyłącza powiadomienia osobiste. |
 | v380 | „Koniec na dziś”: raz na dzień, z każdego zakończonego meczu dnia (`getPersonalDoneState`, `meta.date`); po kolejnych meczach ponownie jako `personal_more`; wysyłający dostaje ciche `personal_sent` (bez pusha, `silent`). Serduszko: `personal_heart` do wysyłającego, przycisk w centrum (`notif-heart`, `heartAt` scalane) i akcja „❤️ Wyślij serduszko” w pushu (sw.js postMessage `heart-notif` lub `?notif=ID&heart=1`). |
+| v381 | Przycisk po meczu krótszy: „Powiadom: Imię” dla jednej osoby, „Powiadom bliskich” dla kilku (serduszko, różowy). |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |

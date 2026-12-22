@@ -3470,8 +3470,9 @@ function joinPolishList(names) {
 function renderPersonalDoneButton(m) {
   const s = getPersonalDoneState(m);
   if (!s) return '';
-  const name = escAttr(joinPolishList(s.tos.map(p => p.displayName)));
-  return `<button class="personal-done" data-action="personal-done" data-match-id="${m.id}" type="button">${HEART_ICON}<span>Koniec na dziś — powiadom: ${name}</span></button>`;
+  // v381: krótko — jedna osoba z imienia, kilka = „bliskich”
+  const label = s.tos.length === 1 ? `Powiadom: ${escAttr(s.tos[0].displayName)}` : 'Powiadom bliskich';
+  return `<button class="personal-done" data-action="personal-done" data-match-id="${m.id}" type="button">${HEART_ICON}<span>${label}</span></button>`;
 }
 
 document.addEventListener('click', e => {
