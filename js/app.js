@@ -3119,9 +3119,10 @@ function findOpenNotifDup({ type, playerId, sessionId, matchId, dedupeKey }) {
   );
 }
 
-/** v384: cztery kategorie zamiast pięciu — gry (plany + zaproszenia), mecze (wyniki + sędziowanie), postępy, bliscy. */
+/** v384: kategorie — gry (plany + zaproszenia), przypomnienia (v385), mecze (wyniki + sędziowanie), postępy, bliscy. */
 const NOTIFICATION_PREF_GROUPS = [
-  { key: 'games', label: 'Gry i zaproszenia', desc: 'Zaproszenia, zaplanowane gry, przypomnienia i zmiany terminu' },
+  { key: 'games', label: 'Gry i zaproszenia', desc: 'Zaproszenia, zapisy, zmiany terminu i odwołania' },
+  { key: 'reminders', label: 'Przypomnienia o grach', desc: 'Dzień i 2 godziny przed zaplanowaną grą' },
   { key: 'matches', label: 'Mecze', desc: 'Wyniki Twoich meczów i sędziowanie' },
   { key: 'progress', label: 'Osiągnięcia i ranking', desc: 'Nowe odznaki i awans w rankingu' },
   { key: 'personal', label: 'Bliscy', desc: 'Jak idzie bliskiej Ci osobie i reakcje na Twoje powiadomienia' },
@@ -3146,8 +3147,8 @@ const NOTIFICATION_TYPE_CATEGORIES = {
   plan_leave: 'games',
   plan_decline: 'games',
   plan_info: 'games',
-  plan_reminder_24h: 'games',
-  plan_reminder_2h: 'games',
+  plan_reminder_24h: 'reminders',
+  plan_reminder_2h: 'reminders',
   match_finished_won: 'matches',
   match_finished_lost: 'matches',
   match_finished_draw: 'matches',
@@ -3161,7 +3162,7 @@ const NOTIFICATION_TYPE_CATEGORIES = {
 };
 
 function defaultNotificationPrefs() {
-  return { games: true, matches: true, progress: true, personal: true, referee: true, push: true };
+  return { games: true, reminders: true, matches: true, progress: true, personal: true, referee: true, push: true };
 }
 
 function normalizeNotificationPrefs(raw) {
@@ -3170,6 +3171,9 @@ function normalizeNotificationPrefs(raw) {
   // stare klucze (do v383): zaproszenia + plany → gry, osiągnięcia → postępy
   if (typeof raw.games === 'boolean') out.games = raw.games;
   else if (raw.invites === false && raw.plans === false) out.games = false;
+  // v385: przypomnienia osobno; dawniej wyłączały się razem z „Zaplanowanymi meczami”
+  if (typeof raw.reminders === 'boolean') out.reminders = raw.reminders;
+  else if (raw.plans === false || out.games === false) out.reminders = false;
   if (typeof raw.progress === 'boolean') out.progress = raw.progress;
   else if (raw.achievements === false) out.progress = false;
   if (typeof raw.matches === 'boolean') out.matches = raw.matches;

@@ -86,9 +86,15 @@ Deno.serve(async (req) => {
     const plannedSessions = (Array.isArray(payload.plannedSessions) ? payload.plannedSessions : []) as Record<string, unknown>[];
     const planNotifications = (Array.isArray(payload.planNotifications) ? payload.planNotifications : []) as Record<string, unknown>[];
     const pushSubscriptions = (payload.pushSubscriptions || {}) as Record<string, unknown>;
-    const players = (Array.isArray(payload.players) ? payload.players : []) as { id: number; isGuest?: boolean }[];
+    const players = (Array.isArray(payload.players) ? payload.players : []) as { id: number; isGuest?: boolean; notificationPrefs?: Record<string, unknown> }[];
 
     const guestIds = new Set(players.filter((p) => p.isGuest).map((p) => p.id));
+    // v385: szanuj ustawienia zawodnika — przełącznik „Przypomnienia o grach” (dawniej „Zaplanowane mecze” / „Gry”)
+    const remindersOff = new Set(players.filter((p) => {
+      const r = p.notificationPrefs || {};
+      if (typeof r.reminders === "boolean") return !r.reminders;
+      return r.plans === false || r.games === false;
+    }).map((p) => p.id));
     const now = Date.now();
     let changed = false;
     const newNotifs: Record<string, unknown>[] = [];
@@ -115,7 +121,7 @@ Deno.serve(async (req) => {
       const slots = session.slots;
       if (Array.isArray(slots)) slots.forEach((slot) => getSlotIds(slot as Record<string, unknown>).forEach((id) => participantIds.add(id)));
 
-      const notifiable = [...participantIds].filter((id) => !guestIds.has(id));
+      const notifiable = [...participantIds].filter((id) => !guestIds.has(id) && !remindersOff.has(id));
       if (!notifiable.length) continue;
 
       const reminderSent = (session.reminderSent || { "24h": [], "2h": [] }) as Record<string, number[]>;
