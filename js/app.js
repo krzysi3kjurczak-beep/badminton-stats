@@ -3119,56 +3119,67 @@ function findOpenNotifDup({ type, playerId, sessionId, matchId, dedupeKey }) {
   );
 }
 
+/** v384: cztery kategorie zamiast pięciu — gry (plany + zaproszenia), mecze (wyniki + sędziowanie), postępy, bliscy. */
 const NOTIFICATION_PREF_GROUPS = [
-  { key: 'invites', label: 'Zaproszenia', desc: 'Do ligi, do gry i dołączenia do planowanego meczu' },
-  { key: 'plans', label: 'Zaplanowane mecze', desc: 'Terminy, przypomnienia, zmiany i start zaplanowanego meczu' },
-  { key: 'matches', label: 'Mecze', desc: 'Wyniki meczów z Twoim udziałem i serie zwycięstw' },
-  { key: 'achievements', label: 'Osiągnięcia', desc: 'Nowe odznaki za mecze, serie i rekordy' },
-  { key: 'personal', label: 'Osobiste', desc: 'Jak idzie bliskiej Ci osobie, gdy gra bez Ciebie' },
+  { key: 'games', label: 'Gry i zaproszenia', desc: 'Zaproszenia, zaplanowane gry, przypomnienia i zmiany terminu' },
+  { key: 'matches', label: 'Mecze', desc: 'Wyniki Twoich meczów i sędziowanie' },
+  { key: 'progress', label: 'Osiągnięcia i ranking', desc: 'Nowe odznaki i awans w rankingu' },
+  { key: 'personal', label: 'Bliscy', desc: 'Jak idzie bliskiej Ci osobie i reakcje na Twoje powiadomienia' },
 ];
 
-/** „Osobiste” widzi tylko ktoś, kogo inny zawodnik wybrał na odbiorcę. */
+/** „Bliscy” widzi ktoś, kogo inny zawodnik wybrał na odbiorcę, albo kto sam wysyła powiadomienia osobiste. */
 function getVisibleNotificationPrefGroups() {
   const me = userSession.playerId;
   return NOTIFICATION_PREF_GROUPS.filter(g => g.key !== 'personal'
+    || getCurrentPlayer()?.personalNotify?.on
     || players.some(p => p.personalNotify?.on && getPersonalRecipients(p.personalNotify).some(id => planPlayerIdEq(id, me))));
 }
 
 const NOTIFICATION_TYPE_CATEGORIES = {
-  join: 'invites',
-  invite: 'invites',
-  league_invite: 'invites',
-  plan_updated: 'plans',
-  plan_cancelled: 'plans',
-  plan_started: 'plans',
-  plan_assigned: 'plans',
-  plan_leave: 'plans',
-  plan_decline: 'plans',
-  plan_info: 'plans',
-  plan_reminder_24h: 'plans',
-  plan_reminder_2h: 'plans',
+  join: 'games',
+  invite: 'games',
+  league_invite: 'games',
+  plan_updated: 'games',
+  plan_cancelled: 'games',
+  plan_started: 'games',
+  plan_assigned: 'games',
+  plan_leave: 'games',
+  plan_decline: 'games',
+  plan_info: 'games',
+  plan_reminder_24h: 'games',
+  plan_reminder_2h: 'games',
   match_finished_won: 'matches',
   match_finished_lost: 'matches',
   match_finished_draw: 'matches',
-  win_streak: 'matches',
-  achievement: 'achievements',
+  referee_assigned: 'matches',
+  win_streak: 'progress',
+  achievement: 'progress',
+  rank_up: 'progress',
   referee_request: 'referee',
   referee_approved: 'referee',
   referee_rejected: 'referee',
 };
 
 function defaultNotificationPrefs() {
-  return { invites: true, plans: true, matches: true, achievements: true, personal: true, referee: true, push: true };
+  return { games: true, matches: true, progress: true, personal: true, referee: true, push: true };
 }
 
 function normalizeNotificationPrefs(raw) {
   const out = defaultNotificationPrefs();
   if (!raw || typeof raw !== 'object') return out;
-  NOTIFICATION_PREF_GROUPS.forEach(g => {
-    if (typeof raw[g.key] === 'boolean') out[g.key] = raw[g.key];
-  });
+  // stare klucze (do v383): zaproszenia + plany → gry, osiągnięcia → postępy
+  if (typeof raw.games === 'boolean') out.games = raw.games;
+  else if (raw.invites === false && raw.plans === false) out.games = false;
+  if (typeof raw.progress === 'boolean') out.progress = raw.progress;
+  else if (raw.achievements === false) out.progress = false;
+  if (typeof raw.matches === 'boolean') out.matches = raw.matches;
+  if (typeof raw.personal === 'boolean') out.personal = raw.personal;
   out.referee = true;
   if (typeof raw.push === 'boolean') out.push = raw.push;
+  // starsze wersje aplikacji czytają dawne klucze
+  out.invites = out.games;
+  out.plans = out.games;
+  out.achievements = out.progress;
   return out;
 }
 
@@ -3188,7 +3199,7 @@ function getNotificationPrefsForPlayer(playerId) {
 }
 
 function isNotificationCategoryEnabled(type, prefs) {
-  const cat = isPersonalNotifType(type) ? 'personal' : NOTIFICATION_TYPE_CATEGORIES[type] || 'invites';
+  const cat = isPersonalNotifType(type) ? 'personal' : NOTIFICATION_TYPE_CATEGORIES[type] || 'games';
   if (cat === 'referee') return true;
   return prefs[cat] !== false;
 }
@@ -3584,33 +3595,40 @@ function renderNotifReactions(n) {
   return `<span class="notif-reacts">${getReactionKinds(n.type).map(btn).join('')}</span>`;
 }
 
+/** v384: teksty z formą żeńską — [on|ona] wybierane po imieniu nadawcy. */
 const PERSONAL_MATCH_STORY = {
   personal_match_won: {
-    crush: ['{N} rozbił rywala {s}. Zero litości!', '{N} zdominował mecz {s}. Pokaz siły!'],
-    sweep: ['{N} wygrał pewnie {s}, bez straty seta.', 'Czysto i pewnie: {N} wygrał {s}.'],
-    close: ['{N} wygrał na styk {s}. Ale były emocje!', 'Nerwówka do końca, ale {N} wygrał {s}!'],
-    comeback: ['{N} przegrywał, ale się nie poddał i wygrał {s}! Co za powrót.', 'Pierwszy set nie wyszedł, ale {N} odwrócił mecz i wygrał {s}!'],
+    crush: ['{N} [rozbił|rozbiła] rywala {s}. Zero litości!', '{N} [zdominował|zdominowała] mecz {s}. Pokaz siły!'],
+    sweep: ['{N} [wygrał|wygrała] pewnie {s}, bez straty seta.', 'Czysto i pewnie: {N} [wygrał|wygrała] {s}.'],
+    close: ['{N} [wygrał|wygrała] na styk {s}. Ale były emocje!', 'Nerwówka do końca, ale {N} [wygrał|wygrała] {s}!'],
+    comeback: ['{N} [przegrywał|przegrywała], ale się nie [poddał|poddała] i [wygrał|wygrała] {s}! Co za powrót.', 'Pierwszy set nie wyszedł, ale {N} [odwrócił|odwróciła] mecz i [wygrał|wygrała] {s}!'],
   },
   personal_match_lost: {
-    close: ['{N} przegrał {s}, ale zabrakło naprawdę niewiele.', 'Było blisko! {N} przegrał {s} po zaciętej walce.'],
-    heavy: ['{N} przegrał {s}. Rywal był dziś za mocny. Przyda się przytulas.', 'Dziś nie poszło: {N} przegrał {s}. Głowa do góry!'],
-    led: ['{N} prowadził, ale przegrał {s}. Szkoda!', 'Dobry początek, gorszy koniec: {N} przegrał {s}.'],
+    close: ['{N} [przegrał|przegrała] {s}, ale zabrakło naprawdę niewiele.', 'Było blisko! {N} [przegrał|przegrała] {s} po zaciętej walce.'],
+    heavy: ['{N} [przegrał|przegrała] {s}. Rywal był dziś za mocny. Przyda się przytulas.', 'Dziś nie poszło: {N} [przegrał|przegrała] {s}. Głowa do góry!'],
+    led: ['{N} [prowadził|prowadziła], ale [przegrał|przegrała] {s}. Szkoda!', 'Dobry początek, gorszy koniec: {N} [przegrał|przegrała] {s}.'],
   },
 };
 
 const PERSONAL_TEXTS = {
-  personal_done: { title: '🏠 {N} skończył grać', texts: ['{N} skończył grać i wraca do domu. {b}'] },
-  personal_start: { title: '🏸 {N} zaczyna grać', texts: ['{N} wyszedł na kort. Trzymaj kciuki!', '{N} właśnie zaczyna mecz. Dobra energia mile widziana.'] },
-  personal_set_won: { title: '😊 Set wygrany!', texts: ['{N} wygrał {n}. set {s}. Humor dopisuje!', '{N} ma {n}. set! {s} i uśmiech od ucha do ucha.', '{N} wygrał {n}. set {s}. Idzie mu świetnie.'] },
-  personal_set_lost: { title: '😕 Set przegrany', texts: ['{N} przegrał {n}. set {s}. Trzymaj kciuki!', '{N} trochę posmutniał: {n}. set przegrany {s}.', '{n}. set nie wyszedł ({s}), ale {N} walczy dalej.'] },
-  personal_match_won: { title: '🏆 {N} wygrał mecz!', texts: ['{N} wygrał mecz {s} i jest z siebie dumny.', 'Mecz wygrany {s}! {N} wróci w świetnym humorze.', '{N} wygrał {s}. Można gratulować!'] },
-  personal_match_lost: { title: '😢 {N} przegrał mecz', texts: ['{N} jest smutny, bo przegrał mecz {s}.', '{N} przegrał mecz {s}. Przyda się przytulas.', '{N} przegrał {s}, ale walczył do końca.'] },
-  personal_match_draw: { title: '🤝 Remis', texts: ['{N} zremisował {s}. Ani smutny, ani wesoły.'] },
-  personal_achievement: { title: '🎖️ {N} ma nowe osiągnięcie', texts: ['{N} zdobył: {a}. Pochwal go!'] },
-  personal_more: { title: '🏸 {N} jednak grał dalej', texts: ['{N} nie mógł się powstrzymać i zagrał jeszcze {c}. {b} Prawdziwy zapaleniec!', 'Jeszcze {c}! {N} ma niespożytą energię. {b}', '{N} dorzucił jeszcze {c}. {b} Teraz już naprawdę wraca.'] },
-  personal_reaction: { title: '{R}', texts: ['{RT}'] },
-  personal_heart: { title: '❤️ {N} przesyła serduszko', texts: ['{N} przesyła Ci serduszko za dzisiejszą grę.', '{N} kibicuje Ci z daleka ❤️', 'Serduszko od: {N}. Ktoś jest z Ciebie dumny.'] },
+  personal_done: { title: '🏠 {N} [skończył|skończyła] grać', texts: ['{N} [skończył|skończyła] grać i wraca do domu. {b}'] },
+  personal_start: { title: '🏸 {N} zaczyna grać', texts: ['{N} [wyszedł|wyszła] na kort. Trzymaj kciuki!', '{N} właśnie zaczyna mecz. Dobra energia mile widziana.'] },
+  personal_set_won: { title: '😊 Set wygrany!', texts: ['{N} [wygrał|wygrała] {n}. set {s}.'] },
+  personal_set_lost: { title: '😕 Set przegrany', texts: ['{N} [przegrał|przegrała] {n}. set {s}.'] },
+  personal_match_won: { title: '🏆 {N} [wygrał|wygrała] mecz!', texts: ['{N} [wygrał|wygrała] mecz {s} i jest z siebie [dumny|dumna].', 'Mecz wygrany {s}! {N} wróci w świetnym humorze.', '{N} [wygrał|wygrała] {s}. Można gratulować!'] },
+  personal_match_lost: { title: '😢 {N} [przegrał|przegrała] mecz', texts: ['{N} jest [smutny|smutna], bo [przegrał|przegrała] mecz {s}.', '{N} [przegrał|przegrała] mecz {s}. Przyda się przytulas.', '{N} [przegrał|przegrała] {s}, ale [walczył|walczyła] do końca.'] },
+  personal_match_draw: { title: '🤝 Remis', texts: ['{N} [zremisował|zremisowała] {s}.'] },
+  personal_achievement: { title: '🎖️ {N} ma nowe osiągnięcie', texts: ['{N} [zdobył|zdobyła]: {a}. [Pochwal go|Pochwal ją]!'] },
+  personal_more: { title: '🏸 {N} jednak [grał|grała] dalej', texts: ['{N} nie [mógł|mogła] się powstrzymać i [zagrał|zagrała] jeszcze {c}. {b} [Prawdziwy zapaleniec|Prawdziwa zapalona zawodniczka]!', 'Jeszcze {c}! {N} ma niespożytą energię. {b}', '{N} [dorzucił|dorzuciła] jeszcze {c}. {b} Teraz już naprawdę wraca.'] },
+  personal_heart: { title: '❤️ {N} przesyła serduszko', texts: ['{N} przesyła Ci serduszko.'] },
   personal_sent: { title: '💌 Powiadomienie wysłane', texts: ['{T} {wie}, że {k}.'] },
+};
+
+const PERSONAL_REACTION_TEXTS = {
+  heart: ['❤️ {N} przesyła serduszko', ['{N} przesyła Ci serduszko.', '{N} kibicuje Ci z daleka ❤️', 'Serduszko od: {N}. Ktoś jest z Ciebie dumny.']],
+  clap: ['👏 {N} bije brawo', ['{N} bije Ci brawo!', '{N} klaszcze z daleka. Brawo!', 'Brawa od: {N}. Tak trzymaj!']],
+  sad: ['😢 {N} smuci się z Tobą', ['{N} smuci się razem z Tobą.', '{N} też jest smutno. Następnym razem będzie lepiej.']],
+  hug: ['🤗 {N}: trzymaj się!', ['{N} mówi: trzymaj się! Następny mecz będzie Twój.', '{N} przesyła przytulasa. Głowa do góry!']],
 };
 
 function personalDayBalance({ won = 0, lost = 0, drawn = 0, more = false }) {
@@ -3626,30 +3644,27 @@ function getPersonalNotificationCopy(n) {
   const def = PERSONAL_TEXTS[n.type] || PERSONAL_TEXTS.personal_start;
   const meta = n.meta || {};
   const a = meta.achId ? getAchievement(meta.achId) : null;
+  const name = getPlayerName(n.fromPlayerId);
+  const female = isLikelyFemaleName(name);
   const fill = t => t
-    .replace('{N}', getPlayerName(n.fromPlayerId))
+    .replace(/\[([^\]|]*)\|([^\]]*)\]/g, (_, he, she) => (female ? she : he))
+    .replaceAll('{N}', name)
     .replace('{n}', meta.n ?? '')
     .replace('{s}', meta.score || '')
     .replace('{b}', personalDayBalance({ ...meta, more: n.type === 'personal_more' }))
     .replace('{c}', meta.count > 1 ? `${meta.count} ${plCountLabel(meta.count, { one: 'mecz', few: 'mecze', many: 'meczów' })}` : 'jeden mecz')
     .replace('{T}', joinPolishList((meta.to || []).map(id => getPlayerName(id))))
     .replace('{wie}', (meta.to || []).length > 1 ? 'wiedzą' : 'wie')
-    .replace('{k}', meta.more ? 'grałeś jeszcze dalej' : 'na dziś koniec gry')
+    .replace('{k}', meta.more ? `${female ? 'grałaś' : 'grałeś'} jeszcze dalej` : 'na dziś koniec gry')
     .replace('{a}', a ? `${a.icon} ${a.title}` : 'nową odznakę');
   if (n.type === 'personal_reaction') {
-    const R = {
-      heart: ['❤️ {N} przesyła serduszko', ['{N} przesyła Ci serduszko.', '{N} kibicuje Ci z daleka ❤️', 'Serduszko od: {N}. Ktoś jest z Ciebie dumny.']],
-      clap: ['👏 {N} bije brawo', ['{N} bije Ci brawo!', '{N} klaszcze z daleka. Brawo Ty!', 'Brawa od: {N}. Tak trzymaj!']],
-      sad: ['😢 {N} smuci się z Tobą', ['{N} smuci się razem z Tobą.', '{N} też jest smutno. Następnym razem będzie lepiej.']],
-      hug: ['🤗 {N}: trzymaj się!', ['{N} mówi: trzymaj się! Następny mecz będzie Twój.', '{N} przesyła przytulasa. Głowa do góry!']],
-    }[meta.r] || null;
-    const [title, pool] = R || ['❤️ {N} przesyła serduszko', ['{N} przesyła Ci serduszko.']];
+    const [title, pool] = PERSONAL_REACTION_TEXTS[meta.r] || PERSONAL_REACTION_TEXTS.heart;
     const body = fill(pool[(meta.v || 0) % pool.length]);
     return { title: fill(title), body, bannerHtml: escAttr(body) };
   }
   const story = PERSONAL_MATCH_STORY[n.type]?.[meta.k];
   let text = n.type === 'personal_match_won' && meta.finally && (!meta.k || meta.k === 'plain')
-    ? '{N} wreszcie wygrał! Mecz {s}.'
+    ? '{N} wreszcie [wygrał|wygrała]! Mecz {s}.'
     : story ? story[(meta.v || 0) % story.length] : def.texts[(meta.v || 0) % def.texts.length];
   if (n.type === 'personal_match_won' && meta.streak >= 2) text += ` To już ${meta.streak}. wygrana z rzędu! 🔥`;
   if (n.type === 'personal_match_lost' && meta.streak >= 3) text += ` Koniec serii ${meta.streak} wygranych.`;
@@ -3958,7 +3973,7 @@ function renderAchievementsCard(list, got) {
   const sorted = [...list.filter(a => got.has(a.id)), ...list.filter(a => !got.has(a.id))];
   const pages = [];
   for (let i = 0; i < sorted.length; i += ACHIEVEMENTS_PER_PAGE) pages.push(sorted.slice(i, i + ACHIEVEMENTS_PER_PAGE));
-  const tile = a => `<div class="achievement${got.has(a.id) ? ' achievement--on' : ''}">
+  const tile = a => `<div class="achievement${got.has(a.id) ? ' achievement--on' : ''}" data-ach-id="${a.id}">
             <span class="achievement__icon" aria-hidden="true">${a.icon}</span>
             <span class="achievement__title">${escAttr(a.title)}</span>
             <span class="achievement__desc">${escAttr(a.desc)}</span>
@@ -4030,6 +4045,27 @@ function notifyAchievements(m) {
         dedupeKey: `ach-team-${team.id}-${a.id}`,
         meta: { achId: a.id, teamId: team.id },
       });
+    });
+  });
+}
+
+/** v384: awans w rankingu sezonu (łącznie) po meczu — tylko dla zawodnika, bez bliskich. */
+function notifyRankChanges(m) {
+  if (!m || m.status !== 'finished' || isMatchArchive(m)) return;
+  const season = matchSeasonYear(m);
+  const pool = matches.filter(x => matchSeasonYear(x) === season);
+  const before = getPlayerRanking(pool.filter(x => x.id !== m.id), 'combined');
+  const after = getPlayerRanking(pool, 'combined');
+  getNotifiablePlayerIds(getMatchPlayerIds(m)).forEach(pid => {
+    const was = before.find(x => planPlayerIdEq(x.p.id, pid))?.rank;
+    const now = after.find(x => planPlayerIdEq(x.p.id, pid))?.rank;
+    if (!was || !now || now >= was) return;
+    queueLeagueNotification({
+      playerIds: [pid],
+      type: 'rank_up',
+      matchId: m.id,
+      dedupeKey: `rank-${m.id}`,
+      meta: { from: was, to: now, of: after.length, season },
     });
   });
 }
@@ -4252,6 +4288,12 @@ function getPlanNotificationCopy(n) {
       body: a ? `${teamName ? `${teamName}: ` : ''}${a.icon} ${a.title} — ${a.desc}` : 'Zdobyto nową odznakę',
       bannerHtml: a ? `${teamName ? `${escAttr(teamName)}: ` : ''}${a.icon} <strong>${escAttr(a.title)}</strong> — ${escAttr(a.desc)}` : 'Nowa odznaka!',
     };
+  }
+  if (n.type === 'rank_up') {
+    const { from, to, season } = n.meta || {};
+    const title = to === 1 ? '👑 Prowadzisz w rankingu!' : '📈 Awans w rankingu';
+    const body = `Jesteś teraz na ${to}. miejscu (wcześniej ${from}.) · sezon ${season}`;
+    return { title, body, bannerHtml: `Jesteś teraz na <strong>${escAttr(to)}. miejscu</strong> (wcześniej ${escAttr(from)}.)` };
   }
   if (n.type === 'win_streak') {
     const streak = n.meta?.streak || 5;
@@ -4523,6 +4565,9 @@ function getPlanNotificationIcon(type) {
   if (type === 'plan_started') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>';
   }
+  if (type === 'rank_up') {
+    return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>';
+  }
   if (type === 'match_finished_won' || type === 'win_streak' || type === 'achievement') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4zM5 5H3v1a3 3 0 003 3M19 5h2v1a3 3 0 01-3 3"/></svg>';
   }
@@ -4534,6 +4579,8 @@ function getPlanNotificationIcon(type) {
   }
   return BELL_ICON;
 }
+
+const GOLD_NOTIF_TYPES = ['match_finished_won', 'achievement', 'win_streak', 'rank_up'];
 
 function formatNotifRelativeTime(ts) {
   if (!ts) return '';
@@ -4641,7 +4688,7 @@ function showNotifFloatingBanner(notif) {
   const el = document.createElement('button');
   el.id = 'notif-float';
   el.type = 'button';
-  el.className = 'notif-float';
+  el.className = `notif-float${GOLD_NOTIF_TYPES.includes(notif.type) ? ' notif-float--gold' : ''}`;
   el.dataset.action = 'open-notif-float';
   el.dataset.notifId = String(notif.id);
   el.innerHTML = `
@@ -4671,18 +4718,30 @@ function renderNotifTool(action, icon, label, { disabled = false, cls = '' } = {
 function renderNotifListSelectBar() {
   const items = getPlanNotificationsForInbox();
   const n = notifListSelectedIds.size;
-  const picked = items.filter(x => notifListSelectedIds.has(Number(x.id)));
-  const all = items.length && picked.length === items.length;
+  const all = items.length && items.every(x => notifListSelectedIds.has(Number(x.id)));
   return `
       <div class="notif-select-bar" role="toolbar" aria-label="Zaznaczone powiadomienia">
         <button type="button" class="notif-select-bar__all" data-action="notif-list-select-all" aria-pressed="${all ? 'true' : 'false'}">
           <span class="notif-center__select-mark${all ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>
-          <span>${n ? `${n} ${plCountLabel(n, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}` : 'Zaznacz wszystkie'}</span>
+          <span>Zaznacz wszystkie</span>
         </button>
-        <div class="notif-select-bar__tools">
-          ${renderNotifTool('notif-list-mark-read', renderEnvelopeIcon(false), 'Przeczytane', { disabled: !picked.some(x => !isNotifRead(x)) })}
-          ${renderNotifTool('notif-list-mark-unread', renderEnvelopeIcon(true), 'Nowe', { disabled: !picked.some(isNotifRead) })}
-          ${renderNotifTool('notif-list-select-delete', TRASH_ICON, 'Usuń', { disabled: !n, cls: ' notif-tool--danger' })}
+      </div>`;
+}
+
+/** v384: akcje zaznaczenia na dole — przyciski jak przy zaznaczaniu meczów i planów. */
+function renderNotifListSelectActions() {
+  const items = getPlanNotificationsForInbox();
+  const n = notifListSelectedIds.size;
+  const picked = items.filter(x => notifListSelectedIds.has(Number(x.id)));
+  const toRead = picked.some(x => !isNotifRead(x));
+  const readAction = toRead || !picked.length ? 'notif-list-mark-read' : 'notif-list-mark-unread';
+  return `
+      <div class="notif-select-actions" role="toolbar" aria-label="Akcje dla zaznaczonych">
+        <p class="match-list-select-bar__count">${n} ${plCountLabel(n, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}</p>
+        <div class="match-list-select-bar__actions">
+          <button class="btn btn--secondary match-list-select-bar__btn" data-action="notif-list-select-cancel" type="button">Anuluj</button>
+          <button class="btn btn--secondary match-list-select-bar__btn${n ? '' : ' btn--disabled'}" data-action="${readAction}" type="button"${n ? '' : ' disabled'}>${readAction === 'notif-list-mark-read' ? 'Przeczytane' : 'Jako nowe'}</button>
+          <button class="btn btn--danger match-list-select-bar__btn${n ? '' : ' btn--disabled'}" data-action="notif-list-select-delete" type="button"${n ? '' : ' disabled'}>Usuń</button>
         </div>
       </div>`;
 }
@@ -4696,7 +4755,8 @@ function renderNotifCenterPanel() {
       const read = isNotifRead(n);
       const selected = notifListSelectMode && notifListSelectedIds.has(Number(n.id));
       const personal = isPersonalNotifType(n.type);
-      return `<button type="button" class="notif-center__item${read ? ' notif-center__item--read' : ''}${personal ? ' notif-center__item--personal' : ''}${selected ? ' notif-center__item--selected' : ''}${notifListSelectMode ? ' notif-center__item--selectable' : ''}" data-action="${notifListSelectMode ? 'toggle-notif-select' : 'open-plan-notification'}" data-notif-id="${n.id}">
+      const gold = GOLD_NOTIF_TYPES.includes(n.type);
+      return `<button type="button" class="notif-center__item${read ? ' notif-center__item--read' : ''}${personal ? ' notif-center__item--personal' : ''}${gold ? ' notif-center__item--gold' : ''}${selected ? ' notif-center__item--selected' : ''}${notifListSelectMode ? ' notif-center__item--selectable' : ''}" data-action="${notifListSelectMode ? 'toggle-notif-select' : 'open-plan-notification'}" data-notif-id="${n.id}">
         ${notifListSelectMode ? `<span class="notif-center__select-mark${selected ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>` : ''}
         <span class="notif-center__item-icon notif-center__item-icon--${escAttr(n.type)}">${getPlanNotificationIcon(n.type)}</span>
         <span class="notif-center__item-body">
@@ -4724,13 +4784,12 @@ function renderNotifCenterPanel() {
       <div class="notif-center-panel__head">
         <h2 class="notif-center-panel__title">Powiadomienia</h2>
         <div class="notif-center-panel__actions">
-          ${notifListSelectMode
-            ? '<button type="button" class="notif-center-panel__done" data-action="notif-list-select-cancel">Gotowe</button>'
-            : '<button type="button" class="icon-btn" data-action="close-notif-center" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>'}
+          ${notifListSelectMode ? '' : '<button type="button" class="icon-btn" data-action="close-notif-center" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>'}
         </div>
       </div>
       ${bar}
       <div class="notif-center-panel__list">${listHtml}</div>
+      ${notifListSelectMode && items.length ? renderNotifListSelectActions() : ''}
     </div>`;
 }
 
@@ -4964,6 +5023,23 @@ function sendLeagueInAppInvites(playerIds) {
 
 let pendingNotifScroll = null;
 
+/** v384: przewiń do miejsca z powiadomienia i podświetl je (konkretna odznaka albo miejsce w rankingu). */
+function focusNotifTarget({ sel, achId }) {
+  const card = document.querySelector(sel);
+  if (!card) return;
+  let el = card;
+  const tile = achId ? card.querySelector(`[data-ach-id="${achId}"]`) : null;
+  if (tile) {
+    const pages = card.querySelector('.achievements-pages');
+    const page = tile.closest('.achievements-page');
+    if (pages && page) pages.scrollLeft = [...pages.children].indexOf(page) * pages.clientWidth;
+    el = tile;
+  }
+  card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.add('notif-focus');
+  setTimeout(() => el.classList.remove('notif-focus'), 3200);
+}
+
 function openPlanNotification(notifId) {
   const n = planNotifications.find(x => Number(x.id) === Number(notifId));
   if (!n || n.deletedAt) return false;
@@ -4996,7 +5072,16 @@ function openPlanNotification(notifId) {
     playersRosterTab = team ? 'teams' : 'players';
     openTeamId = team ? team.id : null;
     openPlayerId = team ? null : Number(n.type === 'personal_achievement' ? n.fromPlayerId : n.playerId);
-    pendingNotifScroll = '.achievements-card';
+    pendingNotifScroll = { sel: '.achievements-card', achId: n.meta?.achId };
+  } else if (n.type === 'rank_up') {
+    currentTab = 'players';
+    openMatchId = null;
+    openPlannedSessionId = null;
+    playersRosterTab = 'players';
+    openTeamId = null;
+    openPlayerId = Number(n.playerId);
+    if (n.meta?.season) statsSeason = Number(n.meta.season) === currentSeasonYear() ? null : Number(n.meta.season);
+    pendingNotifScroll = { sel: '#rank-card' };
   } else if (n.matchId) {
     currentTab = 'matches';
     matchesRosterTab = 'matches';
@@ -5018,9 +5103,9 @@ function openPlanNotification(notifId) {
   saveState();
   render();
   if (pendingNotifScroll) {
-    const sel = pendingNotifScroll;
+    const target = pendingNotifScroll;
     pendingNotifScroll = null;
-    setTimeout(() => document.querySelector(sel)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 250);
+    setTimeout(() => focusNotifTarget(target), 250);
   }
   return true;
 }
@@ -6506,10 +6591,13 @@ function renderTilePickerGrid(draft, slot) {
 
 // v343: „poszedł / poszła” zgadywane z imienia (brak płci w danych): imię na -a = kobieta, z wyjątkami
 const MALE_NAMES_ENDING_A = new Set(['kuba', 'barnaba', 'kosma', 'bonawentura', 'jarema', 'zawisza', 'sasza', 'misza', 'nikita', 'luca', 'andrea', 'jonasza', 'kostka']);
-function guessPolishLeftVerb(name) {
+function isLikelyFemaleName(name) {
   const first = String(name || '').trim().split(/[\s._-]+/)[0].toLowerCase().replace(/[^a-ząćęłńóśźż]/g, '');
-  const female = first.length > 1 && first.endsWith('a') && !MALE_NAMES_ENDING_A.has(first);
-  return female ? 'poszła' : 'poszedł';
+  return first.length > 1 && first.endsWith('a') && !MALE_NAMES_ENDING_A.has(first);
+}
+
+function guessPolishLeftVerb(name) {
+  return isLikelyFemaleName(name) ? 'poszła' : 'poszedł';
 }
 
 function renderSlotTileButton(draft, slot, extraCls = '') {
@@ -15041,6 +15129,7 @@ function finalizeMatch(rawM) {
   touchMatchUpdated(m);
   notifyMatchFinished(m);
   notifyAchievements(m); // v359: serie zwycięstw są teraz osiągnięciami
+  notifyRankChanges(m);
   saveState({ immediatePush: true });
   return true;
 }

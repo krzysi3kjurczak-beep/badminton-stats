@@ -9940,3 +9940,15 @@ button { font-family: inherit; }
 .notif-react--sent { background: var(--personal); border-color: var(--personal); color: #fff; }
 .notif-react--sent svg { fill: currentColor; }
 .notif-react--sent .notif-react__emoji { filter: none; }
+
+/* v384: złote powiadomienia (wygrany mecz, osiągnięcie, awans w rankingu) */
+.notif-center__item--gold { box-shadow: inset 3px 0 0 var(--gold); }
+.notif-center__item--gold .notif-center__item-icon { color: var(--gold); background: rgba(245, 200, 66, 0.12); }
+.notif-center__item--gold .notif-center__dot { background: var(--gold); }
+.notif-float--gold { border-color: rgba(245, 200, 66, 0.45); }
+.notif-float--gold .notif-center__item-icon { color: var(--gold); background: rgba(245, 200, 66, 0.12); }
+/* podświetlenie miejsca, do którego prowadzi powiadomienie */
+.notif-focus { animation: notif-focus 1.6s ease 2; border-color: var(--gold) !important; }
+@keyframes notif-focus { 0%, 100% { box-shadow: 0 0 0 0 rgba(245, 200, 66, 0); } 40% { box-shadow: 0 0 0 4px rgba(245, 200, 66, 0.45); } }
+/* zaznaczanie w centrum jak przy meczach i planach */
+.notif-select-actions { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border-top: 1px solid var(--border); background: rgba(15, 20, 25, 0.96); }
