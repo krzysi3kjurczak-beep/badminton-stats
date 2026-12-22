@@ -451,6 +451,7 @@ let planEditDraft = null;
 let planAssignPicker = null;
 let adminArchiveOpen = false;
 let planInviteMenuSessionId = null;
+let planCalendarMenuSessionId = null;
 let planInAppInviteSessionId = null;
 let planInAppInviteSelected = [];
 let leagueInAppInviteOpen = false;
@@ -3439,7 +3440,43 @@ function notifyPersonalMatchFinished(m) {
   });
 }
 
+const PERSONAL_DAY_MS = 12 * 60 * 60 * 1000;
+
+/** v366: „Skończyłem na dziś” — tylko przy ostatnim zakończonym meczu dnia i gdy odbiorca w nim nie grał. */
+function getPersonalDoneState(m) {
+  const me = getCurrentPlayer();
+  const to = me?.personalNotify?.on ? getPlayer(me.personalNotify.toPlayerId) : null;
+  if (!to || m.status !== 'finished' || isMatchArchive(m)) return null;
+  const plays = x => getMatchPlayerIds(x).some(id => planPlayerIdEq(id, me.id));
+  const recent = matches.filter(x => plays(x) && Date.now() - (x.createdAt || 0) < PERSONAL_DAY_MS);
+  if (!recent.includes(m) || recent.some(x => x.status !== 'finished' || (x.createdAt || 0) > (m.createdAt || 0))) return null;
+  if (getMatchPlayerIds(m).some(id => planPlayerIdEq(id, to.id))) return null;
+  const won = recent.filter(x => x.result === 'win' && getWinningTeamIds(x)?.some(id => planPlayerIdEq(id, me.id))).length;
+  const lost = recent.filter(x => x.result === 'win').length - won;
+  return { me, to, won, lost, drawn: recent.length - won - lost, sent: planNotifications.some(n => n.dedupeKey === `pers-done-${m.id}-${me.id}-${to.id}`) };
+}
+
+function renderPersonalDoneButton(m) {
+  const s = getPersonalDoneState(m);
+  if (!s) return '';
+  return s.sent
+    ? `<p class="personal-done personal-done--sent">${HEART_ICON}<span>${escAttr(s.to.displayName)} wie, że to koniec na dziś</span></p>`
+    : `<button class="personal-done" data-action="personal-done" data-match-id="${m.id}" type="button">${HEART_ICON}<span>Koniec na dziś — powiadom: ${escAttr(s.to.displayName)}</span></button>`;
+}
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest?.('[data-action="personal-done"]');
+  if (!btn) return;
+  const m = matches.find(x => Number(x.id) === Number(btn.dataset.matchId));
+  const s = m && getPersonalDoneState(m);
+  if (!s || s.sent) return;
+  queuePersonal(m, 'personal_done', s.me.id, s.to.id, 'done', { won: s.won, lost: s.lost, drawn: s.drawn });
+  showToast('Wysłano', 'success');
+  render();
+});
+
 const PERSONAL_TEXTS = {
+  personal_done: { title: '🏠 {N} skończył grać', texts: ['{N} skończył grać i wraca do domu. {b}'] },
   personal_start: { title: '🏸 {N} zaczyna grać', texts: ['{N} wyszedł na kort. Trzymaj kciuki!', '{N} właśnie zaczyna mecz. Dobra energia mile widziana.'] },
   personal_set_won: { title: '😊 Set wygrany!', texts: ['{N} wygrał {n}. set {s}. Humor dopisuje!', '{N} ma {n}. set! {s} i uśmiech od ucha do ucha.', '{N} wygrał {n}. set {s}. Idzie mu świetnie.'] },
   personal_set_lost: { title: '😕 Set przegrany', texts: ['{N} przegrał {n}. set {s}. Trzymaj kciuki!', '{N} trochę posmutniał: {n}. set przegrany {s}.', '{n}. set nie wyszedł ({s}), ale {N} walczy dalej.'] },
@@ -3449,6 +3486,15 @@ const PERSONAL_TEXTS = {
   personal_achievement: { title: '🎖️ {N} ma nowe osiągnięcie', texts: ['{N} zdobył: {a}. Pochwal go!'] },
 };
 
+function personalDayBalance({ won = 0, lost = 0, drawn = 0 }) {
+  const parts = [
+    won && `${won} ${plCountLabel(won, { one: 'wygrany mecz', few: 'wygrane mecze', many: 'wygranych meczów' })}`,
+    lost && `${lost} ${plCountLabel(lost, { one: 'przegrany', few: 'przegrane', many: 'przegranych' })}`,
+    drawn && `${drawn} ${plCountLabel(drawn, { one: 'remis', few: 'remisy', many: 'remisów' })}`,
+  ].filter(Boolean);
+  return parts.length ? `Dziś: ${parts.join(', ')}.` : '';
+}
+
 function getPersonalNotificationCopy(n) {
   const def = PERSONAL_TEXTS[n.type] || PERSONAL_TEXTS.personal_start;
   const meta = n.meta || {};
@@ -3457,6 +3503,7 @@ function getPersonalNotificationCopy(n) {
     .replace('{N}', getPlayerName(n.fromPlayerId))
     .replace('{n}', meta.n ?? '')
     .replace('{s}', meta.score || '')
+    .replace('{b}', personalDayBalance(meta))
     .replace('{a}', a ? `${a.icon} ${a.title}` : 'nową odznakę');
   const text = n.type === 'personal_match_won' && meta.finally
     ? '{N} wreszcie wygrał! Mecz {s}.'
@@ -4863,6 +4910,7 @@ function closePlanOverlays() {
   leagueInAppInviteSelected = [];
   planAssignPicker = null;
   planInviteMenuSessionId = null;
+  planCalendarMenuSessionId = null;
   const root = document.getElementById('plan-overlay-root');
   if (root) {
     root.innerHTML = '';
@@ -5133,6 +5181,112 @@ function renderPlanInviteSection(session) {
     </div>`;
 }
 
+const PLAN_EVENT_MS = 2 * 60 * 60 * 1000;
+
+/** v366: do kalendarza — organizator, admin i zapisani, dopóki gra się nie zaczęła. */
+function canAddPlanToCalendar(session) {
+  return hasAuthAccount() && session?.status === 'open' && Date.parse(session.scheduledAt) > Date.now()
+    && (canManagePlannedSession(session) || isPlayerInPlannedSession(session, userSession.playerId));
+}
+
+function getPlanCalendarEvent(session) {
+  const start = new Date(session.scheduledAt);
+  const need = planNeededCount(session);
+  const names = ids => ids.map(id => getPlayerName(id)).join(', ');
+  const main = session.pool.slice(0, need);
+  const reserve = session.pool.slice(need);
+  return {
+    title: `Badminton (${session.defaultFormat === 'doubles' ? 'debel' : 'singiel'})`,
+    start,
+    end: new Date(start.getTime() + PLAN_EVENT_MS),
+    location: [getPlanVenue(session.placeId)?.mapsQuery || getPlanVenueName(session.placeId), session.court ? `kort ${session.court}` : ''].filter(Boolean).join(', '),
+    details: [
+      main.length ? `Grają: ${names(main)}` : '',
+      reserve.length ? `Rezerwa: ${names(reserve)}` : '',
+      session.court ? `Kort: ${session.court}` : '',
+    ].filter(Boolean).join('\n'),
+  };
+}
+
+function calendarUtc(d) {
+  return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+}
+
+function getPlanGoogleCalendarUrl(session) {
+  const ev = getPlanCalendarEvent(session);
+  const q = new URLSearchParams({
+    action: 'TEMPLATE', text: ev.title, dates: `${calendarUtc(ev.start)}/${calendarUtc(ev.end)}`, location: ev.location, details: ev.details,
+  });
+  return `https://calendar.google.com/calendar/render?${q}`;
+}
+
+function buildPlanIcs(session) {
+  const ev = getPlanCalendarEvent(session);
+  const esc = s => String(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+  // linie w pliku .ics mają limit 75 bajtów
+  const fold = line => {
+    const chars = Array.from(line);
+    const out = [];
+    while (chars.length) out.push(chars.splice(0, 36).join(''));
+    return out.join('\r\n ');
+  };
+  return `${[
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Badminton App//PL', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:plan-${session.token || session.id}@badminton-app`,
+    `DTSTAMP:${calendarUtc(new Date())}`,
+    `DTSTART:${calendarUtc(ev.start)}`,
+    `DTEND:${calendarUtc(ev.end)}`,
+    `SUMMARY:${esc(ev.title)}`,
+    `LOCATION:${esc(ev.location)}`,
+    `DESCRIPTION:${esc(ev.details)}`,
+    'END:VEVENT', 'END:VCALENDAR',
+  ].map(fold).join('\r\n')}\r\n`;
+}
+
+function openPlanIcs(session) {
+  const url = URL.createObjectURL(new Blob([buildPlanIcs(session)], { type: 'text/calendar;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  // iPhone sam pokazuje okno „Dodaj do kalendarza”, gdy plik jest otwierany, a nie pobierany
+  if (!/iPad|iPhone|iPod/i.test(navigator.userAgent)) a.download = 'badminton.ics';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function renderPlanCalendarSection(session) {
+  if (!canAddPlanToCalendar(session)) return '';
+  const open = Number(planCalendarMenuSessionId) === Number(session.id);
+  const google = `<button type="button" class="plan-invite-menu__btn" data-plan-calendar="google" data-session-id="${session.id}" role="menuitem">Kalendarz Google</button>`;
+  const ics = `<button type="button" class="plan-invite-menu__btn" data-plan-calendar="ics" data-session-id="${session.id}" role="menuitem">Kalendarz iPhone lub inny</button>`;
+  return `
+    <div class="plan-invite-wrap">
+      <button type="button" class="btn btn--secondary btn--full plan-detail__invite" data-plan-calendar="menu" data-session-id="${session.id}" aria-expanded="${open ? 'true' : 'false'}">
+        <span class="plan-detail__invite-icon" aria-hidden="true">${CALENDAR_ICON}</span>
+        <span>Dodaj do kalendarza</span>
+      </button>
+      ${open ? `<div class="plan-invite-menu" role="menu">${/iPad|iPhone|iPod/i.test(navigator.userAgent) ? ics + google : google + ics}</div>` : ''}
+    </div>`;
+}
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest?.('[data-plan-calendar]');
+  if (!btn) return;
+  const session = getPlannedSession(btn.dataset.sessionId);
+  if (!session || !canAddPlanToCalendar(session)) return;
+  const kind = btn.dataset.planCalendar;
+  if (kind === 'menu') {
+    planCalendarMenuSessionId = Number(planCalendarMenuSessionId) === Number(session.id) ? null : session.id;
+  } else {
+    planCalendarMenuSessionId = null;
+    if (kind === 'google') window.open(getPlanGoogleCalendarUrl(session), '_blank', 'noopener,noreferrer');
+    else openPlanIcs(session);
+  }
+  render();
+});
+
 function renderPlanNotificationBanners() {
   if (!userSession.loggedIn || !hasAuthAccount()) return '';
   return getUnreadPlanNotifications().map(n => {
@@ -5301,6 +5455,7 @@ function renderPlannedSessionDetail(session) {
       ${renderPlanJoinSection(session)}
       ${renderPlanPeople(session)}
       ${renderPlanStartSection(session)}
+      ${renderPlanCalendarSection(session)}
       ${renderPlanInviteSection(session)}
       ${canLeave ? `<button type="button" class="btn btn--outline btn--full" data-action="plan-leave" data-session-id="${session.id}">Wypisz się</button>` : ''}
       ${renderPlanManageActions(session)}
@@ -14688,6 +14843,7 @@ function renderMatchDetailPage(rawM) {
             ${renderMatchActionsHtml(m)}
 
             ${finished && !editing ? renderWinnerBlock(m) : ''}
+            ${finished && !editing ? renderPersonalDoneButton(m) : ''}
 
             <button class="match-detail__stats-link" data-action="toggle-match-info" type="button">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-6M22 20V8"/></svg>

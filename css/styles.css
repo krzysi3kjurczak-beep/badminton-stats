@@ -11004,3 +11004,12 @@ body {
 .personal-notify .ui-switch--on { background: var(--admin-strong); border-color: var(--admin-strong); }
 .personal-notify .ui-switch--on .ui-switch__knob { background: #fff; }
 .personal-notify__select { margin: 0; }
+
+/* v366: „koniec na dziś” */
+.personal-done {
+  display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin: 12px 0; padding: 13px 14px;
+  border: 1px solid var(--admin-border); border-radius: var(--radius-md); background: var(--admin-bg); color: var(--admin);
+  font: inherit; font-weight: 600; font-size: 0.92rem; cursor: pointer;
+}
+.personal-done svg { flex-shrink: 0; }
+.personal-done--sent { border-color: transparent; background: none; font-weight: 500; cursor: default; padding: 6px 0; }
