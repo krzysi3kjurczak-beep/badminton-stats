@@ -11119,3 +11119,78 @@ body {
 
 /* v361: punkt po punkcie */
 .participant-stats-group__note, .info-note { margin: -2px 0 8px; font-size: 0.74rem; color: var(--text-secondary); }
+
+/* v363: własne usuwanie konta */
+.profile-delete-own {
+  display: block;
+  margin: 4px auto 0;
+  padding: 10px 16px;
+  background: none;
+  border: none;
+  color: var(--text-muted, #8a8f98);
+  font: inherit;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.profile-delete-own:active { color: #ef4444; }
+
+/* v363: edycja możliwa tylko dzięki adminowi — fioletowa ramka */
+.admin-edit-frame::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  border: 3px solid var(--admin);
+  pointer-events: none;
+  z-index: 900;
+}
+.admin-edit-box {
+  border: 2px solid var(--admin) !important;
+  box-shadow: 0 0 0 3px var(--admin-bg, rgba(167, 139, 250, 0.15));
+}
+.admin-edit-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--admin-bg, rgba(167, 139, 250, 0.15));
+  border: 1px solid var(--admin-border, rgba(167, 139, 250, 0.5));
+  color: var(--admin);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.match-page > .match-page__main > .admin-edit-tag { margin: 0 16px 10px; }
+
+/* v363: przewodnik po aplikacji */
+.app-tour { position: fixed; inset: 0; z-index: 10000; }
+.app-tour__shade { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.72); }
+.app-tour__shade--clear { background: transparent; }
+.app-tour__spot {
+  position: absolute;
+  border-radius: 14px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.72), 0 0 0 2px var(--accent, #3dd68c);
+  transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease;
+  pointer-events: none;
+}
+.app-tour__card {
+  position: absolute;
+  padding: 16px 16px 14px;
+  border-radius: 16px;
+  background: var(--bg-card, #1b1f24);
+  border: 1px solid rgba(61, 214, 140, 0.35);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  transition: left .25s ease, top .25s ease;
+}
+.app-tour__title { margin: 0 0 6px; font-size: 1.05rem; font-weight: 700; color: var(--accent, #3dd68c); }
+.app-tour__text { margin: 0 0 14px; font-size: 0.92rem; line-height: 1.45; }
+.app-tour__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.app-tour__dots { display: flex; gap: 5px; }
+.app-tour__dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); }
+.app-tour__dot--on { background: var(--accent, #3dd68c); }
+.app-tour__btns { display: flex; align-items: center; gap: 6px; }
+.app-tour__btn { padding: 8px 14px; min-height: 0; font-size: 0.88rem; }
+.app-tour__skip { background: none; border: none; color: var(--text-muted, #8a8f98); font: inherit; font-size: 0.85rem; padding: 8px 6px; cursor: pointer; }

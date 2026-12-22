@@ -1318,7 +1318,10 @@ function mergePlanNotifications(local, remote) {
       return;
     }
     const readAt = n.readAt || prev.readAt || null;
-    map.set(n.id, (n.createdAt || 0) >= (prev.createdAt || 0) ? { ...n, readAt } : { ...prev, readAt });
+    const pushRelayedAt = n.pushRelayedAt || prev.pushRelayedAt || undefined;
+    const merged = (n.createdAt || 0) >= (prev.createdAt || 0) ? { ...n, readAt } : { ...prev, readAt };
+    if (pushRelayedAt) merged.pushRelayedAt = pushRelayedAt;
+    map.set(n.id, merged);
   });
   const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
   return [...map.values()].filter(n => (n.createdAt || 0) > cutoff).slice(-200);
@@ -1606,6 +1609,7 @@ function exportUserState() {
       authEmail: userSession.authEmail,
       pinHash: userSession.pinHash || null,
       pinKey: userSession.pinKey || null,
+      tourDoneAt: userSession.tourDoneAt || null,
     },
   };
 }
@@ -1631,6 +1635,7 @@ function exportPersistedState() {
       authEmail: userSession.authEmail,
       pinHash: userSession.pinHash || null,
       pinKey: userSession.pinKey || null,
+      tourDoneAt: userSession.tourDoneAt || null,
     },
   };
 }
@@ -3388,6 +3393,8 @@ function queueLeagueNotification({ playerIds, type, sessionId, matchId, token, j
       meta: meta || null,
       createdAt: Date.now(),
     };
+    // v363: bez konta (sędzia-gość) push wyśle pierwszy zalogowany telefon, który zobaczy powiadomienie
+    if (!canSendWebPushHere()) notif.pushPending = true;
     planNotifications.push(notif);
     created.push(notif);
   });
@@ -3395,7 +3402,7 @@ function queueLeagueNotification({ playerIds, type, sessionId, matchId, token, j
   saveState({ immediatePush: true });
   created.forEach(notif => {
     const copy = getPlanNotificationCopy(notif);
-    void dispatchPlanPush([notif.playerId], {
+    if (!notif.pushPending) void dispatchPlanPush([notif.playerId], {
       title: copy.title,
       body: copy.body,
       data: buildNotifPushData(notif),
@@ -4032,7 +4039,42 @@ async function showLocalPlanPush(notif) {
   await BadmintonPush.showViaServiceWorker(copy.title, copy.body, buildNotifPushData(notif));
 }
 
+function canSendWebPushHere() {
+  return typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured() && !!BadmintonCloud.getUser();
+}
+
+const PUSH_RELAY_MAX_AGE_MS = 15 * 60 * 1000;
+let pushRelayTimer = null;
+
+/** v363: przekazanie na telefon powiadomień zapisanych przez sędziego-gościa (bez konta nie może wysłać push). */
+function relayPendingGuestPushes() {
+  if (!canSendWebPushHere()) return;
+  const now = Date.now();
+  if (!planNotifications.some(n => n.pushPending && !n.pushRelayedAt && now - (n.createdAt || 0) < PUSH_RELAY_MAX_AGE_MS)) return;
+  clearTimeout(pushRelayTimer);
+  // losowe opóźnienie — mniejsza szansa, że dwa telefony wyślą to samo (telefon i tak scala po tagu)
+  pushRelayTimer = setTimeout(() => {
+    const t = Date.now();
+    let changed = false;
+    planNotifications.forEach(n => {
+      if (!n.pushPending || n.pushRelayedAt) return;
+      n.pushRelayedAt = t;
+      changed = true;
+      if (t - (n.createdAt || 0) >= PUSH_RELAY_MAX_AGE_MS) return;
+      if (n.readAt) return;
+      const copy = getPlanNotificationCopy(n);
+      void BadmintonPush?.sendWebPush?.([n.playerId], {
+        title: copy.title,
+        body: copy.body,
+        data: buildNotifPushData(n),
+      });
+    });
+    if (changed) saveState({ immediatePush: true });
+  }, 400 + Math.floor(Math.random() * 2500));
+}
+
 function processIncomingPlanNotifications() {
+  relayPendingGuestPushes();
   const pid = userSession.playerId;
   if (pid == null) return; // v357: w aplikacji zawsze — przełącznik dotyczy tylko telefonu
   const now = Date.now();
@@ -5317,8 +5359,9 @@ function renderPlanEditForm(session) {
     <div class="new-match-layer plan-edit-layer">
       <div class="new-match-layer__scroll">
         <div class="form-picker-scroll-pad form-picker-scroll-pad--top" aria-hidden="true"></div>
-        <div class="new-match-glass" id="plan-edit-glass">
+        <div class="new-match-glass${isAdminOnlyPlanEdit(session) ? ' admin-edit-box' : ''}" id="plan-edit-glass">
           <button class="match-info-glass__close" data-action="close-plan-edit" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
+          ${isAdminOnlyPlanEdit(session) ? ADMIN_EDIT_TAG : ''}
           <h2 class="new-match__title">Edytuj planowanie</h2>
 
           ${renderPlanDateField({ id: 'plan-edit-date', label: 'Data', value: draft.date, error: draft.dateError })}
@@ -7199,6 +7242,32 @@ function canDeletePlayer(player) {
 function adminOnlyClass(hasOwnRight, cls = 'admin-only') {
   return isAppAdmin() && !hasOwnRight ? ` ${cls}` : '';
 }
+
+/** v363: edycja możliwa wyłącznie dzięki uprawnieniom admina → fioletowa ramka. */
+function isAdminOnlyMatchEdit(m) {
+  if (!m || !isAppAdmin() || !matchPermissionsActive()) return false;
+  return !(hasAuthAccount() && (isMatchParticipant(m) || isMatchCreator(m)));
+}
+
+function isAdminOnlyTeamEdit(team) {
+  if (!team || !isAppAdmin()) return false;
+  return !(userSession.playerId && team.playerIds.includes(userSession.playerId));
+}
+
+function isAdminOnlyMatchTeamEdit(m, side) {
+  if (!m || !isAppAdmin()) return false;
+  const meta = m.teamMeta?.[side];
+  const team = meta?.teamId ? getTeam(meta.teamId) : null;
+  if (team) return isAdminOnlyTeamEdit(team);
+  const ids = side === 'A' ? m.teamA : m.teamB;
+  return !(userSession.playerId && (ids || []).includes(userSession.playerId));
+}
+
+function isAdminOnlyPlanEdit(session) {
+  return !!session && isAppAdmin() && !isPlannedSessionOrganizer(session);
+}
+
+const ADMIN_EDIT_TAG = '<div class="admin-edit-tag">Edycja admina</div>';
 
 function canShareGuestInvite(player) {
   return !!player?.isGuest && isAppAdmin();
@@ -11233,7 +11302,8 @@ function renderMatchTeamEditPanel(m, side) {
   return `
     <div class="team-edit-sheet">
       <button class="team-edit-sheet__backdrop" data-action="close-team-edit" type="button" aria-label="Zamknij"></button>
-      <div class="team-edit-sheet__panel">
+      <div class="team-edit-sheet__panel${isAdminOnlyMatchTeamEdit(m, side) ? ' admin-edit-box' : ''}">
+        ${isAdminOnlyMatchTeamEdit(m, side) ? ADMIN_EDIT_TAG : ''}
         <div class="team-edit-sheet__head">
           <h3 class="team-edit-sheet__title">Drużyna ${side}</h3>
           <button class="icon-btn" data-action="close-team-edit" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
@@ -14540,9 +14610,10 @@ function renderMatchDetailPage(rawM) {
   // v351: w serii data stoi na samej górze, nad paskiem gier (cała seria to jeden dzień)
   const seriesStrip = renderMatchSeriesStrip(m);
   const dateHtml = m.planMeta?.scheduledAt && m.planMeta?.placeId ? renderMatchPlanMeta(m) : `<div class="match-detail__date">${formatDateLong(m.date)}</div>`;
+  const adminFrame = editable && (editing || active) && isAdminOnlyMatchEdit(m);
 
   return `
-    <div class="match-page${overlayOpen ? ' match-page--info-open' : ''}${!editable ? ' match-page--readonly' : ''}${refereeMode ? ' match-page--referee' : ''}${refereeLocked ? ' match-page--referee-locked' : ''}">
+    <div class="match-page${adminFrame ? ' admin-edit-frame' : ''}${overlayOpen ? ' match-page--info-open' : ''}${!editable ? ' match-page--readonly' : ''}${refereeMode ? ' match-page--referee' : ''}${refereeLocked ? ' match-page--referee-locked' : ''}">
       <div class="match-page__main">
         <div class="back-bar match-page__top">
           ${refereeLocked ? `
@@ -14556,11 +14627,12 @@ function renderMatchDetailPage(rawM) {
           </button>`}
           ${editable && (finished || canDeleteMatch(m)) ? `
           <div class="match-page__toolbar">
-            ${finished ? `<button class="icon-btn" data-action="edit-match" type="button" aria-label="Edytuj mecz">${EDIT_ICON}</button>` : ''}
+            ${finished ? `<button class="icon-btn${isAdminOnlyMatchEdit(m) ? ' admin-only' : ''}" data-action="edit-match" type="button" aria-label="Edytuj mecz">${EDIT_ICON}</button>` : ''}
             ${canDeleteMatch(m) ? `<button class="icon-btn icon-btn--danger${adminOnlyClass(!matchPermissionsActive() || isMatchCreator(m))}" data-action="delete-match" type="button" aria-label="Usuń mecz">${TRASH_ICON}</button>` : ''}
           </div>` : ''}
         </div>
 
+        ${adminFrame ? ADMIN_EDIT_TAG : ''}
         ${renderRefereeRequestBanner(m)}
         ${!editable && !refereeMode ? '<p class="match-detail__readonly-hint">Podgląd — edycja tylko dla uczestników meczu</p>' : ''}
 
@@ -16445,6 +16517,7 @@ function renderTeamDetail(teamId) {
     return `<div class="sub-screen"><p class="match-detail__empty">Nie znaleziono drużyny.</p><button class="btn btn--outline" data-action="team-back" type="button">Wróć</button></div>`;
   }
   const canEdit = canEditTeam(team);
+  const adminBox = canEdit && isAdminOnlyTeamEdit(team) ? ' admin-edit-box' : '';
   const liveMatch = getTeamLiveMatch(teamId);
   const renderMemberCard = id => {
     const p = getPlayer(id);
@@ -16465,14 +16538,15 @@ function renderTeamDetail(teamId) {
       </div>
 
       ${canEdit ? `
-        <div class="profile-card">
+        <div class="profile-card${adminBox}">
+          ${adminBox ? ADMIN_EDIT_TAG : ''}
           <div class="profile-card__avatar-row">
             ${renderTeamDetailAvatarEdit(team)}
             <p class="profile-card__desc profile-card__desc--center">Kliknij zdjęcie, aby je zmienić${team.avatarUrl ? ', lub ✕ aby usunąć' : ''}.</p>
           </div>
           ${renderEntityLiveLink(liveMatch, { profile: true })}
         </div>
-        <div class="profile-card team-detail__edit">
+        <div class="profile-card team-detail__edit${adminBox}">
           <label class="profile-card__label" for="team-detail-name">Nazwa drużyny</label>
           ${renderTeamNameField({
             inputId: 'team-detail-name',
@@ -17577,6 +17651,22 @@ async function verifyDangerousAction({
   }
 }
 
+/** v363: przed usunięciem konta zawodnik zostaje w lidze jako gość — mecze i statystyki innych bez zmian. */
+async function releasePlayerBeforeAccountDelete() {
+  const player = getCurrentPlayer();
+  if (!player) return;
+  removePushSubscriptionFromLeague();
+  player.isGuest = true;
+  delete player.authUserId;
+  delete player.authEmail;
+  delete player.pendingClaim;
+  touchPlayerUpdated(player);
+  saveState({ skipCloudPush: true });
+  try {
+    await BadmintonCloud.flushLeaguePush();
+  } catch (_) { /* konto i tak usuwamy; liga zaktualizuje się przy kolejnym zapisie */ }
+}
+
 async function executeDeleteAccount({ useBiometric = false } = {}) {
   deleteAccountError = '';
   if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.isConfigured()) return;
@@ -17594,6 +17684,7 @@ async function executeDeleteAccount({ useBiometric = false } = {}) {
       emailInputId: 'delete-confirm-email',
       useBiometric,
     });
+    await releasePlayerBeforeAccountDelete();
     await BadmintonCloud.deleteAccount();
     const store = getBiometricStore();
     delete store[cloudUser.id];
@@ -17954,7 +18045,7 @@ function renderDeleteAccountModal() {
       <button class="confirm-sheet__backdrop" data-action="close-delete-account" type="button" aria-label="Anuluj"></button>
       <div class="confirm-sheet__panel">
         <h3 class="confirm-sheet__title">Usunąć konto?</h3>
-        <p class="confirm-sheet__warn">Wszystkie dane zostaną trwale usunięte: mecze, zawodnicy, drużyny i profil w chmurze. Tej operacji nie można cofnąć.</p>
+        <p class="confirm-sheet__warn">Usuniemy Twoje konto, logowanie i ustawienia. Rozegrane mecze zostaną w lidze — Twój zawodnik stanie się gościem bez konta. Tej operacji nie można cofnąć.</p>
         <label class="confirm-sheet__field">
           <span class="confirm-sheet__label">Wpisz <strong>${DANGER_WORD_DELETE}</strong>, aby potwierdzić</span>
           <input class="profile-card__input" id="delete-confirm-text" type="text" autocomplete="off" placeholder="${DANGER_WORD_DELETE}">
@@ -18315,6 +18406,14 @@ async function confirmPinSetup() {
     pinSetupOpen = false;
     saveState();
     showToast('PIN zapisany', 'success');
+    if (!userSession.tourDoneAt) {
+      // v363: pierwszy raz w aplikacji → krótki przewodnik po głównych funkcjach
+      profileOpen = false;
+      currentTab = 'stats';
+      render();
+      setTimeout(() => startAppTour(), 450);
+      return;
+    }
     render();
   } catch (err) {
     pinSetupError = err.message || 'Nie udało się zapisać PIN';
@@ -18600,6 +18699,14 @@ function renderProfile() {
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
         Wyloguj się
       </button>
+
+      <button class="btn btn--outline btn--full" data-action="start-app-tour" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+        Przewodnik po aplikacji
+      </button>
+
+      ${!isAppAdmin() && cloudUser && typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured() ? `
+      <button class="profile-delete-own" data-action="open-delete-account" type="button">Usuń moje konto</button>` : ''}
 
       ${renderAdminPanel()}
       ${renderResetStatsModal()}
@@ -19298,6 +19405,172 @@ document.querySelectorAll('.bottom-nav__item').forEach(btn => {
     render();
   });
 });
+
+// ===== v363: przewodnik po aplikacji (podświetlenie + okienko z tekstem) =====
+const APP_TOUR_STEPS = [
+  {
+    title: 'Witaj w lidze!',
+    text: 'Krótki przewodnik — 7 kroków, mniej niż minuta. Możesz go pominąć i włączyć później w profilu.',
+  },
+  {
+    target: '#profile-btn',
+    title: 'Twój profil',
+    text: 'Zdjęcie, imię, PIN i biometria. Tu też włączysz powiadomienia na telefon — warto.',
+  },
+  {
+    target: '.bottom-nav__item[data-tab="stats"]',
+    tab: 'stats',
+    title: 'Statystyki',
+    text: 'Ranking ligi. Kliknij zawodnika lub drużynę, by zobaczyć szczegóły, konfrontację i osiągnięcia.',
+  },
+  {
+    target: '.bottom-nav__item[data-tab="matches"]',
+    tab: 'matches',
+    title: 'Mecze',
+    text: 'Wyniki i mecze na żywo. W zakładce Planowanie umawiacie się na grę.',
+  },
+  {
+    target: '#fab',
+    tab: 'matches',
+    title: 'Nowy mecz',
+    text: 'Plusem zakładasz mecz albo planujesz grę. Licz punkty plusami na żywo — dostaniesz więcej statystyk.',
+  },
+  {
+    target: '.bottom-nav__item[data-tab="players"]',
+    tab: 'players',
+    title: 'Zawodnicy i drużyny',
+    text: 'Gracze i pary deblowe. Plusem zaprosisz znajomego albo dodasz gościa bez konta.',
+  },
+  {
+    target: '#notif-center-btn',
+    title: 'Powiadomienia',
+    text: 'Zaproszenia do gry, wyniki meczów i zdobyte osiągnięcia. Gotowe — miłej gry!',
+  },
+];
+let appTourStep = -1;
+
+function isTourTargetVisible(el) {
+  if (!el || el.hidden) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
+}
+
+function startAppTour() {
+  if (!userSession.loggedIn) return;
+  profileOpen = false;
+  notifCenterOpen = false;
+  openMatchId = null;
+  openPlayerId = null;
+  openTeamId = null;
+  resetTabToDefault('stats');
+  currentTab = 'stats';
+  appTourStep = 0;
+  render();
+  renderAppTour();
+}
+
+function finishAppTour() {
+  appTourStep = -1;
+  document.getElementById('app-tour')?.remove();
+  if (!userSession.tourDoneAt) {
+    userSession.tourDoneAt = Date.now();
+    saveState();
+  }
+}
+
+function goAppTourStep(n) {
+  if (n >= APP_TOUR_STEPS.length) { finishAppTour(); return; }
+  appTourStep = Math.max(0, n);
+  const step = APP_TOUR_STEPS[appTourStep];
+  if (step.tab && currentTab !== step.tab) {
+    resetTabToDefault(step.tab);
+    currentTab = step.tab;
+    render();
+  }
+  renderAppTour();
+}
+
+function renderAppTour() {
+  if (appTourStep < 0) return;
+  const step = APP_TOUR_STEPS[appTourStep];
+  let root = document.getElementById('app-tour');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'app-tour';
+    root.className = 'app-tour';
+    document.body.appendChild(root);
+  }
+  const target = step.target ? document.querySelector(step.target) : null;
+  const visible = isTourTargetVisible(target);
+  const last = appTourStep === APP_TOUR_STEPS.length - 1;
+  const dots = APP_TOUR_STEPS.map((_, i) => `<span class="app-tour__dot${i === appTourStep ? ' app-tour__dot--on' : ''}"></span>`).join('');
+  root.innerHTML = `
+    <div class="app-tour__shade${visible ? ' app-tour__shade--clear' : ''}"></div>
+    ${visible ? '<div class="app-tour__spot"></div>' : ''}
+    <div class="app-tour__card" role="dialog" aria-live="polite" aria-label="${escAttr(step.title)}">
+      <p class="app-tour__title">${escAttr(step.title)}</p>
+      <p class="app-tour__text">${escAttr(step.text)}</p>
+      <div class="app-tour__foot">
+        <div class="app-tour__dots">${dots}</div>
+        <div class="app-tour__btns">
+          ${last ? '' : '<button class="app-tour__skip" data-tour="skip" type="button">Pomiń</button>'}
+          ${appTourStep > 0 ? '<button class="btn btn--outline app-tour__btn" data-tour="back" type="button">Wstecz</button>' : ''}
+          <button class="btn btn--primary app-tour__btn" data-tour="next" type="button">${last ? 'Gotowe' : 'Dalej'}</button>
+        </div>
+      </div>
+    </div>`;
+  positionAppTour();
+}
+
+function positionAppTour() {
+  const root = document.getElementById('app-tour');
+  if (!root || appTourStep < 0) return;
+  const step = APP_TOUR_STEPS[appTourStep];
+  const target = step.target ? document.querySelector(step.target) : null;
+  const card = root.querySelector('.app-tour__card');
+  const spot = root.querySelector('.app-tour__spot');
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  if (!card) return;
+  const cw = Math.min(340, vw - 24);
+  card.style.width = `${cw}px`;
+  if (!spot || !isTourTargetVisible(target)) {
+    card.style.left = `${(vw - cw) / 2}px`;
+    card.style.top = `${Math.max(16, (vh - card.offsetHeight) / 2)}px`;
+    return;
+  }
+  const r = target.getBoundingClientRect();
+  const pad = 6;
+  spot.style.left = `${r.left - pad}px`;
+  spot.style.top = `${r.top - pad}px`;
+  spot.style.width = `${r.width + pad * 2}px`;
+  spot.style.height = `${r.height + pad * 2}px`;
+  const ch = card.offsetHeight;
+  const below = r.bottom + pad + 12;
+  const above = r.top - pad - 12 - ch;
+  const top = below + ch <= vh - 8 ? below : Math.max(8, above);
+  const left = Math.min(Math.max(12, r.left + r.width / 2 - cw / 2), vw - cw - 12);
+  card.style.left = `${left}px`;
+  card.style.top = `${top}px`;
+}
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-tour]');
+  if (btn) {
+    e.preventDefault();
+    e.stopPropagation();
+    const a = btn.dataset.tour;
+    if (a === 'skip') finishAppTour();
+    else if (a === 'back') goAppTourStep(appTourStep - 1);
+    else goAppTourStep(appTourStep + 1);
+    return;
+  }
+  if (e.target.closest('[data-action="start-app-tour"]')) {
+    e.preventDefault();
+    startAppTour();
+  }
+}, true);
+window.addEventListener('resize', () => positionAppTour());
 
 function handleGlobalModalClick(e) {
   const actionEl = e.target.closest('[data-action]');
