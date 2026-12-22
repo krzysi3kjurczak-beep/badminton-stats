@@ -14714,23 +14714,26 @@ function renderMatchInviteRow(m) {
   const mePlayer = getPlayer(userSession.playerId);
   const showRefereeInvite = userSession.loggedIn && hasAuthAccount() && mePlayer && !mePlayer.isGuest
     && isMatchParticipant(m) && canEditMatch(m) && !hasActiveReferee(m) && active;
+  // v421: admin, który nie gra i nie sędziuje, może osobno zaprosić sędziego (fioletowo)
+  const adminRefInvite = !showRefereeInvite && isAppAdmin() && !isMatchParticipant(m)
+    && !isMatchRefereeMode(m) && !hasActiveReferee(m) && active;
   const canRequestRef = userSession.loggedIn && hasAuthAccount()
     && !isMatchParticipant(m) && !isMatchRefereeMode(m)
     && !hasActiveReferee(m) && isMatchLiveActive(m) && !hasFreshRefereeRequest(m);
   const showRefereeRequest = canRequestRef;
-  if (!showWatch && !showRefereeInvite && !showRefereeRequest) return '';
+  if (!showWatch && !showRefereeInvite && !adminRefInvite && !showRefereeRequest) return '';
 
-  const solo = [showWatch, showRefereeInvite, showRefereeRequest].filter(Boolean).length === 1;
+  const solo = [showWatch, showRefereeInvite || adminRefInvite, showRefereeRequest].filter(Boolean).length === 1;
 
   return `
-    <div class="match-invite-row${solo ? ' match-invite-row--solo' : ''}${[showWatch, showRefereeInvite, showRefereeRequest].filter(Boolean).length === 3 ? ' match-invite-row--three' : ''}">
+    <div class="match-invite-row${solo ? ' match-invite-row--solo' : ''}${[showWatch, showRefereeInvite || adminRefInvite, showRefereeRequest].filter(Boolean).length === 3 ? ' match-invite-row--three' : ''}">
       ${showWatch ? `
       <button class="match-invite-row__btn match-invite-row__btn--watch" data-action="share-watch-invite" type="button">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
         Zaproś do kibicowania
       </button>` : ''}
-      ${showRefereeInvite ? `
-      <button class="match-invite-row__btn match-invite-row__btn--referee" data-action="share-referee-invite" type="button">
+      ${showRefereeInvite || adminRefInvite ? `
+      <button class="match-invite-row__btn match-invite-row__btn--referee${adminRefInvite ? ' admin-only' : ''}" data-action="share-referee-invite" type="button">
         ${WHISTLE_ICON}
         Zaproś do sędziowania
       </button>` : ''}

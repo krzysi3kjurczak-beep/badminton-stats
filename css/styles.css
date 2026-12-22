@@ -10310,3 +10310,5 @@ html, body { overflow-x: clip; }
 .app-confirm--referee .app-confirm__title { color: #93c5fd; }
 .app-confirm--referee .btn--outline { border-color: rgba(96, 165, 250, 0.45); color: #93c5fd; background: transparent; }
 .app-confirm--referee .btn--primary { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+/* v421: fioletowe zaproszenie sędziego dla admina */
+.match-invite-row__btn--referee.admin-only { color: var(--admin) !important; background: var(--admin-bg); border-color: var(--admin-border); }
