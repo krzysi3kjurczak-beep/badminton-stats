@@ -10301,3 +10301,12 @@ html, body { overflow-x: clip; }
 .guest-rename { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--admin-border); border-radius: var(--radius-md); background: rgba(167, 139, 250, 0.06); }
 .guest-rename__input:focus { border-color: var(--admin); outline: none; }
 .guest-rename__btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* v420: dolny pasek sędziego = duży przycisk rezygnacji; okno rezygnacji w całości niebieskie */
+.bottom-nav__referee--resign { font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; flex-direction: row; gap: 10px; min-height: 52px; }
+.bottom-nav__referee--resign:active { background: rgba(59, 130, 246, 0.26); }
+.app-confirm--referee .app-confirm__panel { text-align: center; border-color: rgba(96, 165, 250, 0.55); border-top: 3px solid #60a5fa; }
+.app-confirm--referee .app-confirm__icon { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0 auto 10px; border-radius: 50%; background: rgba(59, 130, 246, 0.14); color: #93c5fd; }
+.app-confirm--referee .app-confirm__icon .whistle-svg { width: 26px; height: 26px; }
+.app-confirm--referee .app-confirm__title { color: #93c5fd; }
+.app-confirm--referee .btn--outline { border-color: rgba(96, 165, 250, 0.45); color: #93c5fd; background: transparent; }
+.app-confirm--referee .btn--primary { background: #3b82f6; border-color: #3b82f6; color: #fff; }

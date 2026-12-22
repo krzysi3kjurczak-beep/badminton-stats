@@ -1780,10 +1780,21 @@ function syncBottomNav() {
   document.getElementById('app')?.classList.toggle('app--referee', refereeLocked);
   // v391: w trybie sędziego zamiast zakładek — niebieski kafelek „Tryb sędziego”
   const nav = document.querySelector('.bottom-nav');
+  // v420: kafelek = duży przycisk „Zrezygnuj z sędziowania” (gdy mecz trwa); inaczej sam napis
   let tile = nav?.querySelector('.bottom-nav__referee');
-  if (nav && refereeLocked && !tile) {
-    nav.insertAdjacentHTML('beforeend', `<div class="bottom-nav__referee" role="status">${WHISTLE_ICON}<span>Tryb sędziego</span></div>`);
-  } else if (tile && !refereeLocked) {
+  if (nav && refereeLocked) {
+    const rm = matches.find(x => x.id === (openMatchId ?? getRefereeTargetMatchId()));
+    const canResign = !!rm && isMatchActive(rm) && !isMatchEditMode(rm);
+    const html = canResign
+      ? `<button class="bottom-nav__referee bottom-nav__referee--resign" data-action="resign-referee" type="button">${WHISTLE_ICON}<span>Zrezygnuj z sędziowania</span></button>`
+      : `<div class="bottom-nav__referee" role="status">${WHISTLE_ICON}<span>Tryb sędziego</span></div>`;
+    if (!tile || tile.dataset.resign !== String(canResign)) {
+      tile?.remove();
+      nav.insertAdjacentHTML('beforeend', html);
+      tile = nav.querySelector('.bottom-nav__referee');
+      tile.dataset.resign = String(canResign);
+    }
+  } else if (tile) {
     tile.remove();
   }
 }
@@ -14664,8 +14675,7 @@ function getRecordedRefereeDisplayName(m) {
 function renderMatchRefereeChip(m) {
   if (isMatchRefereeMode(m)) {
     const me = m.refereePlayerId ? (getPlayer(m.refereePlayerId)?.displayName || '') : (getRefereeSession()?.displayName?.trim() || m.refereeGuestName?.trim() || '');
-    const canResign = isMatchActive(m) && !isMatchEditMode(m);
-    return `<p class="match-referee-chip">${me ? `Sędziujesz jako <strong>${escAttr(me)}</strong>` : 'Tryb sędziego'}${canResign ? ' <button class="match-referee-chip__revoke" data-action="resign-referee" type="button">Zrezygnuj</button>' : ''}</p>`;
+    return `<p class="match-referee-chip">${me ? `Sędziujesz jako <strong>${escAttr(me)}</strong>` : 'Tryb sędziego'}</p>`;
   }
   const recorded = getRecordedRefereeDisplayName(m);
   if (m.status === 'finished' && recorded) {
@@ -14700,9 +14710,10 @@ function renderMatchInviteRow(m) {
   const spectatorOnMatch = isSpectatorReadOnly() && openMatchId === m.id;
   if (!active && !hasActiveReferee(m)) return '';
   const showWatch = canEditMatch(m) || (spectatorOnMatch && active);
-  // v416: zaprosić sędziego może też założyciel meczu, który sam nie gra (i admin) — wcześniej nie miał żadnego przycisku
-  const ownInviteRight = isMatchParticipant(m) || isMatchCreator(m);
-  const showRefereeInvite = (ownInviteRight || isAppAdmin()) && canEditMatch(m) && !hasActiveReferee(m) && active;
+  // v420: zaprasza tylko grający w meczu, zalogowany własnym kontem (nie gość); założyciel, który nie gra, ma „Sędziuj”
+  const mePlayer = getPlayer(userSession.playerId);
+  const showRefereeInvite = userSession.loggedIn && hasAuthAccount() && mePlayer && !mePlayer.isGuest
+    && isMatchParticipant(m) && canEditMatch(m) && !hasActiveReferee(m) && active;
   const canRequestRef = userSession.loggedIn && hasAuthAccount()
     && !isMatchParticipant(m) && !isMatchRefereeMode(m)
     && !hasActiveReferee(m) && isMatchLiveActive(m) && !hasFreshRefereeRequest(m);
@@ -14719,7 +14730,7 @@ function renderMatchInviteRow(m) {
         Zaproś do kibicowania
       </button>` : ''}
       ${showRefereeInvite ? `
-      <button class="match-invite-row__btn match-invite-row__btn--referee${adminOnlyClass(ownInviteRight)}" data-action="share-referee-invite" type="button">
+      <button class="match-invite-row__btn match-invite-row__btn--referee" data-action="share-referee-invite" type="button">
         ${WHISTLE_ICON}
         Zaproś do sędziowania
       </button>` : ''}
@@ -19432,13 +19443,14 @@ function appAlert(message, type = 'error', title = null) {
 function mountAppConfirmOverlay() {
   let el = document.getElementById('app-confirm');
   if (!el && pendingConfirm) {
-    const { title, message, confirmLabel, cancelLabel, danger } = pendingConfirm;
+    const { title, message, confirmLabel, cancelLabel, danger, tone } = pendingConfirm;
     el = document.createElement('div');
     el.id = 'app-confirm';
-    el.className = 'app-confirm';
+    el.className = `app-confirm${tone ? ` app-confirm--${tone}` : ''}`;
     el.innerHTML = `
       <button class="app-confirm__backdrop" data-action="app-confirm-cancel" type="button" aria-label="Anuluj"></button>
       <div class="app-confirm__panel" role="alertdialog" aria-modal="true" aria-labelledby="app-confirm-title">
+        ${tone === 'referee' ? `<div class="app-confirm__icon">${WHISTLE_ICON}</div>` : ''}
         <h3 class="app-confirm__title" id="app-confirm-title">${title || 'Potwierdź'}</h3>
         ${message ? `<p class="app-confirm__message">${message.replace(/\n/g, '<br>')}</p>` : ''}
         <div class="app-confirm__actions">
@@ -19456,9 +19468,18 @@ function dismissAppConfirm(result) {
   document.getElementById('app-confirm')?.remove();
 }
 
-function showAppConfirm({ title, message = '', confirmLabel = 'Tak', cancelLabel = 'Anuluj', danger = false }) {
+// v420: rezygnacja z sędziowania — przycisk w dolnym pasku (poza #content), okno w całości niebieskie
+document.addEventListener('click', e => {
+  if (!e.target.closest?.('[data-action="resign-referee"]')) return;
+  const m = matches.find(x => x.id === (openMatchId ?? getRefereeTargetMatchId()));
+  if (!m || !isMatchActive(m)) return;
+  showAppConfirm({ title: 'Zrezygnować z sędziowania?', message: 'Wynik zostaje taki, jak teraz. Punkty tego seta nie wejdą do statystyk punkt po punkcie.', confirmLabel: 'Zrezygnuj', tone: 'referee' })
+    .then(ok => { if (ok) void resignRefereeRole(matches.find(x => x.id === m.id)); });
+});
+
+function showAppConfirm({ title, message = '', confirmLabel = 'Tak', cancelLabel = 'Anuluj', danger = false, tone = '' }) {
   return new Promise(resolve => {
-    pendingConfirm = { title, message, confirmLabel, cancelLabel, danger, resolve };
+    pendingConfirm = { title, message, confirmLabel, cancelLabel, danger, tone, resolve };
     mountAppConfirmOverlay();
   });
 }
@@ -22405,14 +22426,6 @@ content?.addEventListener('click', async e => {
     return;
   }
 
-  if (e.target.closest('[data-action="resign-referee"]')) {
-    const m = openMatchId ? matches.find(x => x.id === openMatchId) : null;
-    if (m) {
-      showAppConfirm({ title: 'Zrezygnować z sędziowania?', message: 'Wynik zostaje taki, jak teraz. Punkty tego seta nie wejdą do statystyk punkt po punkcie.', confirmLabel: 'Zrezygnuj', danger: true })
-        .then(ok => { if (ok) void resignRefereeRole(matches.find(x => x.id === m.id)); });
-    }
-    return;
-  }
 
   if (e.target.closest('[data-action="spectator-player-back"]')) {
     openPlayerId = null;
