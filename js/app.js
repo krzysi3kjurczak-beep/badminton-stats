@@ -1324,8 +1324,16 @@ function mergePlanNotifications(local, remote) {
   return [...map.values()].filter(n => (n.createdAt || 0) > cutoff).slice(-200);
 }
 
+/** v362: e-mail konta nie trafia do wspólnych danych ligi (czytelnych także bez logowania). */
+function stripPlayerPrivateFields(p) {
+  if (!p || typeof p !== 'object' || !('authEmail' in p)) return p;
+  const { authEmail, ...rest } = p;
+  return rest;
+}
+
 function applyLeagueState(data, opts = {}) {
   if (!data) return;
+  if (Array.isArray(data.players)) data = { ...data, players: data.players.map(stripPlayerPrivateFields) };
   const remoteReset = data.leagueResetAt || 0;
   const forceReplace = remoteReset > leagueResetAt;
   if (forceReplace) leagueResetAt = remoteReset;
@@ -1559,7 +1567,7 @@ function exportLeagueState() {
   return {
     stateVersion: STATE_VERSION,
     leagueResetAt,
-    players: filterEntitiesByTombstones(players, 'players'),
+    players: filterEntitiesByTombstones(players, 'players').map(stripPlayerPrivateFields),
     teams: filterEntitiesByTombstones(teams, 'teams'),
     matches: filterEntitiesByTombstones(matches, 'matches'),
     plannedSessions,
@@ -9249,13 +9257,12 @@ function normalizeAuthEmail(raw) {
   return String(raw || '').trim().toLowerCase();
 }
 
-function syncPlayerAuthEmail(player, email) {
-  if (!player) return;
-  const norm = normalizeAuthEmail(email);
-  if (!norm) return;
-  if (player.authEmail === norm) return;
-  player.authEmail = norm;
-  touchPlayerUpdated(player);
+function syncPlayerAuthEmail(player, _email) {
+  // v362: nie zapisujemy e-maila w lidze — własny e-mail jest w userSession (prywatna tabela konta)
+  if (player && 'authEmail' in player) {
+    delete player.authEmail;
+    touchPlayerUpdated(player);
+  }
 }
 
 function findPlayerByRegisteredEmail(email) {
