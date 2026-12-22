@@ -10053,3 +10053,19 @@ button { font-family: inherit; }
 .shot-gallery__select-actions .shot-tools { justify-content: space-around; }
 .shot-gallery__bar.notif-select-bar { padding-right: 12px; }
 body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area-inset-bottom, 0)); }
+
+/* v396: zaznaczanie przytrzymaniem — bez kółek, zielona obwódka; akcje jako ikony z podpisem */
+.notif-center__item--selectable { padding-left: 16px; }
+.notif-center__item--selected { background: rgba(61, 214, 140, 0.05); outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px; }
+.shot-gallery__tile--on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.select-bar--plain { justify-content: space-between; padding: 8px 12px 8px 16px; }
+.select-bar__count { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
+.select-bar__all { padding: 6px 10px; border: 0; border-radius: 10px; background: rgba(61, 214, 140, 0.12); color: var(--accent); font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+.notif-tool--muted { color: var(--text-secondary); }
+.notif-select-actions .shot-tools { justify-content: space-around; }
+.shot-gallery__bar { margin: 0 -16px; }
+.shot-gallery__bar .notif-select-bar { border-top: 1px solid var(--border); }
+.shot-gallery__tile { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.shot-gallery__tile img { pointer-events: none; }
+.top-bar__actions { gap: 0; }
+.top-bar__notif-btn { width: 38px; }

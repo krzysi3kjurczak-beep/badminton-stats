@@ -4889,17 +4889,21 @@ function renderNotifTool(action, icon, label, { disabled = false, cls = '' } = {
   return `<button type="button" class="notif-tool${cls}" data-action="${action}"${disabled ? ' disabled' : ''}>${icon}<span>${label}</span></button>`;
 }
 
+/** v396: bez kółek — zaznaczone mają zieloną obwódkę; „Zaznacz wszystkie” jako zwykły przycisk. */
+function renderSelectAllBar(action, all, count) {
+  return `
+      <div class="notif-select-bar select-bar--plain" role="toolbar">
+        <span class="select-bar__count">${count} ${plCountLabel(count, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}</span>
+        <button type="button" class="select-bar__all" data-action="${action}" aria-pressed="${all ? 'true' : 'false'}">${all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'}</button>
+      </div>`;
+}
+
+const SELECT_CANCEL_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
 function renderNotifListSelectBar() {
   const items = getPlanNotificationsForInbox();
-  const n = notifListSelectedIds.size;
   const all = items.length && items.every(x => notifListSelectedIds.has(Number(x.id)));
-  return `
-      <div class="notif-select-bar" role="toolbar" aria-label="Zaznaczone powiadomienia">
-        <button type="button" class="notif-select-bar__all" data-action="notif-list-select-all" aria-pressed="${all ? 'true' : 'false'}">
-          <span class="notif-center__select-mark${all ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>
-          <span>Zaznacz wszystkie</span>
-        </button>
-      </div>`;
+  return renderSelectAllBar('notif-list-select-all', all, notifListSelectedIds.size);
 }
 
 /** v384: akcje zaznaczenia na dole — przyciski jak przy zaznaczaniu meczów i planów. */
@@ -4911,11 +4915,10 @@ function renderNotifListSelectActions() {
   const readAction = toRead || !picked.length ? 'notif-list-mark-read' : 'notif-list-mark-unread';
   return `
       <div class="notif-select-actions" role="toolbar" aria-label="Akcje dla zaznaczonych">
-        <p class="match-list-select-bar__count">${n} ${plCountLabel(n, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}</p>
-        <div class="match-list-select-bar__actions">
-          <button class="btn btn--secondary match-list-select-bar__btn" data-action="notif-list-select-cancel" type="button">Anuluj</button>
-          <button class="btn btn--secondary match-list-select-bar__btn${n ? '' : ' btn--disabled'}" data-action="${readAction}" type="button"${n ? '' : ' disabled'}>${readAction === 'notif-list-mark-read' ? 'Przeczytane' : 'Jako nowe'}</button>
-          <button class="btn btn--danger match-list-select-bar__btn${n ? '' : ' btn--disabled'}" data-action="notif-list-select-delete" type="button"${n ? '' : ' disabled'}>Usuń</button>
+        <div class="shot-tools">
+          ${renderNotifTool('notif-list-select-cancel', SELECT_CANCEL_ICON, 'Anuluj', { cls: ' notif-tool--muted' })}
+          ${renderNotifTool(readAction, renderEnvelopeIcon(readAction !== 'notif-list-mark-read'), readAction === 'notif-list-mark-read' ? 'Przeczytane' : 'Nieprzeczytane', { disabled: !n })}
+          ${renderNotifTool('notif-list-select-delete', TRASH_ICON.replace('width="18" height="18"', 'width="22" height="22"'), 'Usuń', { disabled: !n, cls: ' notif-tool--danger' })}
         </div>
       </div>`;
 }
@@ -4931,7 +4934,6 @@ function renderNotifCenterPanel() {
       const personal = isPersonalNotifType(n.type);
       const gold = GOLD_NOTIF_TYPES.includes(n.type);
       return `<button type="button" class="notif-center__item${read ? ' notif-center__item--read' : ''}${personal ? ' notif-center__item--personal' : ''}${gold ? ' notif-center__item--gold' : ''}${selected ? ' notif-center__item--selected' : ''}${notifListSelectMode ? ' notif-center__item--selectable' : ''}" data-action="${notifListSelectMode ? 'toggle-notif-select' : 'open-plan-notification'}" data-notif-id="${n.id}">
-        ${notifListSelectMode ? `<span class="notif-center__select-mark${selected ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>` : ''}
         <span class="notif-center__item-icon notif-center__item-icon--${escAttr(n.type)}">${getPlanNotificationIcon(n.type)}</span>
         <span class="notif-center__item-body">
           <span class="notif-center__item-title">${escAttr(copy.title)}</span>
@@ -4948,7 +4950,6 @@ function renderNotifCenterPanel() {
         <span class="notif-center-panel__count">${unread ? `${unread} ${plCountLabel(unread, { one: 'nowe', few: 'nowe', many: 'nowych' })}` : 'Wszystkie przeczytane'}</span>
         <div class="notif-select-bar__tools">
           ${renderNotifTool('mark-all-notifications-read', renderEnvelopeIcon(false), 'Przeczytane', { disabled: !unread })}
-          ${renderNotifTool('notif-list-select-start', NOTIF_SELECT_ICON, 'Zaznacz')}
           ${renderNotifTool('notif-list-clear', TRASH_ICON, 'Wyczyść', { cls: ' notif-tool--danger' })}
         </div>
       </div>`;
@@ -17667,6 +17668,8 @@ function updateShotBtn() {
   if (!shotBtn) return;
   const show = !(needsWelcomeScreen() && !rolePickerOpen && !isWatchFlowActive()) && !isRefereeUiLocked();
   shotBtn.hidden = !show;
+  const gal = document.getElementById('shots-btn');
+  if (gal) gal.hidden = !show;
   if (show) scheduleShotHint();
 }
 
@@ -17931,7 +17934,7 @@ function playShotAnimation(blob) {
   flash.style.bottom = `${bottom}px`;
   document.body.appendChild(flash);
   setTimeout(() => flash.remove(), 450);
-  const btn = shotBtn?.getBoundingClientRect();
+  const btn = (document.getElementById('shots-btn') || shotBtn)?.getBoundingClientRect();
   if (!btn || !blob) return;
   const url = URL.createObjectURL(blob);
   const img = document.createElement('img');
@@ -17981,9 +17984,10 @@ var SHOT_SHARE_ICON = '<svg width="21" height="21" viewBox="0 0 24 24" fill="non
 var SHOT_SAVE_ICON = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>';
 
 /** Ikony z krótkim podpisem — jak narzędzia w centrum powiadomień. */
-function renderShotTools(attrs, disabled = false) {
+function renderShotTools(attrs, disabled = false, withCancel = false) {
   const d = disabled ? { disabled: true } : {};
   return `<div class="shot-tools">
+    ${withCancel ? renderNotifTool('shot-select-cancel', SELECT_CANCEL_ICON, 'Anuluj', { cls: ' notif-tool--muted' }) : ''}
     ${renderNotifTool('shot-save', SHOT_SAVE_ICON, 'Do galerii', d).replace('<button ', `<button ${attrs} `)}
     ${renderNotifTool('shot-share', SHOT_SHARE_ICON, 'Udostępnij', d).replace('<button ', `<button ${attrs} `)}
     ${renderNotifTool('shot-delete', TRASH_ICON.replace('width="18" height="18"', 'width="21" height="21"'), 'Usuń', { ...d, cls: ' notif-tool--danger' }).replace('<button ', `<button ${attrs} `)}
@@ -18024,27 +18028,16 @@ async function renderShotGallery() {
         ${close}
       </div>
       <p class="shot-gallery__note">Zrzuty są tylko w aplikacji, na tym telefonie. Do galerii telefonu trafiają, gdy je tam zapiszesz.</p>
-      ${shots.length ? (shotSelectMode ? `
-      <div class="notif-select-bar shot-gallery__bar">
-        <button type="button" class="notif-select-bar__all" data-action="shot-select-all" aria-pressed="${all ? 'true' : 'false'}">
-          <span class="notif-center__select-mark${all ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>
-          <span>Zaznacz wszystkie</span>
-        </button>
-        <button type="button" class="notif-center-panel__done" data-action="shot-select-cancel">Gotowe</button>
-      </div>` : `
-      <div class="shot-gallery__bar shot-gallery__bar--tools">
-        ${renderNotifTool('shot-select-start', NOTIF_SELECT_ICON, 'Zaznacz')}
-      </div>`) : ''}
+      ${shots.length && shotSelectMode ? `<div class="shot-gallery__bar">${renderSelectAllBar('shot-select-all', all, n)}</div>` : ''}
       ${shots.length ? `<div class="shot-gallery__grid">${shots.map(s => {
         const on = shotSelected.has(s.id);
-        return `<button type="button" class="shot-gallery__tile${on ? ' shot-gallery__tile--on' : ''}" data-action="${shotSelectMode ? 'shot-toggle' : 'shot-view'}" data-shot-id="${s.id}">${shotSelectMode ? `<span class="notif-center__select-mark shot-gallery__mark${on ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>` : ''}<img src="${url(s)}" alt="${escAttr(s.name)}" loading="lazy"><span>${escAttr(formatNotifRelativeTime(s.createdAt))}</span></button>`;
+        return `<button type="button" class="shot-gallery__tile${on ? ' shot-gallery__tile--on' : ''}" data-action="${shotSelectMode ? 'shot-toggle' : 'shot-view'}" data-shot-id="${s.id}"><img src="${url(s)}" alt="${escAttr(s.name)}" loading="lazy"><span>${escAttr(formatNotifRelativeTime(s.createdAt))}</span></button>`;
       }).join('')}</div>`
         : '<p class="match-detail__empty">Nie masz jeszcze zrzutów. Dotknij aparatu u góry, żeby zrobić pierwszy.</p>'}
     </div>
     ${shotSelectMode && shots.length && !view ? `
     <div class="notif-select-actions shot-gallery__select-actions" role="toolbar" aria-label="Akcje dla zaznaczonych">
-      <p class="match-list-select-bar__count">${n} ${plCountLabel(n, { one: 'zaznaczony', few: 'zaznaczone', many: 'zaznaczonych' })}</p>
-      ${renderShotTools('data-shot-bulk="1"', !n)}
+      ${renderShotTools('data-shot-bulk="1"', !n, true)}
     </div>` : ''}`;
 }
 
@@ -18074,13 +18067,18 @@ document.addEventListener('click', async e => {
   const act = a.dataset.action;
   if (act === 'shot-gallery-open') { document.getElementById('shot-float')?.remove(); openShotGallery(); return; }
   if (act === 'shot-gallery-close') { shotGalleryOpen = false; shotViewId = null; void renderShotGallery(); return; }
-  if (act === 'shot-view') { shotViewId = Number(a.dataset.shotId); void renderShotGallery(); return; }
+  if (act === 'shot-view') {
+    if (shotSuppressClick) { shotSuppressClick = false; return; }
+    shotViewId = Number(a.dataset.shotId); void renderShotGallery(); return;
+  }
   if (act === 'shot-view-back') { shotViewId = null; void renderShotGallery(); return; }
   if (act === 'shot-select-start') { shotSelectMode = true; shotSelected.clear(); void renderShotGallery(); return; }
   if (act === 'shot-select-cancel') { shotSelectMode = false; shotSelected.clear(); void renderShotGallery(); return; }
   if (act === 'shot-toggle') {
+    if (shotSuppressClick) { shotSuppressClick = false; return; }
     const id = Number(a.dataset.shotId);
     if (shotSelected.has(id)) shotSelected.delete(id); else shotSelected.add(id);
+    if (!shotSelected.size) shotSelectMode = false;
     void renderShotGallery();
     return;
   }
@@ -18110,26 +18108,31 @@ document.addEventListener('click', async e => {
   }
 });
 
-// dotknięcie = zrzut, przytrzymanie = moje zrzuty
-if (shotBtn) {
-  let pressTimer = null;
-  let longPressed = false;
-  shotBtn.addEventListener('pointerdown', () => {
-    longPressed = false;
-    clearTimeout(pressTimer);
-    pressTimer = setTimeout(() => {
-      longPressed = true;
+// v396: przytrzymanie zrzutu w galerii = zaznaczanie (jak w centrum powiadomień)
+var shotSuppressClick = false;
+(() => {
+  let timer = null;
+  document.addEventListener('pointerdown', e => {
+    const tile = e.target.closest?.('#shot-gallery .shot-gallery__tile');
+    if (!tile || shotSelectMode) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      shotSuppressClick = true;
+      shotSelectMode = true;
+      shotSelected = new Set([Number(tile.dataset.shotId)]);
       if (navigator.vibrate) navigator.vibrate(15);
-      openShotGallery();
+      void renderShotGallery();
     }, 550);
   });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => shotBtn.addEventListener(ev, () => clearTimeout(pressTimer)));
-  shotBtn.addEventListener('contextmenu', e => e.preventDefault());
-  shotBtn.addEventListener('click', e => {
-    if (longPressed) { e.preventDefault(); longPressed = false; return; }
-    void takeAppShot();
-  });
-}
+  ['pointerup', 'pointercancel', 'pointermove'].forEach(ev => document.addEventListener(ev, e => {
+    if (ev === 'pointermove' && Math.abs(e.movementY || 0) < 4) return;
+    clearTimeout(timer);
+  }));
+  document.addEventListener('contextmenu', e => { if (e.target.closest?.('#shot-gallery')) e.preventDefault(); });
+})();
+
+if (shotBtn) shotBtn.addEventListener('click', () => void takeAppShot());
+document.getElementById('shots-btn')?.addEventListener('click', () => openShotGallery());
 
 function showToast(message, type = 'info') {
   let el = document.getElementById('toast');
@@ -20500,7 +20503,7 @@ const APP_TOUR_STEPS = [
   {
     target: '#shot-btn',
     title: 'Zrzut ekranu',
-    text: 'Aparat robi zrzut widoku aplikacji. Przytrzymaj go, żeby zobaczyć swoje zrzuty — stamtąd zapiszesz je w galerii albo udostępnisz.',
+    text: 'Aparat robi zrzut widoku aplikacji. Obok są Twoje zrzuty — stamtąd zapiszesz je w galerii telefonu albo udostępnisz.',
   },
   {
     target: '#notif-center-btn',
