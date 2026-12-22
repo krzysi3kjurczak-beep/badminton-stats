@@ -19926,6 +19926,11 @@ function playerWinStreakAt(pid, m) {
   return streak;
 }
 
+let shotRankCheckedSig = '';
+function leagueUpdatedAtForSuggest() {
+  return matches.reduce((mx, x) => Math.max(mx, x.updatedAt || 0), 0);
+}
+
 function findShotSuggestion() {
   const me = Number(userSession.playerId);
   const seen = new Set(shotSuggestSeen());
@@ -19933,10 +19938,12 @@ function findShotSuggestion() {
     const m = matches.find(x => Number(x.id) === Number(openMatchId));
     const side = m && m.status === 'finished' && m.isArchive !== true ? playerSideInMatch(me, m) : null;
     if (!side || Date.now() - (m.updatedAt || m.createdAt || 0) > SHOT_SUGGEST_RECENT_MS) return null;
+    const keyM = `m-${m.id}`;
+    if (seen.has(keyM)) return null; // ten mecz już miał dymek — nic nie liczymy
     const won = ensureMatchResultFields(m).result !== 'draw' && (side === 'A' ? m.scoreA > m.scoreB : m.scoreB > m.scoreA);
     const prev = computePlayerAchievements(me, matches.filter(x => x.id !== m.id));
-    const fresh = ACHIEVEMENTS.find(x => computePlayerAchievements(me, matches).has(x.id) && !prev.has(x.id));
-    const keyM = `m-${m.id}`;
+    const now = computePlayerAchievements(me, matches);
+    const fresh = ACHIEVEMENTS.find(x => now.has(x.id) && !prev.has(x.id));
     if (fresh && !seen.has(`ach-${fresh.id}`)) {
       return {
         key: `ach-${fresh.id}`, extraKey: keyM, icon: fresh.icon, emoji: true,
@@ -19965,7 +19972,10 @@ function findShotSuggestion() {
     && document.getElementById('rank-card')) {
     const season = getActiveStatsSeason();
     const key = `rank1-${season}`;
-    if (!seen.has(key) && isPlayerRankLeader(me, getStatsSeasonMatches())) {
+    const sig = `${key}|${matches.length}|${leagueUpdatedAtForSuggest()}`;
+    if (!seen.has(key) && shotRankCheckedSig !== sig) {
+      shotRankCheckedSig = sig; // ranking liczymy raz na zmianę danych, nie przy każdym odświeżeniu
+      if (!isPlayerRankLeader(me, getStatsSeasonMatches())) return null;
       return { key, title: `Prowadzisz w rankingu sezonu ${season}!`, text: 'Zrób zrzut swojego 1. miejsca na pamiątkę.', cta: 'Zrób zrzut' };
     }
   }

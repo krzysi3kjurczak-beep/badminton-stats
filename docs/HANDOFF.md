@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v400 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v400`; `index.html` → `APP_CACHE_VER = '400'` |
-| **Skrypty** | `js/app.js?v=400`, `js/cloud.js?v=400`, `js/push.js?v=400`, `css/styles.css?v=400` |
+| **Ostatni push** | v401 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v401`; `index.html` → `APP_CACHE_VER = '401'` |
+| **Skrypty** | `js/app.js?v=401`, `js/cloud.js?v=401`, `js/push.js?v=401`, `css/styles.css?v=401` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -750,6 +750,7 @@ matchSeriesExpanded: Set<seriesId>
 | v398 | Dymek zrzutu: 6 s, płynnie znika przy zmianie widoku, zrzucany przesunięciem w bok, aparat zielony zamiast obwódki; animacja zrzutu: zdjęcie cofa się i zwija do ikony galerii (ikona pulsuje). |
 | v399 | Zrzut bez górnego paska (pomijany, bez przypinania); cieńsza obwódka awatara w pasku (1,5 px); ikona galerii dłużej zielona po przyjęciu zrzutu. |
 | v400 | Zaznaczanie zrzutów bez przebudowy siatki (zdjęcia się nie przeładowują); samouczek: osobne kroki „Zrzut ekranu” i „Moje zrzuty”, jednorazowa podpowiedź o nowościach (klucz badminton-shot-hint-2). |
+| v401 | Dymek zrzutu lżejszy: osiągnięcia liczone raz (nie dla każdej odznaki), mecz z już pokazanym dymkiem pomijany od razu, ranking sprawdzany tylko po zmianie danych. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
