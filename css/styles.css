@@ -10182,5 +10182,11 @@ body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area
 .form-card__label { font-size: 1.15rem; font-weight: 700; }
 .form-card__label--up { color: var(--accent); }
 .form-card__label--down { color: var(--text-secondary); }
-.leaderboard__row--leader { border-color: rgba(245, 200, 66, 0.75); box-shadow: inset 0 0 0 1px rgba(245, 200, 66, 0.35); }
+/* v407: podium rankingu — złoto, srebro, brąz (ex aequo = to samo miejsce, ten sam kolor) */
+:root { --silver: #c9d3de; --bronze: #d9925a; }
+.leaderboard__row--p1 { border-color: rgba(245, 200, 66, 0.75); box-shadow: inset 0 0 0 1px rgba(245, 200, 66, 0.35); }
+.leaderboard__row--p2 { border-color: rgba(201, 211, 222, 0.7); box-shadow: inset 0 0 0 1px rgba(201, 211, 222, 0.3); }
+.leaderboard__row--p3 { border-color: rgba(217, 146, 90, 0.75); box-shadow: inset 0 0 0 1px rgba(217, 146, 90, 0.32); }
+.leaderboard__rank--2, .rank-card__value--2 { color: var(--silver); }
+.leaderboard__rank--3, .rank-card__value--3 { color: var(--bronze); }
 .boot-cover__logo { border-radius: 22%; }

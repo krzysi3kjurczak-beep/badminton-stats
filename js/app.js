@@ -16037,8 +16037,8 @@ function renderStatsPlayersContent() {
       ? { attrs: `data-action="stats-open-team" data-team-id="${x.team.id}"`, avatar: renderTeamEntityAvatar(x.team, 'avatar-xs') }
       : { attrs: `data-action="stats-open-player" data-player-id="${x.p.id}"`, avatar: renderAvatarHtml(x.p.displayName, getPlayerAvatarUrl(x.p.id), 'avatar-xs') };
     return `
-        <button class="leaderboard__row leaderboard__row--btn${x.rank === 1 ? ' leaderboard__row--leader' : ''}" ${who.attrs} type="button">
-          <span class="leaderboard__rank ${x.rank === 1 ? 'leaderboard__rank--1' : ''}">${x.rank}</span>
+        <button class="leaderboard__row leaderboard__row--btn${x.rank <= 3 ? ` leaderboard__row--podium leaderboard__row--p${x.rank}` : ''}" ${who.attrs} type="button">
+          <span class="leaderboard__rank ${x.rank <= 3 ? `leaderboard__rank--${x.rank}` : ''}">${x.rank}</span>
           <span class="leaderboard__name">${who.avatar}<span class="leaderboard__who">${escAttr(x.p.displayName)}</span>${x.p.isGuest ? '<span class="leaderboard__guest-tag">gość</span>' : ''}</span>
           <span class="leaderboard__col leaderboard__col--sets leaderboard__sets leaderboard__cell--main"><strong>${st.setsWon}</strong> z ${st.setsPlayed}</span>
           <span class="leaderboard__col leaderboard__sets leaderboard__cell--alt">${st.setWinRate != null ? `${st.setWinRate}%` : '—'}</span>
@@ -16652,7 +16652,7 @@ function renderRankCard(type, id) {
   const cell = (label, list, entry, format) => `
         <button type="button" class="rank-card__cell" data-action="open-ranking" data-ranking-entity="${type}s" data-stats-format="${format}">
           <span class="rank-card__label">${label}</span>
-          <span class="rank-card__value${entry?.rank === 1 ? ' rank-card__value--1' : ''}">${entry ? `${entry.rank}.` : '—'}</span>
+          <span class="rank-card__value${entry?.rank <= 3 ? ` rank-card__value--${entry.rank}` : ''}">${entry ? `${entry.rank}.` : '—'}</span>
         </button>`;
   let cells;
   if (type === 'team') {
