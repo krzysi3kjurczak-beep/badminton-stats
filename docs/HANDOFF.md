@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v407 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v407`; `index.html` → `APP_CACHE_VER = '407'` |
-| **Skrypty** | `js/app.js?v=407`, `js/cloud.js?v=407`, `js/push.js?v=407`, `css/styles.css?v=407` |
+| **Ostatni push** | v408 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v408`; `index.html` → `APP_CACHE_VER = '408'` |
+| **Skrypty** | `js/app.js?v=408`, `js/cloud.js?v=408`, `js/push.js?v=408`, `css/styles.css?v=408` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -509,7 +509,7 @@ notifFloatShownIds, notifFloatTimer
 
 ## Forma i miejsce w rankingu w profilu (v406)
 
-- Pod kartą „Miejsce w rankingu” (sam numer miejsca, bez „z N”; 1.–3. miejsce w kolorze podium) jest karta **Forma** `renderFormCard(sideOf)` — u zawodnika i u drużyny: 5 ostatnich zakończonych meczów (singiel i debel razem, wszystkie sezony), kolorowe wyniki jak w „Ty kontra …”, ocena (remis = pół wygranej): Rewelacyjna / Świetna / Dobra forma / W kratkę / Czas na przełamanie; mniej niż 3 mecze → „Dopiero się rozkręca”
+- Pod kartą „Miejsce w rankingu” (sam numer miejsca, bez „z N”; 1.–3. miejsce w kolorze podium) jest karta **Forma** `renderFormCard(sideOf)` — u zawodnika i u drużyny: 5 ostatnich zakończonych meczów (singiel i debel razem, wszystkie sezony), kolorowe wyniki jak w „Ty kontra …”, od najnowszego. **Bez oceny i komentarza** (decyzja użytkownika, v408)
 - **Podium (v407):** w listach rankingów miejsca 1–3 mają obwódkę i numer w kolorze złota / srebra / brązu (`leaderboard__row--p1..p3`, `--gold`, `--silver`, `--bronze`); w profilu tylko kolorowy numer (`rank-card__value--1..3`). Ex aequo po sportowemu: dwóch na 1. miejscu = dwa złota, następny jest 3. (brąz)
 - „Ty kontra …” pokazuje się tylko przy wspólnych meczach w wybranym sezonie
 
@@ -819,6 +819,7 @@ matchSeriesExpanded: Set<seriesId>
 | v405 | Pływający baner instalacji dla zalogowanych w przeglądarce → okno instalacji, po instalacji aplikacja otwiera się sama (Android); samouczek z nowymi funkcjami i krokiem instalacji; mały przycisk „Przewodnik” na górze profilu. |
 | v406 | Karta Forma (5 ostatnich meczów) u zawodnika i drużyny; w profilu sam numer miejsca w rankingu; złota obwódka lidera w rankingach; odstęp karty „Ty kontra”; ekran ładowania z nową ikoną dopasowaną do paska; cofanie historii nie wychodzi poza aplikację. |
 | v407 | Podium rankingów: miejsca 1–3 ze złotą, srebrną i brązową obwódką i numerem, w profilach kolorowy numer; ex aequo dzielą kolor. |
+| v408 | Karta Forma pokazuje tylko 5 ostatnich wyników (większe), bez oceny i komentarza. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |

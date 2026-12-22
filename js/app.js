@@ -10904,7 +10904,7 @@ function renderRivalH2HCard(rivalId) {
     </button>`;
 }
 
-/** v406: forma — 5 ostatnich zakończonych meczów (singiel i debel razem, wszystkie sezony). */
+/** v406/v407: forma — tylko 5 ostatnich zakończonych meczów (singiel i debel razem, wszystkie sezony). */
 function renderFormCard(sideOf) {
   const recent = matches.filter(m => m.status === 'finished' && sideOf(m))
     .sort(compareMatchesNewestFirst).slice(0, 5);
@@ -10915,26 +10915,12 @@ function renderFormCard(sideOf) {
     const opp = side === 'A' ? m.scoreB : m.scoreA;
     return { mine, opp, r: mine > opp ? 'w' : mine < opp ? 'l' : 'd' };
   });
-  const wins = res.filter(x => x.r === 'w').length;
-  const draws = res.filter(x => x.r === 'd').length;
-  let streak = 0;
-  while (streak < res.length && res[streak].r === 'w') streak += 1;
-  const score = (wins + draws / 2) / recent.length;
-  const label = recent.length < 3 ? 'Dopiero się rozkręca'
-    : score === 1 ? 'Rewelacyjna forma'
-      : score >= 0.75 ? 'Świetna forma'
-        : score >= 0.55 ? 'Dobra forma'
-          : score >= 0.35 ? 'W kratkę' : 'Czas na przełamanie';
-  const up = score >= 0.55;
-  const sub = `Wygrane ${wins} z ${recent.length}${draws ? ` · ${draws} ${plCountLabel(draws, { one: 'remis', few: 'remisy', many: 'remisów' })}` : ''}${streak >= 2 ? ` · seria ${streak}` : ''}`;
   return `
     <div class="profile-card form-card">
       <span class="rival-card__head">
         <span class="rival-card__title">Forma</span>
         <span class="rival-card__season">od najnowszego</span>
       </span>
-      <span class="form-card__label form-card__label--${up ? 'up' : 'down'}">${label}</span>
-      <span class="rival-card__sub">${sub}</span>
       <span class="rival-card__recent" aria-label="Ostatnie wyniki">${res.map(x => `<span class="rival-card__res rival-card__res--${x.r}" title="${x.mine}:${x.opp}">${x.mine}:${x.opp}</span>`).join('')}</span>
     </div>`;
 }

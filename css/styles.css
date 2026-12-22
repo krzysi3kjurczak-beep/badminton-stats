@@ -10190,3 +10190,6 @@ body:has(.shot-gallery--select) .shot-float { bottom: calc(150px + env(safe-area
 .leaderboard__rank--2, .rank-card__value--2 { color: var(--silver); }
 .leaderboard__rank--3, .rank-card__value--3 { color: var(--bronze); }
 .boot-cover__logo { border-radius: 22%; }
+.form-card { gap: 10px; }
+.form-card .rival-card__recent { gap: 8px; }
+.form-card .rival-card__res { min-width: 46px; padding: 6px 8px; font-size: 0.88rem; border-radius: 10px; }
