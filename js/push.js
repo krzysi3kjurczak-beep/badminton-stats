@@ -52,13 +52,18 @@
     return navigator.serviceWorker.ready;
   }
 
-  // v411: kolor ikony powiadomienia jak w centrum powiadomień (tekstu push nie da się pokolorować)
-  function notifIconFor(type) {
-    const t = String(type || '');
-    if (t.startsWith('personal_')) return 'icons/notif-pink.png';
-    if (['match_finished_won', 'achievement', 'win_streak', 'rank_up'].includes(t)) return 'icons/notif-gold.png';
-    if (t === 'bug_report') return 'icons/notif-violet.png';
-    if (t === 'monthly_summary' || t === 'yearly_summary') return 'icons/notif-blue.png';
+  // v426: reakcje jak w aplikacji (smutna wiadomość → smutek / przytulas)
+  const REACT_ACTION_TITLES = { heart: '❤️ Serduszko', clap: '👏 Brawa', sad: '😢 Smutno mi', hug: '🤗 Trzymaj się' };
+  function notifReactActions(data) {
+    const t = String(data.notifType || '');
+    if (!t.startsWith('personal_') || ['personal_heart', 'personal_sent', 'personal_reaction'].includes(t)) return [];
+    const kinds = Array.isArray(data.reacts) && data.reacts.length ? data.reacts
+      : ['personal_match_lost', 'personal_set_lost'].includes(t) ? ['sad', 'hug'] : ['heart', 'clap'];
+    return kinds.filter(k => REACT_ACTION_TITLES[k]).map(k => ({ action: k, title: REACT_ACTION_TITLES[k] }));
+  }
+
+  function notifIconFor() {
+    // v426: zawsze ikona aplikacji (bez kolorowych)
     return 'icons/icon-192.png';
   }
 
@@ -73,12 +78,9 @@
       body,
       tag,
       icon: notifIconFor(data.notifType),
-      badge: 'icons/icon-192.png',
+      badge: 'icons/badge-96.png', // v426: biała sylwetka lotki na pasku stanu (Android)
       data,
-      actions: !String(data.notifType || '').startsWith('personal_') || ['personal_heart', 'personal_sent', 'personal_reaction'].includes(data.notifType) ? []
-        : ['personal_match_lost', 'personal_set_lost'].includes(data.notifType)
-          ? [{ action: 'sad', title: '😢 Smutno mi' }, { action: 'hug', title: '🤗 Trzymaj się' }]
-          : [{ action: 'heart', title: '❤️ Serduszko' }, { action: 'clap', title: '👏 Brawa' }],
+      actions: notifReactActions(data),
     });
     return true;
   }

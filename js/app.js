@@ -1257,8 +1257,10 @@ function mergeMatchByUpdatedAt(local, remote) {
   }
   if (hasActiveLiveSet(local) && !hasActiveLiveSet(remote)) {
     const ln = local.liveSet.n;
-    if (isSetFinishedInMatch(remote, ln) && rT > lT) {
-      return finalizeMergedMatch(local, remote, remote);
+    // v426: zakończony set wygrywa z tym samym setem „na żywo” niezależnie od zegarów telefonów
+    // (wcześniej telefon z zegarem do przodu potrafił cofnąć zatwierdzony wynik do 0:0)
+    if (isSetFinishedInMatch(remote, ln)) {
+      return finalizeMergedMatch(local, remote, { ...remote, updatedAt: Math.max(lT, rT) });
     }
   }
 
@@ -3415,6 +3417,14 @@ function buildNotifPushData(notif) {
   };
   // v375: aplikacja sama wie, dokąd prowadzi powiadomienie (mecz, set, plan, osiągnięcie)
   const open = `${getAppShareUrl()}?notif=${notif.id}`;
+  // v426: powiadomienie od bliskiej osoby prowadzi do centrum powiadomień (tam reakcje), nie od razu do meczu
+  if (canReactNotifType(notif.type) && notif.fromPlayerId) {
+    data.kind = 'personal';
+    data.url = open;
+    data.reacts = getReactionKindsFor(notif);
+    if (notif.matchId) data.matchId = notif.matchId;
+    return data;
+  }
   if (notif.token) {
     data.kind = 'plan';
     data.planToken = notif.token;
@@ -3627,7 +3637,10 @@ function notifyPersonalStart(m) {
 /** v383: powiadomienia osobiste po każdym secie wyłączone (za dużo) — zostaje podsumowanie po meczu. */
 function notifyMatchSetFinished() {}
 
-function notifyPersonalMatchFinished(m) {
+/** v426: bliska osoba dostaje jedno powiadomienie po „Powiadom” (albo samo po 15 min) — bez osobnego po każdym meczu. */
+function notifyPersonalMatchFinished() {}
+
+function notifyPersonalMatchFinishedLegacy(m) {
   forEachPersonalWatch(m, (pid, to, side) => {
     const own = side === 'A' ? m.scoreA : m.scoreB;
     const other = side === 'A' ? m.scoreB : m.scoreA;
@@ -3708,7 +3721,27 @@ function getPersonalDoneState(m, me = getCurrentPlayer()) {
   };
   // tylko mecze z zapisanym końcem (od v411) — starsze nie uruchamiają automatycznej wysyłki
   const lastFinishAt = fresh.every(x => x.finishedAt) ? Math.max(...fresh.map(x => x.finishedAt)) : 0;
-  return { me, tos, more: !!lastSent, count: fresh.length, ...tally(fresh), lastId: Math.max(...fresh.map(x => Number(x.id))), lastFinishAt };
+  return { me, tos, more: !!lastSent, count: fresh.length, ...tally(fresh), lastId: Math.max(...fresh.map(x => Number(x.id))), lastFinishAt, freshIds: fresh.map(x => Number(x.id)) };
+}
+
+/** v426: pełna informacja dla bliskiej osoby w jednym powiadomieniu — wyniki meczów i nowe odznaki. */
+function buildPersonalDoneDetails(s) {
+  const ids = new Set(s.freshIds || []);
+  const list = matches.filter(x => ids.has(Number(x.id))).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const games = list.map(x => {
+    const side = x.teamA.some(id => planPlayerIdEq(id, s.me.id)) ? 'A' : 'B';
+    const own = side === 'A' ? x.scoreA : x.scoreB;
+    const other = side === 'A' ? x.scoreB : x.scoreA;
+    const rivalIds = side === 'A' ? x.teamB : x.teamA;
+    return { s: `${own}:${other}`, r: own > other ? 'w' : own < other ? 'l' : 'd', vs: formatTeam(rivalIds, getTeamMeta(x, side === 'A' ? 'B' : 'A'), x) };
+  });
+  let ach = [];
+  try {
+    const before = computePlayerAchievements(s.me.id, matches.filter(x => !ids.has(Number(x.id))));
+    const now = computePlayerAchievements(s.me.id, matches);
+    ach = ACHIEVEMENTS.filter(a => now.has(a.id) && !before.has(a.id)).map(a => a.id).slice(0, 3);
+  } catch (_) {}
+  return { games, ach };
 }
 
 /** v411: wysłanie „koniec gry” bliskim — przyciskiem albo samo po 15 min, gdy ktoś zapomni. */
@@ -3716,7 +3749,7 @@ const PERSONAL_AUTO_MS = 15 * 60 * 1000;
 
 function sendPersonalDone(m, s, { auto = false } = {}) {
   const type = s.more ? 'personal_more' : 'personal_done';
-  const meta = { won: s.won, lost: s.lost, drawn: s.drawn, count: s.count, date: localIsoDate() };
+  const meta = { won: s.won, lost: s.lost, drawn: s.drawn, count: s.count, date: localIsoDate(), ...buildPersonalDoneDetails(s) };
   s.tos.forEach(to => queuePersonal(m, type, s.me.id, to.id, `${type}-${s.lastId}`, meta));
   // potwierdzenie w centrum powiadomień wysyłającego (bez pusha)
   queueLeagueNotification({
@@ -3776,6 +3809,33 @@ const PERSONAL_REACTIONS = {
 };
 const NEGATIVE_PERSONAL_TYPES = ['personal_match_lost', 'personal_set_lost'];
 
+function canReactNotifType(type) {
+  return isPersonalNotifType(type) && !['personal_heart', 'personal_sent', 'personal_reaction'].includes(type);
+}
+
+/** v426: push od bliskiej osoby (albo reakcja z pusha) → centrum powiadomień z tym powiadomieniem na wierzchu. */
+function openNotifCenterAt(notifId) {
+  const n = planNotifications.find(x => Number(x.id) === Number(notifId));
+  if (!n || n.deletedAt) return false;
+  profileOpen = false;
+  setPlayOpen = false;
+  notifCenterOpen = true;
+  render();
+  setTimeout(() => {
+    const el = document.querySelector(`.notif-center__item[data-notif-id="${n.id}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.add('notif-focus');
+    setTimeout(() => el.classList.remove('notif-focus'), 3200);
+  }, 120);
+  return true;
+}
+
+function getReactionKindsFor(n) {
+  if ((n?.type === 'personal_done' || n?.type === 'personal_more') && !n.meta?.won && n.meta?.lost) return ['sad', 'hug'];
+  return getReactionKinds(n?.type);
+}
+
 function getReactionKinds(type) {
   return NEGATIVE_PERSONAL_TYPES.includes(type) ? ['sad', 'hug'] : ['heart', 'clap'];
 }
@@ -3799,8 +3859,10 @@ function syncNotifReactWindow() {
 }
 
 function canReactNotif(n) {
+  // v426: reakcję można wysłać, dopóki nie została wysłana (do 7 dni), nie tylko przy pierwszym obejrzeniu
   return !!n && isPersonalNotifType(n.type) && !['personal_heart', 'personal_sent', 'personal_reaction'].includes(n.type)
-    && planPlayerIdEq(n.playerId, userSession.playerId) && !!n.fromPlayerId && !n.reactClosedAt;
+    && planPlayerIdEq(n.playerId, userSession.playerId) && !!n.fromPlayerId
+    && Date.now() - (n.createdAt || 0) < 7 * 24 * 60 * 60 * 1000;
 }
 
 function getNotifReaction(n) {
@@ -3809,7 +3871,7 @@ function getNotifReaction(n) {
 
 function sendPersonalReaction(notifId, kind = 'heart') {
   const n = planNotifications.find(x => Number(x.id) === Number(notifId));
-  if (!PERSONAL_REACTIONS[kind] || !canReactNotif(n) || getNotifReaction(n) || !getReactionKinds(n.type).includes(kind)) return false;
+  if (!PERSONAL_REACTIONS[kind] || !canReactNotif(n) || getNotifReaction(n) || !getReactionKindsFor(n).includes(kind)) return false;
   n.reaction = kind;
   n.reactedAt = Date.now();
   n.reactClosedAt = n.reactedAt;
@@ -3825,9 +3887,9 @@ function sendPersonalReaction(notifId, kind = 'heart') {
 function renderNotifReactions(n) {
   const chosen = getNotifReaction(n);
   if (chosen) return `<span class="notif-reacts"><span class="notif-react notif-react--sent" aria-label="Wysłano">${chosen === 'heart' ? HEART_ICON : `<span class="notif-react__emoji">${PERSONAL_REACTIONS[chosen].emoji}</span>`}</span></span>`;
-  if (!notifReactWindow?.has(Number(n.id)) || !canReactNotif(n)) return '';
+  if (!canReactNotif(n)) return '';
   const btn = kind => `<span class="notif-react notif-react--${kind}" role="button" tabindex="0" data-action="notif-react" data-react="${kind}" data-notif-id="${n.id}" aria-label="${PERSONAL_REACTIONS[kind].label}">${kind === 'heart' ? HEART_ICON : `<span class="notif-react__emoji" aria-hidden="true">${PERSONAL_REACTIONS[kind].emoji}</span>`}</span>`;
-  return `<span class="notif-reacts-wrap"><span class="notif-reacts">${getReactionKinds(n.type).map(btn).join('')}</span><span class="notif-reacts__label">Zareaguj</span></span>`;
+  return `<span class="notif-reacts-wrap"><span class="notif-reacts">${getReactionKindsFor(n).map(btn).join('')}</span><span class="notif-reacts__label">Zareaguj</span></span>`;
 }
 
 /** v384: teksty z formą żeńską — [on|ona] wybierane po imieniu nadawcy. */
@@ -3919,8 +3981,19 @@ function getPersonalNotificationCopy(n) {
     : story ? story[(meta.v || 0) % story.length] : def.texts[(meta.v || 0) % def.texts.length];
   if (n.type === 'personal_match_won' && meta.streak >= 2) text += ` To już ${meta.streak}. wygrana z rzędu! 🔥`;
   if (n.type === 'personal_match_lost' && meta.streak >= 3) text += ` Koniec serii ${meta.streak} wygranych.`;
-  const body = fill(text);
-  return { title: fill(def.title), body, bannerHtml: escAttr(body) };
+  let body = fill(text);
+  let title = fill(def.title);
+  // v426: „koniec gry” z pełną informacją — wyniki meczów i nowe odznaki
+  if ((n.type === 'personal_done' || n.type === 'personal_more') && Array.isArray(meta.games) && meta.games.length) {
+    body += ` Wyniki: ${meta.games.map(g => `${g.s} (${g.vs})`).join(', ')}.`;
+    const achs = (meta.ach || []).map(id => getAchievement(id)).filter(Boolean);
+    if (achs.length) body += ` ${achs.length > 1 ? 'Nowe odznaki' : 'Nowa odznaka'}: ${achs.map(x => `${x.icon} ${x.title}`).join(', ')}!`;
+    if (n.type === 'personal_done') {
+      const icon = meta.won && !meta.lost ? '🏆' : meta.lost && !meta.won ? '😢' : '🏠';
+      title = `${icon} ${title.replace(/^\S+\s/, '')}`;
+    }
+  }
+  return { title, body, bannerHtml: escAttr(body) };
 }
 
 /** Pierwsze uruchomienie u admina: włączone, odbiorca Julia. */
@@ -4279,12 +4352,7 @@ function notifyAchievements(m, beforeList = null) {
       });
     });
   });
-  forEachPersonalWatch(m, (pid, to) => {
-    const prev = computePlayerAchievements(pid, before);
-    const now = computePlayerAchievements(pid, matches);
-    ACHIEVEMENTS.filter(a => now.has(a.id) && !prev.has(a.id))
-      .forEach(a => queuePersonal(m, 'personal_achievement', pid, to, `ach-${a.id}`, { achId: a.id }));
-  });
+  // v426: osiągnięcia dla bliskich są w jednym powiadomieniu „koniec gry” (buildPersonalDoneDetails)
   // v361: osiągnięcia drużyn → obaj członkowie
   teams.forEach(team => {
     if (!teamSideInMatch(team.id, m)) return;
@@ -5427,7 +5495,6 @@ function openPlanNotification(notifId) {
   const n = planNotifications.find(x => Number(x.id) === Number(notifId));
   if (!n || n.deletedAt) return false;
   if (!isNotifRead(n)) n.readAt = Date.now();
-  if (canReactNotif(n)) n.reactClosedAt = Date.now();
   notifCenterOpen = false;
   profileOpen = false;
   setPlayOpen = false;
@@ -5541,13 +5608,20 @@ function resolvePendingNotifOpen() {
   if (!p) return;
   if (Date.now() - p.at > 60000) { sessionStorage.removeItem(PENDING_NOTIF_KEY); return; }
   if (!userSession.loggedIn || userSession.playerId == null) return;
+  const pn = planNotifications.find(x => Number(x.id) === Number(p.id));
+  if (pn && canReactNotifType(pn.type) && pn.fromPlayerId && planPlayerIdEq(pn.playerId, userSession.playerId)) {
+    if (openNotifCenterAt(p.id)) sessionStorage.removeItem(PENDING_NOTIF_KEY);
+    return;
+  }
   if (openPlanNotification(p.id)) sessionStorage.removeItem(PENDING_NOTIF_KEY);
 }
 
 navigator.serviceWorker?.addEventListener('message', e => {
   if ((e.data?.type === 'heart-notif' || e.data?.type === 'react-notif') && e.data.notifId) {
     try { sessionStorage.setItem(PENDING_HEART_KEY, `${e.data.notifId}:${e.data.react || 'heart'}`); } catch (_) {}
-    resolvePendingHeart();
+    // v426: po reakcji z pusha od razu centrum powiadomień z wysłaną reakcją
+    try { sessionStorage.setItem(PENDING_NOTIF_KEY, JSON.stringify({ id: Number(e.data.notifId), at: Date.now() })); } catch (_) {}
+    resolvePendingNotifOpen();
     return;
   }
   if (e.data?.type !== 'open-notif' || !e.data.notifId) return;
