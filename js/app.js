@@ -10270,9 +10270,7 @@ let guestRenameId = null;
 
 function renderGuestRenameAdmin(player) {
   if (!player?.isGuest || !isAppAdmin() || isSpectatorReadOnly()) return '';
-  if (Number(guestRenameId) !== Number(player.id)) {
-    return `<button class="btn btn--admin btn--full guest-rename__open" data-action="guest-rename-open" data-player-id="${player.id}" type="button">${EDIT_ICON}<span>Edytuj nazwę gościa</span></button>`;
-  }
+  if (Number(guestRenameId) !== Number(player.id)) return '';
   return `
       <div class="guest-rename">
         <input class="profile-card__input guest-rename__input" id="guest-rename-input" type="text" maxlength="40" value="${escAttr(player.displayName)}" aria-label="Nowa nazwa gościa" autocomplete="off">
@@ -18174,7 +18172,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
 
       <div class="player-detail__hero">
         ${renderAvatarHtml(player.displayName, avatarUrl, 'avatar-lg')}
-        <h2 class="player-detail__name">${escAttr(player.displayName)}</h2>
+        <h2 class="player-detail__name">${escAttr(player.displayName)}${player.isGuest && isAppAdmin() && !isSpectatorReadOnly() && Number(guestRenameId) !== Number(player.id) ? `<button class="guest-rename__pen" data-action="guest-rename-open" data-player-id="${player.id}" type="button" aria-label="Edytuj nazwę gościa">${EDIT_ICON}</button>` : ''}</h2>
         ${player.isGuest ? '<span class="player-detail__badge">Gość · bez konta</span>' : ''}
         ${renderEntityLiveLink(liveMatch, { profile: true })}
       </div>
