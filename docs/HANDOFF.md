@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v414 (22.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v414`; `index.html` → `APP_CACHE_VER = '414'` |
-| **Skrypty** | `js/app.js?v=414`, `js/cloud.js?v=414`, `js/push.js?v=414`, `css/styles.css?v=414` |
+| **Ostatni push** | v415 (22.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v415`; `index.html` → `APP_CACHE_VER = '415'` |
+| **Skrypty** | `js/app.js?v=415`, `js/cloud.js?v=415`, `js/push.js?v=415`, `css/styles.css?v=415` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -843,6 +843,7 @@ matchSeriesExpanded: Set<seriesId>
 | v412 | Kafelki formy otwierają mecz (wstecz → profil); wyłączenie powiadomień na telefon wyłącza wszystkie rodzaje (poza osobistymi) i chowa listę, włączenie włącza wszystkie. |
 | v413 | Okno wyniku seta bez odświeżania i ze stałym rozmiarem (niedozwolone liczby przygaszone), podpowiedź 15/21; nowa ikona miotełki. |
 | v414 | Podpowiedź 15 w oknie wyniku tylko pogrubieniem (bez zieleni, bez 21). |
+| v415 | Krzyżyk zamknięcia w szczegółach seta znów działa (był przykryty nagłówkiem). |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |

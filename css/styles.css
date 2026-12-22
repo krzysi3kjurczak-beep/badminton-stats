@@ -10271,3 +10271,5 @@ html, body { overflow-x: clip; }
 .score-pick__clear:disabled { opacity: 0.4; }
 .score-pick__sheet { animation: none; }
 .score-pick { animation: fadeIn 0.15s ease; }
+/* v415: krzyżyk szczegółów seta nad nagłówkiem (nagłówek ma z-index 12 i przykrywał przycisk) */
+.match-info-glass--panel > .set-detail-glass__close { z-index: 30; }
