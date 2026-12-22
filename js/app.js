@@ -3614,6 +3614,21 @@ const PERSONAL_MATCH_STORY = {
   },
 };
 
+/** v386: krótki wstęp do powiadomienia zawodnika o własnym meczu (wynik dopisywany po nim). */
+const OWN_MATCH_STORY = {
+  match_finished_won: {
+    crush: ['Zero litości!', 'Rywal nie miał szans.'],
+    sweep: ['Pewna wygrana bez straty seta.', 'Czysto i pewnie.'],
+    close: ['Wygrana na styk. Ale były emocje!', 'Nerwówka do końca, ale wygrana!'],
+    comeback: ['Odrobiona strata i wygrana!', 'Pierwszy set nie wyszedł, a jednak wygrana!'],
+  },
+  match_finished_lost: {
+    close: ['Zabrakło naprawdę niewiele.', 'Było blisko!'],
+    heavy: ['Rywal był dziś za mocny.', 'Dziś nie poszło. Głowa do góry!'],
+    led: ['Było prowadzenie, ale nie udało się utrzymać.', 'Dobry początek, gorszy koniec.'],
+  },
+};
+
 const PERSONAL_TEXTS = {
   personal_done: { title: '🏠 {N} [skończył|skończyła] grać', texts: ['{N} [skończył|skończyła] grać i wraca do domu. {b}'] },
   personal_start: { title: '🏸 {N} zaczyna grać', texts: ['{N} [wyszedł|wyszła] na kort. Trzymaj kciuki!', '{N} właśnie zaczyna mecz. Dobra energia mile widziana.'] },
@@ -3812,12 +3827,14 @@ function notifyMatchFinished(m) {
     let type = 'match_finished_lost';
     if (m.result === 'draw') type = 'match_finished_draw';
     else if (winners?.some(id => planPlayerIdEq(id, pid))) type = 'match_finished_won';
+    const side = m.teamA.some(id => planPlayerIdEq(id, pid)) ? 'A' : 'B';
     queueLeagueNotification({
       playerIds: [pid],
       type,
       matchId: m.id,
       dedupeKey: `match-finish-${m.id}`,
-      meta,
+      // v386: przebieg meczu (pewnie / na styk / odrobione straty / seria) także w powiadomieniu zawodnika
+      meta: { ...meta, ...describePersonalMatch(m, pid, side, type === 'match_finished_won'), v: Math.floor(Math.random() * 60) },
     });
   });
 }
@@ -4271,13 +4288,18 @@ function getPlanNotificationCopy(n) {
       bannerHtml: `Set <strong>${escAttr(setN)}</strong> (${escAttr(setScore)}) — przegrany`,
     };
   }
-  if (n.type === 'match_finished_won') {
+  if (n.type === 'match_finished_won' || n.type === 'match_finished_lost') {
     const line = getMatchResultLine(n);
-    return { title: 'Mecz wygrany!', body: `Gratulacje! ${line}`, bannerHtml: `<strong>Gratulacje!</strong> ${escAttr(line)}` };
-  }
-  if (n.type === 'match_finished_lost') {
-    const line = getMatchResultLine(n);
-    return { title: 'Mecz przegrany', body: line, bannerHtml: escAttr(line) };
+    const won = n.type === 'match_finished_won';
+    const story = OWN_MATCH_STORY[n.type]?.[n.meta?.k];
+    let lead = story ? story[(n.meta?.v || 0) % story.length] : (won ? 'Gratulacje!' : '');
+    if (won && n.meta?.finally && (!n.meta?.k || n.meta.k === 'plain')) lead = 'Wreszcie wygrana!';
+    let tail = '';
+    if (won && n.meta?.streak >= 2) tail = `. To już ${n.meta.streak}. wygrana z rzędu! 🔥`;
+    if (!won && n.meta?.streak >= 3) tail = `. Koniec serii ${n.meta.streak} wygranych.`;
+    const title = won ? (n.meta?.k === 'comeback' ? 'Co za powrót!' : n.meta?.k === 'crush' ? 'Pokaz siły!' : 'Mecz wygrany!') : 'Mecz przegrany';
+    const body = `${lead ? `${lead} ` : ''}${line}${tail}`;
+    return { title, body, bannerHtml: `${lead ? `<strong>${escAttr(lead)}</strong> ` : ''}${escAttr(line)}${escAttr(tail)}` };
   }
   if (n.type === 'match_finished_draw') {
     const line = getMatchResultLine(n);
