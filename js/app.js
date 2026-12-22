@@ -17929,12 +17929,9 @@ function releaseShotUrls() {
   shotUrls = [];
 }
 
-var shotSelectMode = false;
-var shotSelected = new Set();
-
 async function renderShotGallery() {
   let root = document.getElementById('shot-gallery');
-  if (!shotGalleryOpen) { root?.remove(); releaseShotUrls(); shotSelectMode = false; shotSelected.clear(); return; }
+  if (!shotGalleryOpen) { root?.remove(); releaseShotUrls(); return; }
   const shots = await listShots().catch(() => []);
   releaseShotUrls();
   const url = s => { const u = URL.createObjectURL(s.blob); shotUrls.push(u); return u; };
@@ -17945,11 +17942,7 @@ async function renderShotGallery() {
     root.className = 'shot-gallery';
     document.body.appendChild(root);
   }
-  [...shotSelected].forEach(id => { if (!shots.some(s => s.id === id)) shotSelected.delete(id); });
   const close = '<button type="button" class="icon-btn" data-action="shot-gallery-close" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
-  const n = shotSelected.size;
-  const all = shots.length && n === shots.length;
-  root.classList.toggle('shot-gallery--select', shotSelectMode && !view);
   root.innerHTML = view ? `
     <div class="shot-gallery__view">
       <div class="shot-gallery__head">
@@ -17960,7 +17953,6 @@ async function renderShotGallery() {
       <p class="shot-gallery__name">${escAttr(view.name)}</p>
       <div class="shot-gallery__actions">
         <button class="btn btn--secondary" data-action="shot-share" data-shot-id="${view.id}" type="button">Udostępnij</button>
-        <button class="btn btn--danger" data-action="shot-delete" data-shot-id="${view.id}" type="button">Usuń</button>
       </div>
     </div>` : `
     <div class="shot-gallery__panel" role="dialog" aria-label="Moje zrzuty">
@@ -17968,51 +17960,19 @@ async function renderShotGallery() {
         <h2 class="shot-gallery__title">Moje zrzuty</h2>
         ${close}
       </div>
-      <p class="shot-gallery__note">Zrzuty są zapisane tylko na tym telefonie, nie na koncie.</p>
-      ${shots.length ? (shotSelectMode ? `
-      <div class="notif-select-bar shot-gallery__bar">
-        <button type="button" class="notif-select-bar__all" data-action="shot-select-all" aria-pressed="${all ? 'true' : 'false'}">
-          <span class="notif-center__select-mark${all ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>
-          <span>Zaznacz wszystkie</span>
-        </button>
-      </div>` : `
-      <div class="shot-gallery__bar shot-gallery__bar--tools">
-        ${renderNotifTool('shot-select-start', NOTIF_SELECT_ICON, 'Zaznacz')}
-      </div>`) : ''}
+      <p class="shot-gallery__note">Zrzuty są zapisane w galerii telefonu — tam możesz je usuwać. Aplikacja pokazuje kopie ostatnich ${SHOT_KEEP} zrzutów (tylko na tym telefonie); starsze znikają stąd same.</p>
       ${shots.length ? `<div class="shot-gallery__grid">${shots.map(s => {
-        const on = shotSelected.has(s.id);
-        return `<button type="button" class="shot-gallery__tile${on ? ' shot-gallery__tile--on' : ''}" data-action="${shotSelectMode ? 'shot-toggle' : 'shot-view'}" data-shot-id="${s.id}">${shotSelectMode ? `<span class="notif-center__select-mark shot-gallery__mark${on ? ' notif-center__select-mark--on' : ''}" aria-hidden="true">${CHECK_SMALL_ICON}</span>` : ''}<img src="${url(s)}" alt="${escAttr(s.name)}" loading="lazy"><span>${escAttr(formatNotifRelativeTime(s.createdAt))}</span></button>`;
+        return `<button type="button" class="shot-gallery__tile" data-action="shot-view" data-shot-id="${s.id}"><img src="${url(s)}" alt="${escAttr(s.name)}" loading="lazy"><span>${escAttr(formatNotifRelativeTime(s.createdAt))}</span></button>`;
       }).join('')}</div>`
         : '<p class="match-detail__empty">Nie masz jeszcze zrzutów. Dotknij aparatu u góry, żeby zrobić pierwszy.</p>'}
     </div>
-    ${shotSelectMode && shots.length ? `
-    <div class="notif-select-actions shot-gallery__select-actions" role="toolbar" aria-label="Akcje dla zaznaczonych">
-      <p class="match-list-select-bar__count">${n} ${plCountLabel(n, { one: 'zaznaczony', few: 'zaznaczone', many: 'zaznaczonych' })}</p>
-      <div class="match-list-select-bar__actions">
-        <button class="btn btn--secondary match-list-select-bar__btn" data-action="shot-select-cancel" type="button">Anuluj</button>
-        <button class="btn btn--danger match-list-select-bar__btn${n ? '' : ' btn--disabled'}" data-action="shot-select-delete" type="button"${n ? '' : ' disabled'}>Usuń</button>
-      </div>
-    </div>` : ''}`;
+`;
 }
 
 function openShotGallery() {
   shotGalleryOpen = true;
   shotViewId = null;
-  shotSelectMode = false;
-  shotSelected.clear();
   void renderShotGallery();
-}
-
-function shotDeleteConfirm(count) {
-  const many = count > 1;
-  return showAppConfirm({
-    title: many ? `Usunąć ${count} ${plCountLabel(count, { one: 'zrzut', few: 'zrzuty', many: 'zrzutów' })}?` : 'Usunąć zrzut?',
-    message: many
-      ? 'Znikną z aplikacji. Kopie w galerii telefonu zostaną — usuniesz je w aplikacji Galeria lub Zdjęcia.'
-      : 'Zniknie z aplikacji. Kopia w galerii telefonu zostanie — usuniesz ją w aplikacji Galeria lub Zdjęcia.',
-    confirmLabel: 'Usuń',
-    danger: true,
-  });
 }
 
 document.addEventListener('click', async e => {
@@ -18023,30 +17983,6 @@ document.addEventListener('click', async e => {
   if (act === 'shot-gallery-close') { shotGalleryOpen = false; shotViewId = null; void renderShotGallery(); return; }
   if (act === 'shot-view') { shotViewId = Number(a.dataset.shotId); void renderShotGallery(); return; }
   if (act === 'shot-view-back') { shotViewId = null; void renderShotGallery(); return; }
-  if (act === 'shot-select-start') { shotSelectMode = true; shotSelected.clear(); void renderShotGallery(); return; }
-  if (act === 'shot-select-cancel') { shotSelectMode = false; shotSelected.clear(); void renderShotGallery(); return; }
-  if (act === 'shot-toggle') {
-    const id = Number(a.dataset.shotId);
-    if (shotSelected.has(id)) shotSelected.delete(id); else shotSelected.add(id);
-    void renderShotGallery();
-    return;
-  }
-  if (act === 'shot-select-all') {
-    const shots = await listShots().catch(() => []);
-    if (shotSelected.size === shots.length) shotSelected.clear();
-    else shots.forEach(s => shotSelected.add(s.id));
-    void renderShotGallery();
-    return;
-  }
-  if (act === 'shot-select-delete') {
-    const ids = [...shotSelected];
-    if (!ids.length || !(await shotDeleteConfirm(ids.length))) return;
-    await shotDb('readwrite', st => ids.forEach(id => st.delete(id))).catch(() => {});
-    shotSelected.clear();
-    shotSelectMode = false;
-    void renderShotGallery();
-    return;
-  }
   const id = Number(a.dataset.shotId);
   const shot = (await listShots().catch(() => [])).find(s => s.id === id);
   if (!shot) return;
@@ -18057,11 +17993,6 @@ document.addEventListener('click', async e => {
     } else {
       try { await saveShotToDevice(shot.blob, shot.name); } catch (_) {}
     }
-  } else if (act === 'shot-delete') {
-    if (!(await shotDeleteConfirm(1))) return;
-    await shotDb('readwrite', st => st.delete(id)).catch(() => {});
-    shotViewId = null;
-    void renderShotGallery();
   }
 });
 
@@ -23344,7 +23275,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',
