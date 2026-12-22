@@ -2635,8 +2635,7 @@ body {
   color: var(--accent);
 }
 
-.app--referee .bottom-nav__item[data-tab="players"],
-.app--referee .bottom-nav__item[data-tab="stats"] {
+.app--referee .bottom-nav__item {
   display: none !important;
 }
 
@@ -9997,7 +9996,17 @@ button { font-family: inherit; }
 /* v390: okno prośby o sędziowanie */
 .referee-ask .app-confirm__panel { text-align: center; }
 .referee-ask__icon { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0 auto 10px; border-radius: 50%; background: rgba(59, 130, 246, 0.14); color: #93c5fd; }
-.referee-ask__icon .whistle-icon { display: block; width: 24px; height: 24px; background-color: currentColor; mask: url('../icons/whistle.png') center / contain no-repeat; -webkit-mask: url('../icons/whistle.png') center / contain no-repeat; }
 .referee-ask__hint { margin: -4px 0 14px; font-size: 0.78rem; color: var(--text-muted); }
 .referee-request-banner--pending .btn { margin-top: 2px; }
 .referee-ask { z-index: 100001; }
+
+/* v391: gwizdek liniowy + kafelek trybu sędziego zamiast menu */
+.whistle-svg { flex-shrink: 0; display: block; }
+.referee-ask__icon .whistle-svg { width: 26px; height: 26px; }
+.bottom-nav__referee {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  margin: 6px 12px; border-radius: var(--radius-md);
+  background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(96, 165, 250, 0.4);
+  color: #93c5fd; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em;
+}
+.bottom-nav__referee .whistle-svg { width: 24px; height: 24px; }

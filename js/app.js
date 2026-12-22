@@ -1769,7 +1769,7 @@ function syncBottomNav() {
   const refereeLocked = isRefereeUiLocked();
   document.querySelectorAll('.bottom-nav__item').forEach(b => {
     const tab = b.dataset.tab;
-    const hide = refereeLocked && tab !== 'matches';
+    const hide = refereeLocked;
     b.hidden = hide;
     // v358: w profilu żadna zakładka nie jest aktywna — każda wyprowadza z profilu
     b.classList.toggle('bottom-nav__item--active', !hide && !profileOpen && tab === currentTab);
@@ -1777,6 +1777,14 @@ function syncBottomNav() {
   document.getElementById('app')?.classList.toggle('app--spectator', spectator);
   document.getElementById('app')?.classList.toggle('app--match-spectator', matchSpectator);
   document.getElementById('app')?.classList.toggle('app--referee', refereeLocked);
+  // v391: w trybie sędziego zamiast zakładek — niebieski kafelek „Tryb sędziego”
+  const nav = document.querySelector('.bottom-nav');
+  let tile = nav?.querySelector('.bottom-nav__referee');
+  if (nav && refereeLocked && !tile) {
+    nav.insertAdjacentHTML('beforeend', `<div class="bottom-nav__referee" role="status">${WHISTLE_ICON}<span>Tryb sędziego</span></div>`);
+  } else if (tile && !refereeLocked) {
+    tile.remove();
+  }
 }
 
 function getSessionRole() {
@@ -4741,7 +4749,7 @@ function getPlanNotificationIcon(type) {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>';
   }
   if (type === 'referee_request' || type === 'referee_assigned' || type === 'referee_approved' || type === 'referee_rejected') {
-    return '<span class="whistle-icon whistle-icon--notif" aria-hidden="true"></span>';
+    return WHISTLE_ICON;
   }
   return BELL_ICON;
 }
@@ -11903,7 +11911,8 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
 // v344: złoty medal zamiast pucharu (puchar sugerował wygranie całej ligi)
 const MEDAL_ICON = `<svg class="winner-trophy" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1.5h4.8l3.4 6.6-3.9 2z" fill="#4a90e2"/><path d="M19 1.5h-4.8l-3.4 6.6 3.9 2z" fill="#e2574c"/><circle cx="12" cy="15.5" r="7" fill="#f5c842"/><circle cx="12" cy="15.5" r="5.1" fill="none" stroke="#b8860b" stroke-width="1"/><path d="M12.9 18.6h-1.6v-4.5l-1.3.5v-1.3l2.6-1h.3z" fill="#7a5600"/></svg>`;
 
-const WHISTLE_ICON = '<span class="whistle-icon" aria-hidden="true"></span>';
+/** v391: gwizdek jako ikona liniowa — jak pozostałe ikony aplikacji (wcześniej obrazek PNG). */
+const WHISTLE_ICON = '<svg class="whistle-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="14" r="6"/><path d="M9 8h12v4h-6.3"/><circle cx="9" cy="14" r="1.6"/><path d="M5.2 9.4L3 7.2"/></svg>';
 
 const CLOSE_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
 
