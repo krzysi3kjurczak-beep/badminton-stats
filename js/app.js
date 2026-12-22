@@ -3547,8 +3547,12 @@ function renderPersonalNotifySection() {
   const tile = p => `<button type="button" class="personal-notify__tile personal-notify__tile--on" data-action="personal-open-picker">
             ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span>${escAttr(p.displayName)}</span>
           </button>`;
-  const add = `<button type="button" class="personal-notify__tile personal-notify__tile--add" data-action="personal-open-picker" aria-haspopup="dialog">
-            <span class="personal-notify__plus" aria-hidden="true">${chosen.length ? EDIT_ICON : '+'}</span><span>${chosen.length ? 'Zmień' : 'Wybierz'}</span>
+  const add = chosen.length
+    ? `<button type="button" class="personal-notify__tile personal-notify__tile--add" data-action="personal-open-picker" aria-haspopup="dialog">
+            <span class="personal-notify__icon" aria-hidden="true">${PERSONAL_USER_ICON}</span><span>Zmień</span>
+          </button>`
+    : `<button type="button" class="personal-notify__tile personal-notify__tile--add personal-notify__tile--empty" data-action="personal-open-picker" aria-haspopup="dialog">
+            <span class="personal-notify__icon" aria-hidden="true">+</span><span>Dodaj</span>
           </button>`;
   return `
         <div class="personal-notify${cfg.on ? ' personal-notify--on' : ''}">
@@ -3568,6 +3572,8 @@ function renderPersonalNotifySection() {
 }
 
 let personalPickerOpen = false;
+
+const PERSONAL_USER_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>';
 
 function mountPersonalPicker() {
   if (!personalPickerOpen) { mountPickDialog(''); return; }
@@ -3589,7 +3595,10 @@ function mountPersonalPicker() {
 
 document.addEventListener('click', e => {
   if (e.target.closest?.('[data-action="toggle-personal-notify"]')) {
-    setPersonalNotify({ on: !getCurrentPlayer()?.personalNotify?.on });
+    const on = !getCurrentPlayer()?.personalNotify?.on;
+    setPersonalNotify({ on });
+    // v379: po włączeniu od razu wybór osób
+    if (on) { personalPickerOpen = true; mountPersonalPicker(); }
     return;
   }
   if (e.target.closest?.('[data-action="personal-open-picker"]')) {
@@ -3600,6 +3609,11 @@ document.addEventListener('click', e => {
   if (e.target.closest?.('[data-action="personal-close-picker"]')) {
     personalPickerOpen = false;
     mountPersonalPicker();
+    // nikt nie wybrany = powiadomienia osobiste wyłączone (dopiero po zamknięciu okna)
+    if (!getPersonalRecipients(getCurrentPlayer()?.personalNotify).length && getCurrentPlayer()?.personalNotify?.on) {
+      setPersonalNotify({ on: false });
+      showToast('Nikogo nie wybrano — powiadomienia osobiste wyłączone', 'info');
+    }
     return;
   }
   const pick = e.target.closest?.('[data-personal-pick]');

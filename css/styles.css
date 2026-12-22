@@ -9923,3 +9923,9 @@ button { font-family: inherit; }
 .pick-dialog--personal .pick-tile__check { background: var(--personal); color: #fff; }
 .pick-dialog--personal .btn--primary { background: var(--personal); border-color: var(--personal); color: #1a0f16; }
 .pick-dialog--personal .plan-picker__head strong { color: var(--personal); }
+
+/* v379: kafelek zmiany osób — mała ikona użytkownika; pusty kafelek do dodania osoby */
+.personal-notify__icon { display: flex; width: 36px; height: 36px; align-items: center; justify-content: center; font-size: 1.4rem; line-height: 1; }
+.personal-notify__icon svg { width: 18px; height: 18px; }
+.personal-notify__tile--add { border-style: solid; border-color: rgba(244, 114, 182, 0.22); }
+.personal-notify__tile--empty { border-style: dashed; border-color: var(--personal-border); }
