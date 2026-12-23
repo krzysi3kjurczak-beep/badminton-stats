@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v452 (23.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v452`; `index.html` → `APP_CACHE_VER = '452'` |
-| **Skrypty** | `js/app.js?v=452`, `js/cloud.js?v=452`, `js/push.js?v=452`, `css/styles.css?v=452` |
+| **Ostatni push** | v453 (23.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v453`; `index.html` → `APP_CACHE_VER = '453'` |
+| **Skrypty** | `js/app.js?v=453`, `js/cloud.js?v=453`, `js/push.js?v=453`, `css/styles.css?v=453` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -881,6 +881,7 @@ matchSeriesExpanded: Set<seriesId>
 | v450 | Krótszy krok o serwisie w samouczku i nowościach („Kto teraz serwuje?”); `icons/shuttlecock.png` bez ledwo widocznego tła (przy zmianie pliku podbij `?v=` w `renderShuttleIcon`) |
 | v451 | Krok „Kto serwuje?”: także kto zaczyna nowy set (zwycięzca poprzedniego); nowość pokazuje się wszystkim jeszcze raz |
 | v452 | Dymek „Serwuje …” przy lotce przez 4 s po starcie kolejnego seta w tym samym meczu (`showServeTip`); w pierwszym secie i nowym meczu serii nie, bo tam jest wybór serwisu |
+| v453 | **Widok poziomy całej aplikacji:** klasa `html.land` (`syncOrientationLayout`: telefon lub tablet trzymany w poziomie, szerokość od 560 px; klawiatura w pionie jej nie włącza). Wszystkie reguły w sekcji „POZIOMO” na końcu `styles.css`: menu i plus w pasku z lewej (`--rail`, `--nav-height: 0`), niższy górny pasek, treść w kolumnach, set na żywo jako tablica wyników z dużymi plusami. Usunięte `app--match-landscape`. Nowy ekran = sprawdź też w poziomie 667×331 i 844×360. Pion bez zmian |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |

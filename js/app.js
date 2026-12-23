@@ -599,6 +599,9 @@ function openSoundPanel(btn) {
   el.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
   el.innerHTML = renderSoundPanelHtml();
   document.body.appendChild(el);
+  // na niskim ekranie (poziomo) okienko nie wychodzi poza krawędzie
+  el.style.top = `${Math.max(8, Math.min(Math.round(r.bottom + 8), window.innerHeight - el.offsetHeight - 8))}px`;
+  el.style.right = `${Math.max(8, Math.min(Math.round(window.innerWidth - r.right), window.innerWidth - el.offsetWidth - 8))}px`;
   requestAnimationFrame(() => el.classList.add('sound-panel--in'));
 }
 
@@ -10557,13 +10560,20 @@ function syncOrientationLayout() {
   const touchLandscape = isTouchOrientationDevice() && isLandscapeViewport();
   const matchOpen = openMatchId != null && currentTab === 'matches';
   const setOpen = matchOpen && setPlayOpen;
-  app.classList.toggle('app--match-landscape', touchLandscape && matchOpen && !setOpen);
+  // v453: poziomy układ całej aplikacji (sekcja „POZIOMO” w styles.css): menu w pasku z lewej, treść w kolumnach
+  document.documentElement.classList.toggle('land', touchLandscape && window.innerWidth >= 560);
   app.classList.toggle('app--set-landscape', touchLandscape && setOpen);
 }
 
 let orientationFitTimer = null;
+function isLandLayout() {
+  return document.documentElement.classList.contains('land');
+}
+
 function scheduleMatchFaceFit() {
+  const was = isLandLayout();
   syncOrientationLayout();
+  if (was !== isLandLayout()) closeSoundPanel(); // okienko przypięte do miejsca, którego już nie ma
   clearTimeout(orientationFitTimer);
   orientationFitTimer = setTimeout(() => {
     requestAnimationFrame(() => {
@@ -26469,10 +26479,11 @@ function positionAppTour() {
     const shown = sel => [...document.querySelectorAll(sel)].some(isTourTargetVisible);
     const top = step.dock === 'top' || shown('.app-confirm, .fab-menu--open');
     // nad menu albo nad paskiem akcji zaznaczania — nic klikalnego na dole nie jest zasłonięte
-    const floor = [...document.querySelectorAll(`${shotGalleryOpen ? '' : '.bottom-nav, '}.notif-select-actions, .match-list-select-bar`)].filter(isTourTargetVisible);
+    const land = isLandLayout(); // poziomo menu jest z boku, a dymek siada w prawym dolnym rogu
+    const floor = [...document.querySelectorAll(`${shotGalleryOpen || land ? '' : '.bottom-nav, '}.notif-select-actions, .match-list-select-bar`)].filter(isTourTargetVisible);
     const navTop = Math.min(vh, ...floor.map(el => el.getBoundingClientRect().top));
     const bar = document.querySelector('.top-bar');
-    card.style.left = `${(vw - cw) / 2}px`;
+    card.style.left = `${land ? vw - cw - 12 : (vw - cw) / 2}px`;
     card.style.top = `${top ? (isTourTargetVisible(bar) ? Math.max(0, bar.getBoundingClientRect().bottom) : 0) + 8 : navTop - card.offsetHeight - 10}px`;
     return;
   }
@@ -26491,6 +26502,11 @@ function positionAppTour() {
   const below = r.bottom + pad + 12;
   const above = r.top - pad - 12 - ch;
   const top = below + ch <= vh - 8 ? below : Math.max(8, above);
+  if (isLandLayout() && r.right < 140) { // cel w pasku z lewej: dymek obok, a nie na nim
+    card.style.left = `${r.right + pad + 14}px`;
+    card.style.top = `${Math.min(Math.max(8, r.top + r.height / 2 - ch / 2), vh - ch - 8)}px`;
+    return;
+  }
   const left = Math.min(Math.max(12, r.left + r.width / 2 - cw / 2), vw - cw - 12);
   card.style.left = `${left}px`;
   card.style.top = `${top}px`;
@@ -29745,6 +29761,7 @@ forceClearModals();
 bootstrap();
 bindPinInputGuards();
 bindOrientationListeners();
+syncOrientationLayout(); // układ gotowy przed pierwszym rysowaniem
 initPlanOverlayHandlers();
 
 document.getElementById('app')?.addEventListener('click', async e => {
