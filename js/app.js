@@ -523,7 +523,10 @@ document.addEventListener('click', e => {
     const cur = S.getSettings();
     if (key === 'vib') {
       S.setSettings({ vib: !cur.vib });
-      if (!cur.vib) S.vibrate([40, 50, 70]);
+      if (!cur.vib) {
+        const ok = S.vibrate([300, 120, 300]);
+        showToast(ok ? 'Czujesz wibrację? Jeśli nie, wyłącz tryb cichy i sprawdź wibracje w ustawieniach telefonu' : 'Przeglądarka zablokowała wibracje', 'info');
+      }
     } else if (key === 'on') {
       const next = !cur.on;
       // v429: główny wyłącznik nie rusza ustawień poniżej — tylko je wyszarza
@@ -25693,6 +25696,7 @@ const BACK_SCREEN_ACTIONS = [
 ];
 let navGuardDepth = Number(history.state?.bmBack) || 0;
 let navPopSuppress = 0;
+let navTrimForward = false; // v431: po cofnięciu własnych wpisów usuń też „do przodu”
 
 function findVisibleAction(actions) {
   for (const action of actions) {
@@ -25740,7 +25744,10 @@ function syncNavGuards() {
     navGuardDepth = want;
     if (n <= 0) return;
     navPopSuppress++;
-    history.go(-n);
+    // v431: samo cofnięcie zostawiało wpisy „do przodu” — gest od prawej krawędzi pokazywał wtedy podgląd
+    // (szary pas z boku) i zamykał okna. Cofamy o jeden więcej i dokładamy świeży wpis, który je kasuje.
+    navTrimForward = want >= 1 && own >= n + 1;
+    history.go(-(navTrimForward ? n + 1 : n));
   }
 }
 
@@ -25753,6 +25760,11 @@ window.addEventListener('popstate', e => {
   navGuardDepth = Number(e.state?.bmBack) || 0;
   if (navPopSuppress > 0) {
     navPopSuppress--;
+    if (navTrimForward) {
+      navTrimForward = false;
+      navGuardDepth++;
+      history.pushState({ bmBack: navGuardDepth }, '');
+    }
     return;
   }
   const target = findBackTarget();

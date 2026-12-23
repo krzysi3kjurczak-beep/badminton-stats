@@ -23,15 +23,15 @@
    * Punkt i zwykłe kliknięcia celowo bez wibracji.
    */
   const VIBRATIONS = {
-    shuttle: [200],                       // start seta
-    whistleShort: [80, 70, 80],           // koniec seta
-    whistleDouble: [120, 70, 120, 70, 260], // koniec meczu
-    dice: [16, 60, 14, 45, 12],
-    ratchet: [10],
-    crumple: [28],
-    cheer: [40, 50, 40, 50, 130],         // sukcesy
-    love: [45, 90, 75],                   // uderzenie serca
-    error: [45, 60, 45],
+    shuttle: [300],                       // start seta
+    whistleShort: [130, 90, 130],           // koniec seta
+    whistleDouble: [180, 90, 180, 90, 400], // koniec meczu
+    dice: [40, 50, 35, 40, 30],
+    ratchet: [25],
+    crumple: [60],
+    cheer: [70, 60, 70, 60, 220],         // sukcesy
+    love: [80, 110, 130],                   // uderzenie serca
+    error: [80, 70, 80],
   };
   const lastVibByName = {};
 
@@ -282,7 +282,9 @@
 
   function vibrate(pattern) {
     if (!settings.vib || !canVibrate() || document.visibilityState === 'hidden') return false;
-    try { return navigator.vibrate(pattern); } catch (_) { return false; }
+    // v431: drgań krótszych niż ok. 35 ms na wielu telefonach w ogóle nie czuć
+    const p = typeof pattern === 'number' ? Math.max(35, pattern) : pattern;
+    try { return navigator.vibrate(p); } catch (_) { return false; }
   }
 
   function vibrateFor(name) {

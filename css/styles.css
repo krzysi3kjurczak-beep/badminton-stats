@@ -83,6 +83,9 @@ body {
   overflow-x: hidden;
 }
 
+/* v431: przeciąganie w bok nie uruchamia przeglądarkowego „wstecz / do przodu” z podglądem strony */
+html, body { overscroll-behavior-x: none; }
+
 #app {
   max-width: 480px;
   margin: 0 auto;
