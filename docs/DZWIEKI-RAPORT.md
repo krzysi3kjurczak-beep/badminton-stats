@@ -16,8 +16,7 @@
   - **Mecz**: gwizdki seta i meczu, punkty.
   - **Powiadomienia**: dzwonek, wiwat, serduszka.
 - Włączenie grupy od razu odtwarza jej próbkę.
-- Wyłączenie ostatniej grupy wyłącza wszystko i głośniczek się przekreśla.
-- Włączenie głównego wyłącznika, gdy wszystkie grupy są wyłączone, włącza wszystkie trzy.
+- Główny wyłącznik nie zmienia ustawień grup, tylko je wyszarza. Włączenie grupy włącza też główny, a wyłączenie grup go nie wyłącza (v429).
 
 ## Jakie dźwięki i kiedy
 | Dźwięk | Kiedy | Grupa |
@@ -84,3 +83,7 @@ Wskazówki techniczne, gdyby pliki weszły:
 - **Zgniecenie** zrobione od nowa: szelest papieru bez basowego uderzenia, gra raz (wcześniej potrafiło zagrać dwa razy).
 - Nowe dźwięki: nakręcany zegarek (przeskoki losowania serwisu), uderzenie lotki (start każdego seta, zaraz po gwizdku), koperta (przeczytane / nieprzeczytane), łączenie w serię, kostka (każde losowanie), krok samouczka. Ukończony samouczek gra wiwatem.
 - Głośniczek: dwie fale = wszystko włączone, jedna fala = część, przekreślony = nic.
+
+## Zmiany w v429
+- **Wyrzucanie**: płynny świst w dół i miękkie „bum” zamiast szelestu, który przypominał losowanie.
+- **Start seta**: gwizdek i po nim lotka, od razu po ustaleniu serwisu (wcześniej ok. 3,5 s później, po animacji).

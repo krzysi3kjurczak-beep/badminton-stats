@@ -158,21 +158,12 @@
       noise({ dur: 0.22, peak: 0.35, filter: 'bandpass', f0: 1800, f1: 5200, q: 0.9, attack: 0.03 });
       noise({ t: 0.2, dur: 0.26, peak: 0.3, filter: 'bandpass', f0: 4800, f1: 1500, q: 0.9, attack: 0.03 });
     },
-    // v428: kartka gnieciona w dłoni — wiele cichych, różnych szelestów (gęsto → rzadziej) na miękkim tle, bez „bum”
+    // v429: wyrzucenie do kosza — jeden płynny świst w dół i miękkie „bum” na dnie (bez tykania, żeby nie myliło się z losowaniem)
     crumple: () => {
-      noise({ dur: 0.42, peak: 0.13, filter: 'bandpass', f0: 1100, f1: 2300, q: 0.5, attack: 0.06 });
-      let t = 0;
-      while (t < 0.4) {
-        const k = t / 0.4;
-        const strong = Math.random() < 0.22;
-        noise({
-          t, dur: 0.012 + Math.random() * 0.03, attack: 0.002,
-          peak: (strong ? 0.6 : 0.24) * (1 - k * 0.55) * (0.6 + Math.random() * 0.6),
-          filter: 'bandpass', f0: 1300 + Math.random() * 2700, q: 0.8 + Math.random() * 0.8,
-        });
-        t += 0.006 + Math.random() * (0.014 + k * 0.03);
-      }
-      noise({ t: 0.44, dur: 0.07, peak: 0.24, filter: 'lowpass', f0: 700, f1: 320, q: 0.5, attack: 0.006 });
+      noise({ dur: 0.3, peak: 0.42, filter: 'bandpass', f0: 2600, f1: 480, q: 0.9, attack: 0.09 });
+      tone({ type: 'sine', f0: 520, f1: 150, dur: 0.27, peak: 0.07, attack: 0.06 });
+      tone({ type: 'sine', f0: 165, f1: 72, t: 0.25, dur: 0.2, peak: 0.5, attack: 0.006 });
+      noise({ t: 0.25, dur: 0.13, peak: 0.3, filter: 'lowpass', f0: 520, f1: 180, q: 0.6, attack: 0.006 });
     },
     // v428: koperta — papier się przesuwa, klapka lekko „puka” (przeczytane i nieprzeczytane tak samo)
     envelope: () => {

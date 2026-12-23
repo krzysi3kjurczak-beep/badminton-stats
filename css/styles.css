@@ -10404,7 +10404,20 @@ body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: 
 .profile-top-row .sound-btn { flex: 0 0 36px; }
 /* v428: główny wyłącznik wyraźnie oddzielony od rodzajów dźwięków */
 .sound-panel__box { padding: 10px; }
-.sound-panel__master { padding: 4px 12px; border: 1px solid rgba(61, 214, 140, 0.35); border-radius: 12px; background: rgba(61, 214, 140, 0.1); }
+.sound-panel__master { margin-bottom: 8px; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
 .sound-panel__master .sound-panel__title { font-size: 1rem; }
-.sound-panel__caption { margin: 14px 12px 2px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
 .sound-panel__groups { padding: 0 12px; border-top: 0; }
+/* v429: przewijanie zrzutów */
+.shot-gallery__stage { position: relative; overflow: hidden; border-radius: 12px; }
+.shot-gallery__img { display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.shot-gallery__pos { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.shot-gallery__nav { position: absolute; top: 50%; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-top: -20px; padding: 0; border: 0; border-radius: 50%; background: rgba(15, 20, 25, 0.72); color: #fff; cursor: pointer; }
+.shot-gallery__nav--prev { left: 8px; }
+.shot-gallery__nav--next { right: 8px; }
+.shot-gallery__img--from-right { animation: shot-from-right .22s ease; }
+.shot-gallery__img--from-left { animation: shot-from-left .22s ease; }
+@keyframes shot-from-right { from { transform: translateX(60%); opacity: 0.3; } }
+@keyframes shot-from-left { from { transform: translateX(-60%); opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .shot-gallery__img { animation: none !important; } }
+/* v429: główny wyłączony — przełączniki poniżej zostają na swoich pozycjach, ale szare (nadal klikalne) */
+.sound-panel__row--dim .ui-switch { filter: grayscale(1); }

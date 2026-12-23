@@ -397,6 +397,13 @@ function isRefereeUiLocked(m) {
 /* ===== v427: dźwięki (js/sounds.js — generowane w przeglądarce, bez plików i bez Supabase) ===== */
 let sfxSetStartKey = '';
 let sfxMatchEndAt = 0;
+let sfxServeSetAt = -1e9; // v429: kiedy zabrzmiał start seta przy ustaleniu serwisu
+
+/** v429: start seta — gwizdek, a zaraz po jego końcu lotka. Gra w chwili ustalenia serwisu, a bez losowania od razu na starcie. */
+function sfxSetStart() {
+  sfx('whistle');
+  sfx('shuttle', { delay: 0.55 });
+}
 
 function sfx(name, opts) {
   try { window.BadmintonSounds?.play(name, opts); } catch (_) {}
@@ -463,14 +470,13 @@ function renderSoundPanelHtml() {
   const row = (key, title, sub, on, disabled) => `
       <div class="sound-panel__row${disabled ? ' sound-panel__row--dim' : ''}">
         <span class="sound-panel__text"><span class="sound-panel__title">${title}</span>${sub ? `<span class="sound-panel__sub">${sub}</span>` : ''}</span>
-        <button class="ui-switch${on ? ' ui-switch--on' : ''}" data-action="sound-toggle" data-sound-key="${key}" type="button" role="switch" aria-checked="${on}" aria-label="${title}"${disabled ? ' disabled' : ''}><span class="ui-switch__knob"></span></button>
+        <button class="ui-switch${on ? ' ui-switch--on' : ''}" data-action="sound-toggle" data-sound-key="${key}" type="button" role="switch" aria-checked="${on}" aria-label="${title}"><span class="ui-switch__knob"></span></button>
       </div>`;
   return `
     <div class="sound-panel__box" role="dialog" aria-label="Dźwięki">
-      <div class="sound-panel__master">${row('on', 'Wszystkie dźwięki', s.on ? 'Główny wyłącznik' : 'Wyciszone', !!s.on, false)}</div>
-      <p class="sound-panel__caption">Co ma grać</p>
+      <div class="sound-panel__master">${row('on', 'Wszystkie dźwięki', '', !!s.on, false)}</div>
       <div class="sound-panel__groups">
-        ${SOUND_GROUPS.map(g => row(g.key, g.title, g.sub, !!s.on && !!s[g.key], !s.on)).join('')}
+        ${SOUND_GROUPS.map(g => row(g.key, g.title, g.sub, !!s[g.key], !s.on)).join('')}
       </div>
     </div>`;
 }
@@ -516,16 +522,13 @@ document.addEventListener('click', e => {
     const cur = S.getSettings();
     if (key === 'on') {
       const next = !cur.on;
-      // włączenie przy wszystkich grupach wyłączonych = włącz wszystkie
-      S.setSettings(next && !cur.ui && !cur.match && !cur.notif ? { on: true, ui: true, match: true, notif: true } : { on: next });
+      // v429: główny wyłącznik nie rusza ustawień poniżej — tylko je wyszarza
+      S.setSettings({ on: next });
       if (next) S.play('toggleOn', { force: true });
     } else {
       const next = !cur[key];
-      const upd = { [key]: next };
-      // wyłączenie ostatniej grupy = wszystkie dźwięki wyłączone (przekreślony głośniczek)
-      const after = { ...cur, ...upd };
-      if (!after.ui && !after.match && !after.notif) upd.on = false;
-      S.setSettings(upd);
+      // v429: włączenie grupy włącza też główny (reszta bez zmian); wyłączenie nigdy go nie wyłącza
+      S.setSettings(next ? { [key]: true, on: true } : { [key]: false });
       if (next) S.play(SOUND_GROUPS.find(g => g.key === key)?.sample || 'pop', { force: true });
     }
     refreshSoundUi();
@@ -8840,7 +8843,12 @@ function startSetTimer(m, opts = {}) {
   }
   // v427: gwizdek raz na początek każdego seta (nie przy wznowieniu po pauzie)
   const sfxKey = `${m.id}:${m.liveSet.n}`;
-  if (!(m.liveSet.elapsedSec > 0) && sfxSetStartKey !== sfxKey && !isMatchArchive(m)) { sfxSetStartKey = sfxKey; sfx('whistle'); sfx('shuttle', { delay: 0.55 }); } // v428: po gwizdku uderzenie lotki
+  if (!(m.liveSet.elapsedSec > 0) && sfxSetStartKey !== sfxKey && !isMatchArchive(m)) { 
+    sfxSetStartKey = sfxKey;
+    // set po losowaniu serwisu rusza ~3,5 s później (animacja) — dźwięk już był, nie powtarzaj
+    if (performance.now() - sfxServeSetAt > 8000) sfxSetStart();
+    sfxServeSetAt = -1e9;
+  }
   m.liveSet.status = 'running';
   m.liveSet.lastTickAt = Date.now();
   syncMatchPhase(m);
@@ -14018,6 +14026,7 @@ function confirmServeSide(m, side) {
   if (!m?.serveDuel || servePickerPhase) return;
   servePickerChosenSide = side;
   servePickerPhase = 'confirm';
+  if (!isMatchArchive(m)) { sfxServeSetAt = performance.now(); sfxSetStart(); }
   if (openMatchId === m.id) {
     if (!patchServePickerConfirm(side)) patchServePickerOverlay(m);
   } else {
@@ -19556,13 +19565,21 @@ async function renderShotGallery() {
   const all = shots.length && n === shots.length;
   root.classList.toggle('shot-gallery--select', shotSelectMode && !view);
   const close = '<button type="button" class="icon-btn" data-action="shot-gallery-close" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+  const pos = view ? shots.indexOf(view) : -1;
+  const slide = shotSlideFrom;
+  shotSlideFrom = 0;
   root.innerHTML = view ? `
-    <div class="shot-gallery__view">
+    <div class="shot-gallery__view" data-prev="${shots[pos - 1]?.id ?? ''}" data-next="${shots[pos + 1]?.id ?? ''}">
       <div class="shot-gallery__head">
         <button type="button" class="shot-gallery__back" data-action="shot-view-back">‹ Zrzuty</button>
-        ${close}
+        ${shots.length > 1 ? `<span class="shot-gallery__pos">${pos + 1} / ${shots.length}</span>` : ''}
+        ${close.replace('shot-gallery-close', 'shot-view-back').replace('aria-label="Zamknij"', 'aria-label="Wróć do zrzutów"')}
       </div>
-      <img class="shot-gallery__img" src="${url(view)}" alt="${escAttr(view.name)}">
+      <div class="shot-gallery__stage">
+        <img class="shot-gallery__img${slide ? ` shot-gallery__img--from-${slide > 0 ? 'right' : 'left'}` : ''}" src="${url(view)}" alt="${escAttr(view.name)}" draggable="false">
+        ${pos > 0 ? '<button type="button" class="shot-gallery__nav shot-gallery__nav--prev" data-action="shot-view-prev" aria-label="Poprzedni zrzut"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>' : ''}
+        ${pos < shots.length - 1 ? '<button type="button" class="shot-gallery__nav shot-gallery__nav--next" data-action="shot-view-next" aria-label="Następny zrzut"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>' : ''}
+      </div>
       <p class="shot-gallery__name">${escAttr(formatNotifRelativeTime(view.createdAt))}</p>
       ${renderShotTools(`data-shot-id="${view.id}"`)}
     </div>` : `
@@ -19639,6 +19656,7 @@ document.addEventListener('click', async e => {
     if (shotSuppressClick) { shotSuppressClick = false; return; }
     shotViewId = Number(a.dataset.shotId); void renderShotGallery(); return;
   }
+  if (act === 'shot-view-prev' || act === 'shot-view-next') { goShotView(act === 'shot-view-next' ? 1 : -1); return; }
   if (act === 'shot-view-back') { shotViewId = null; void renderShotGallery(); return; }
   if (act === 'shot-select-start') { shotSelectMode = true; shotSelected.clear(); void renderShotGallery(); return; }
   if (act === 'shot-select-cancel') { shotSelectMode = false; shotSelected.clear(); void renderShotGallery(); return; }
@@ -19675,6 +19693,56 @@ document.addEventListener('click', async e => {
     void renderShotGallery();
   }
 });
+
+/* v429: przewijanie powiększonych zrzutów w prawo i w lewo — palcem, strzałkami na ekranie albo klawiszami. */
+var shotSlideFrom = 0;
+function goShotView(dir) {
+  const v = document.querySelector('#shot-gallery .shot-gallery__view');
+  const id = v?.dataset[dir > 0 ? 'next' : 'prev'];
+  if (!id) return false;
+  shotSlideFrom = dir;
+  shotViewId = Number(id);
+  void renderShotGallery();
+  return true;
+}
+(() => {
+  let d = null;
+  document.addEventListener('pointerdown', e => {
+    const img = e.target.closest?.('#shot-gallery .shot-gallery__img');
+    d = img ? { img, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId } : null;
+  });
+  document.addEventListener('pointermove', e => {
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x;
+    if (!d.on) {
+      if (Math.abs(e.clientY - d.y) > 14 && Math.abs(e.clientY - d.y) > Math.abs(dx)) { d = null; return; }
+      if (Math.abs(dx) < 8) return;
+      d.on = true;
+      d.img.style.transition = 'none';
+    }
+    d.dx = dx;
+    const v = d.img.closest('.shot-gallery__view');
+    // na końcu listy zdjęcie stawia opór
+    const free = dx < 0 ? v?.dataset.next : v?.dataset.prev;
+    d.img.style.transform = `translateX(${free ? dx : dx * 0.25}px)`;
+  });
+  const end = e => {
+    if (!d || e.pointerId !== d.id) return;
+    const { img, dx, on } = d;
+    d = null;
+    if (!on) return;
+    if (e.type !== 'pointercancel' && Math.abs(dx) > 50 && goShotView(dx < 0 ? 1 : -1)) return;
+    img.style.transition = 'transform .2s ease';
+    img.style.transform = '';
+  };
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
+  document.addEventListener('keydown', e => {
+    if (!shotGalleryOpen || shotViewId == null) return;
+    if (e.key === 'ArrowRight') goShotView(1);
+    else if (e.key === 'ArrowLeft') goShotView(-1);
+  });
+})();
 
 // v396: przytrzymanie zrzutu w galerii = zaznaczanie (jak w centrum powiadomień)
 var shotSuppressClick = false;
