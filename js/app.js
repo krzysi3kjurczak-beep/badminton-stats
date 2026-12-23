@@ -13456,10 +13456,39 @@ function getLiveServer(m) {
   return ls.lastPt || ls.firstServer || null;
 }
 
+/** v452: na początku kolejnego seta przez chwilę dymek przy lotce: kto serwuje. Znika sam, po dotknięciu albo po pierwszym punkcie. */
+const SERVE_TIP_MS = 4000;
+function hideServeTip() {
+  document.getElementById('serve-tip')?.remove();
+}
+
+function showServeTip(m) {
+  hideServeTip();
+  const server = getLiveServer(m);
+  if (!server || m.liveSet.n < 2) return;
+  const wrap = document.querySelector(`.set-play__side[data-serve-side="${server}"] .set-play__avatar-wrap`);
+  if (!wrap) return;
+  const tip = document.createElement('div');
+  tip.id = 'serve-tip';
+  tip.className = `serve-tip${isMatchRefereeMode(m) ? ' serve-tip--referee' : ''}`;
+  tip.setAttribute('role', 'status');
+  tip.innerHTML = `<strong>Serwuje ${escAttr(formatTeam(server === 'A' ? m.teamA : m.teamB, getTeamMeta(m, server), m))}</strong><span>Wygrana w poprzednim secie</span>`;
+  document.body.appendChild(tip);
+  const r = wrap.getBoundingClientRect();
+  const w = tip.offsetWidth;
+  const left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left + r.width / 2 - w / 2));
+  tip.style.left = `${left}px`;
+  tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 10)}px`;
+  tip.style.setProperty('--tip-x', `${r.left + r.width / 2 - left}px`);
+  setTimeout(() => tip.remove(), SERVE_TIP_MS);
+}
+document.addEventListener('pointerdown', hideServeTip, true);
+
 const SERVE_MARK = () => `<span class="set-play__serve-mark">${renderShuttleIcon(22, 'shuttle-icon set-play__shuttle')}</span>`;
 
 /** Przenosi lotkę do strony serwującej bez rysowania widoku od nowa. */
 function updateServeMark(m) {
+  if (m.liveSet?.scoreA || m.liveSet?.scoreB) hideServeTip();
   const server = getLiveServer(m);
   document.querySelectorAll('.set-play__side[data-serve-side]').forEach(el => {
     const on = el.dataset.serveSide === server;
@@ -28198,6 +28227,7 @@ content?.addEventListener('click', async e => {
       assignNextSetServer(m);
       setPlayOpen = true;
       render();
+      setTimeout(() => { if (setPlayOpen && openMatchId === m.id) showServeTip(m); }, 350);
     }
     return;
   }
