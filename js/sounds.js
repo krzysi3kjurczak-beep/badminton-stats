@@ -6,7 +6,6 @@
  *   click  — klikanie: miękki klawisz przy guzikach i przełączniki
  *   ui     — akcje: sprzątanie, usuwanie, koperta, seria, migawka, błąd, kłódka, planowanie i dołączanie do gry, raport
  *   match  — mecz: gwizdki, punkt, cofnięcie, losowanie serwisu, start seta, lotka setowa
- *   alarm  — budzik na korcie: 5 minut przed końcem i na koniec czasu
  *   notif  — powiadomienia: dwie nuty, fanfara (złote), fortepian (bliska osoba), wysłanie reakcji
  */
 (function () {
@@ -16,12 +15,12 @@
     sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui', envelope: 'ui', join: 'ui', tourStep: 'ui', dice: 'ui', lock: 'ui', unlock: 'ui', plan: 'ui', joinGame: 'ui', report: 'ui',
     whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match', ratchet: 'match', shuttle: 'match', setPoint: 'match',
     ding: 'notif', cheer: 'notif', love: 'notif', react: 'notif',
-    courtWarn: 'alarm', courtEnd: 'alarm',
+    courtWarn: 'match', courtEnd: 'match', // v441: budzik na korcie razem z meczem
   };
   // najkrótsza przerwa między tym samym dźwiękiem (ms); zgniecenie nie zabrzmi drugi raz przy komunikacie „Usunięto…”
   const MIN_GAP = { ratchet: 25, crumple: 1500 };
   const lastByName = {};
-  const DEFAULTS = { on: true, click: true, ui: true, match: true, notif: true, alarm: true, vib: true };
+  const DEFAULTS = { on: true, click: true, ui: true, match: true, notif: true, vib: true };
   /**
    * v430: wibracje (ms: drganie, przerwa, drganie…) — osobny przełącznik, działają też przy wyciszonych dźwiękach.
    * Punkt i zwykłe kliknięcia celowo bez wibracji.
@@ -66,7 +65,7 @@
 
   /** Czy cokolwiek gra — do ikonki głośniczka (przekreślony, gdy wszystko wyłączone). */
   function anyOn() {
-    return !!settings.on && (settings.click || settings.ui || settings.match || settings.notif || settings.alarm);
+    return !!settings.on && (settings.click || settings.ui || settings.match || settings.notif);
   }
 
   function ensureCtx() {

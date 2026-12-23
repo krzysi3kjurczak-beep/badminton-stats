@@ -539,11 +539,10 @@ const SOUND_ON_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="non
 const SOUND_SOME_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/></svg>';
 const SOUND_OFF_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></svg>';
 const SOUND_GROUPS = [
-  { key: 'click', title: 'Klikanie', sub: 'Guziki, menu i przełączniki', sample: 'pop' },
-  { key: 'ui', title: 'Akcje', sub: 'Kosz, planowanie, dołączanie do gry, kłódka, błędy', sample: 'sweep' },
-  { key: 'match', title: 'Mecz', sub: 'Gwizdki, punkty, cofanie, lotka setowa', sample: 'point' },
+  { key: 'click', title: 'Klikanie', sub: 'Przyciski i menu', sample: 'pop' },
+  { key: 'ui', title: 'Akcje', sub: 'Gdy coś wyślesz, usuniesz lub zaplanujesz', sample: 'sweep' },
+  { key: 'match', title: 'Mecz', sub: 'Start, punkty, koniec meczu i budzik na korcie', sample: 'point' },
   { key: 'notif', title: 'Powiadomienia', sub: 'Nowe wiadomości, wygrane, serduszka od bliskich', sample: 'ding' },
-  { key: 'alarm', title: 'Budzik na korcie', sub: '5 minut przed końcem czasu i na koniec', sample: 'courtWarn' },
 ];
 
 function soundsAnyOn() {
@@ -572,16 +571,16 @@ function renderSoundPanelHtml() {
   const s = window.BadmintonSounds.getSettings();
   const row = (key, title, sub, on, disabled) => `
       <div class="sound-panel__row${disabled ? ' sound-panel__row--dim' : ''}">
-        <span class="sound-panel__text"><span class="sound-panel__title">${title}</span><span class="sound-panel__sub">${sub}</span></span>
+        <span class="sound-panel__text"><span class="sound-panel__title">${title}</span>${sub ? `<span class="sound-panel__sub">${sub}</span>` : ''}</span>
         <button class="ui-switch${on ? ' ui-switch--on' : ''}" data-action="sound-toggle" data-sound-key="${key}" type="button" role="switch" aria-checked="${on}" aria-label="${title}"><span class="ui-switch__knob"></span></button>
       </div>`;
   return `
     <div class="sound-panel__box" role="dialog" aria-label="Dźwięki">
-      <div class="sound-panel__master">${row('on', 'Wszystkie dźwięki', 'Włącza lub wycisza całą aplikację', !!s.on, false)}</div>
+      <div class="sound-panel__master">${row('on', 'Wszystkie dźwięki', '', !!s.on, false)}</div>
       <div class="sound-panel__groups">
         ${SOUND_GROUPS.map(g => row(g.key, g.title, g.sub, !!s[g.key], !s.on)).join('')}
       </div>
-      ${window.BadmintonSounds.canVibrate() ? `<div class="sound-panel__master sound-panel__master--vib">${row('vib', 'Wibracje', 'Krótkie drgnięcia przy ważniejszych zdarzeniach', !!s.vib, false)}</div>` : ''}
+      ${window.BadmintonSounds.canVibrate() ? `<div class="sound-panel__master sound-panel__master--vib">${row('vib', 'Wibracje', '', !!s.vib, false)}</div>` : ''}
     </div>`;
 }
 
