@@ -7550,8 +7550,35 @@ function teamNameFieldShowsClear(value, autoLabel = '') {
   return true;
 }
 
+/** v448: pola na nazwy zawijają długi tekst zamiast go ucinać. Wysokość liczy CSS (field-sizing), a w starszym Safari ta funkcja. */
+const NAME_AREA_AUTO = !!window.CSS?.supports?.('field-sizing', 'content');
+function fitNameArea(el) {
+  if (NAME_AREA_AUTO || !el?.offsetWidth) return;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+}
+if (!NAME_AREA_AUTO) {
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; document.querySelectorAll('.name-area').forEach(fitNameArea); });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+}
+document.addEventListener('input', e => {
+  if (!e.target.classList?.contains('name-area')) return;
+  if (/[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, ' ');
+  fitNameArea(e.target);
+}, true);
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || !e.target.classList?.contains('name-area')) return;
+  e.preventDefault(); // nazwa ma jeden akapit: Enter kończy pisanie
+  if (e.target.id !== 'guest-rename-input' && !e.target.matches('[data-team-guest-slot]')) e.target.blur();
+}, true);
+
 function updateTeamNameFieldChrome(input) {
   if (!input) return;
+  fitNameArea(input);
   const wrap = input.closest('.team-name-field');
   if (!wrap) return;
   const clearBtn = wrap.querySelector('.team-name-field__clear');
@@ -7579,16 +7606,20 @@ function renderTeamNameField({
   const autoAttr = autoLabel ? ` data-auto-label="${escAttr(autoLabel)}"` : '';
   return `
     <div class="team-name-field">
-      <input class="profile-card__input team-name-field__input"${inputId ? ` id="${inputId}"` : ''} type="text" placeholder="${escAttr(placeholder)}" value="${escAttr(value)}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}"${autoAttr} ${inputAttrs}>
+      <textarea class="name-area profile-card__input team-name-field__input"${inputId ? ` id="${inputId}"` : ''} placeholder="${escAttr(placeholder)}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}"${autoAttr} ${inputAttrs} rows="1" enterkeyhint="done">${escAttr(value)}</textarea>
       <button class="team-name-field__clear${showClear ? '' : ' team-name-field__clear--hidden'}" data-action="${clearAction}" ${clearAttrs} type="button" aria-label="Wyczyść nazwę">${TEAM_NAME_CLEAR_ICON}</button>
       <button class="team-name-field__dice" data-action="${diceAction}" ${diceAttrs} type="button" aria-label="Losuj nazwę drużyny">${DICE_ICON}</button>
     </div>`;
 }
 
+function isAutoTeamName(name, playerIds, draft = null) {
+  return String(name || '').trim().toLowerCase() === formatTeamLabel(playerIds || [], draft).trim().toLowerCase();
+}
+
 function getTeamDisplayLines(team, draft = null) {
-  const playersLabel = formatTeamLabel(team.playerIds, draft);
+  const playersLabel = team.playerIds.map(id => getPlayerNameForDraft(id, draft)).join(' & ');
   const name = team.name?.trim() || '';
-  const isAutoName = !name || name.toLowerCase() === playersLabel.toLowerCase();
+  const isAutoName = !name || isAutoTeamName(name, team.playerIds, draft);
   if (isAutoName) return { title: playersLabel, subtitle: null };
   return { title: name, subtitle: playersLabel };
 }
@@ -10193,7 +10224,7 @@ function renderPresentPicker(draft) {
   };
   const addTile = draft.presentGuestOpen
     ? `<div class="pick-tile pick-tile--add pick-tile--input">
-        <input class="profile-card__input" type="text" data-present-guest-input placeholder="Imię gościa" value="${escAttr(draft.presentGuestName || '')}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off">
+        <textarea class="name-area profile-card__input" data-present-guest-input placeholder="Imię gościa" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off" rows="1" enterkeyhint="done">${escAttr(draft.presentGuestName || '')}</textarea>
       </div>`
     : `<button type="button" class="pick-tile pick-tile--add" data-action="present-add-guest"><span class="pick-tile__plus">+</span><span class="pick-tile__name">Nowy gość</span></button>`;
   const enough = pool.length >= 4;
@@ -10291,7 +10322,7 @@ function renderNewMatchPlayersSection(draft) {
   const openSlot = ['a1', 'b1'].includes(draft.openPlayerPickerSlot) ? draft.openPlayerPickerSlot : null;
   const guestSlot = ['a1', 'b1'].includes(draft.guestSlot) ? draft.guestSlot : null;
   const tile = (slot, label) => `<div class="singles-slot"><span class="profile-card__label">${label}</span>${guestSlot === slot
-    ? `<div class="slot-tile slot-tile--guest"><input class="profile-card__input dropdown-picker__guest-input" type="text" data-new-match-guest-slot="${slot}" placeholder="Imię gościa" value="${escAttr(draft.guestName || '')}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off">${draft.guestError ? `<p class="new-match__error">${escAttr(draft.guestError)}</p>` : ''}</div>`
+    ? `<div class="slot-tile slot-tile--guest"><textarea class="name-area profile-card__input dropdown-picker__guest-input" data-new-match-guest-slot="${slot}" placeholder="Imię gościa" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off" rows="1" enterkeyhint="done">${escAttr(draft.guestName || '')}</textarea>${draft.guestError ? `<p class="new-match__error">${escAttr(draft.guestError)}</p>` : ''}</div>`
     : renderSlotTileButton(draft, slot)}</div>`;
   return `
     <div class="dropdown-picker tile-picker singles-picker" data-player-picker="singles">
@@ -10460,7 +10491,8 @@ function getPlayerName(id, m = null) {
 }
 
 function formatTeam(ids, meta, m = null) {
-  if (meta?.name?.trim()) return meta.name.trim();
+  // nazwa złożona z imion mogła zostać ucięta do 27 znaków: pokazujemy całe imiona
+  if (meta?.name?.trim() && !isAutoTeamName(meta.name, ids)) return meta.name.trim();
   return ids.map(id => getPlayerName(id, m)).join(' & ');
 }
 
@@ -11135,7 +11167,7 @@ function renderGuestRenameAdmin(player) {
   if (Number(guestRenameId) !== Number(player.id)) return '';
   return `
       <div class="guest-rename">
-        <input class="profile-card__input guest-rename__input" id="guest-rename-input" type="text" maxlength="40" value="${escAttr(player.displayName)}" aria-label="Nowe imię" autocomplete="off">
+        <textarea class="name-area profile-card__input guest-rename__input" id="guest-rename-input" maxlength="40" aria-label="Nowe imię" autocomplete="off" rows="1" enterkeyhint="done">${escAttr(player.displayName)}</textarea>
         <div class="guest-rename__btns">
           <button class="btn btn--outline" data-action="guest-rename-cancel" type="button">Anuluj</button>
           <button class="btn btn--admin" data-action="guest-rename-save" data-player-id="${player.id}" type="button">Zapisz</button>
@@ -18691,7 +18723,7 @@ function renderNewTeamPlayerSlot(draft, slot, label) {
     <div class="new-match__field">
       <label class="profile-card__label">${label}</label>
       ${isGuestMode ? `
-        <input class="profile-card__input dropdown-picker__guest-input" type="text" data-team-guest-slot="${slot}" placeholder="Imię gościa" value="${escAttr(draft.guestName)}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off">
+        <textarea class="name-area profile-card__input dropdown-picker__guest-input" data-team-guest-slot="${slot}" placeholder="Imię gościa" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off" rows="1" enterkeyhint="done">${escAttr(draft.guestName)}</textarea>
         ${draft.guestError ? `<p class="new-match__error">${escAttr(draft.guestError)}</p>` : ''}
       ` : renderPlayerPickerDropdown(draft, slot)}
     </div>`;
@@ -18911,7 +18943,7 @@ function renderDoublesTeamBlock(draft, side, label) {
   const slotTile = slot => {
     if (guestSlot === slot) {
       return `<div class="slot-tile slot-tile--guest">
-        <input class="profile-card__input dropdown-picker__guest-input" type="text" data-new-match-guest-slot="${slot}" placeholder="Imię gościa" value="${escAttr(draft.guestName || '')}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off">
+        <textarea class="name-area profile-card__input dropdown-picker__guest-input" data-new-match-guest-slot="${slot}" placeholder="Imię gościa" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off" rows="1" enterkeyhint="done">${escAttr(draft.guestName || '')}</textarea>
         ${draft.guestError ? `<p class="new-match__error">${escAttr(draft.guestError)}</p>` : ''}
       </div>`;
     }
@@ -19427,7 +19459,7 @@ function renderAddGuestSheet() {
         <h3 class="confirm-sheet__title">Nowy zawodnik gość</h3>
         <label class="confirm-sheet__field">
           <span class="confirm-sheet__label">Imię / nick</span>
-          <input class="profile-card__input" id="add-guest-name" type="text" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off" placeholder="Np. Kasia">
+          <textarea class="name-area profile-card__input" id="add-guest-name" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off" placeholder="Np. Kasia" rows="1" enterkeyhint="done"></textarea>
         </label>
         <div class="confirm-sheet__actions">
           <button class="btn btn--primary btn--full" data-action="confirm-add-guest" type="button">Dodaj gościa</button>
@@ -21555,7 +21587,7 @@ function openGuestRequest(id) {
           <button type="button" class="guest-request__kind${rename ? '' : ' guest-request__kind--on'}" data-action="guest-request-kind" data-kind="delete" aria-pressed="${!rename}">Usuń gościa</button>
         </div>
         ${rename
-          ? `<input id="guest-request-text" class="bug-report__text guest-request__name" type="text" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" placeholder="Nowa nazwa" autocomplete="off">`
+          ? `<textarea id="guest-request-text" class="name-area bug-report__text guest-request__name" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" placeholder="Nowa nazwa" autocomplete="off" rows="1" enterkeyhint="done"></textarea>`
           : `<textarea id="guest-request-text" class="bug-report__text" maxlength="${BUG_REPORT_MAX}" rows="3" placeholder="Dlaczego? (możesz pominąć)"></textarea>`}
         <button type="button" class="btn btn--primary btn--full bug-report__send${rename ? ' btn--disabled' : ''}" data-action="guest-request-send"${rename ? ' disabled' : ''}>Wyślij</button>
       </div>
@@ -22841,7 +22873,7 @@ function renderVenueMap() {
         </div>
         ${move ? '' : `
         <label class="profile-card__label" for="place-name">Nazwa miejsca</label>
-        <input class="profile-card__input" id="place-name" type="text" maxlength="60" autocomplete="off" placeholder="Np. Hala przy szkole" value="${escAttr(p.name)}">
+        <textarea class="name-area profile-card__input" id="place-name" maxlength="60" autocomplete="off" placeholder="Np. Hala przy szkole" rows="1" enterkeyhint="done">${escAttr(p.name)}</textarea>
         ${areVenueNotesOn() ? `<textarea class="profile-card__input place-notes" id="place-notes" rows="1" maxlength="${MAX_VENUE_NOTES_LEN}" aria-label="Uwagi" placeholder="Uwagi, np. kod do wejścia (możesz pominąć)"></textarea>` : ''}`}
         <div class="venue-map__btns">
           ${back ? '<button type="button" class="btn btn--outline" data-action="place-back">Wstecz</button>' : ''}
@@ -23673,7 +23705,7 @@ function renderAdminVenues() {
       return `
         <div class="admin-archive__item">
           <strong>Edytuj miejsce</strong>
-          <input class="profile-card__input" id="venue-name" type="text" maxlength="60" autocomplete="off" aria-label="Nazwa miejsca" value="${escAttr(v.name)}">
+          <textarea class="name-area profile-card__input" id="venue-name" maxlength="60" autocomplete="off" aria-label="Nazwa miejsca" rows="1" enterkeyhint="done">${escAttr(v.name)}</textarea>
           ${areVenueNotesOn() ? `<textarea class="profile-card__input place-notes" id="venue-notes" rows="2" maxlength="${MAX_VENUE_NOTES_LEN}" placeholder="Uwagi, np. kod do wejścia. Widzą je tylko zapisani na grę." aria-label="Uwagi">${escAttr(readVenueNotesCache()[v.id]?.text || '')}</textarea>` : ''}
           <div class="admin-archive__btns"><button class="admin-action" data-action="admin-venue-map" data-venue-id="${escAttr(v.id)}" type="button">${PLACE_ICON}Lokalizacja</button></div>
           <div class="admin-archive__btns">
@@ -24971,7 +25003,7 @@ function renderProfile() {
           </div>
         </div>
         <label class="profile-card__label profile-card__label--name" for="display-name">Imię wyświetlane</label>
-        <input class="profile-card__input" id="display-name" type="text" value="${escAttr(player.displayName)}" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="name">
+        <textarea class="name-area profile-card__input" id="display-name" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="name" rows="1" enterkeyhint="done">${escAttr(player.displayName)}</textarea>
         <p class="profile-card__field-error" id="display-name-error" hidden></p>
         <button class="btn btn--secondary btn--full" id="save-name-btn" data-action="save-name" type="button" disabled>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>

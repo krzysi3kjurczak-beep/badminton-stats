@@ -10745,3 +10745,25 @@ body.test-mode .top-bar { border-bottom-color: #fbbf24; }
 .pick-dialog .court-chips { margin-bottom: 16px; }
 .plan-picker__panel--dialog .btn--full { flex-shrink: 0; }
 .plan-picker__panel--dialog .btn--full + .btn--full, .plan-picker__panel--dialog .place-back { margin-top: 10px; }
+
+/* v448: pola na nazwy rosną w dół, zamiast ucinać tekst */
+.name-area { display: block; resize: none; overflow: hidden; field-sizing: content; width: 100%; box-sizing: border-box; line-height: 1.35; overflow-wrap: anywhere; }
+.guest-request__name.name-area { min-height: 46px; }
+
+/* v448: nazwy zawodników i drużyn zawijają się wszędzie, zamiast kończyć się na „…” */
+.match-board__names, .match-board--card .match-board__names--card, .match-board--card .match-board__names--team, .match-board--card .match-board__names--xlong, .match-board--lg .match-board__names--xlong,
+.leaderboard__who, .h2h-hero__name, .h2h-sticky__name, .match-hero__name, .serve-picker__name,
+.season-record__sub, .series-strip__name,
+.match-filters__people .dropdown-picker__label, .match-filters__places, .score-pick__name, .admin-del-pick__name, .admin-person__text strong,
+.personal-notify__tile > span:not(.personal-notify__check) {
+  display: block; white-space: normal; overflow: visible; text-overflow: clip; -webkit-line-clamp: unset; line-clamp: unset; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto;
+}
+.admin-del-pick__name { display: flex; }
+.set-play__side-name { overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }
+/* lista graczy przy dniu i serii to tylko skrót: najwyżej dwie linie */
+.match-day__meta, .match-season__meta, .match-series__meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: 1.3; }
+/* długie imiona w singlu: zdjęcie nad imieniem, wtedy imię ma całą szerokość */
+.match-board--card.match-board--singles:has(.match-board__names--long, .match-board__names--xlong) .match-board__side-inner { flex-direction: column; justify-content: center; }
+.match-board--card.match-board--singles:has(.match-board__names--long, .match-board__names--xlong) .match-card__avatars { order: -1; }
+.match-board--card.match-board--singles:has(.match-board__names--long, .match-board__names--xlong) .match-board__names { max-width: 100%; text-align: center; }
+.player-card .player-card__members { max-height: none; height: auto; overflow: visible; display: block; -webkit-line-clamp: unset; line-clamp: unset; overflow-wrap: anywhere; }
