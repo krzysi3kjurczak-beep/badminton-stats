@@ -10372,7 +10372,7 @@ body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: 
 .sound-panel__row--dim { opacity: 0.45; }
 .sound-panel__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sound-panel__title { font-weight: 700; font-size: 0.92rem; color: var(--text-primary); }
-.sound-panel__sub { font-size: 0.74rem; color: var(--text-muted); }
+.sound-panel__sub { font-size: 0.76rem; line-height: 1.35; color: var(--text-secondary); }
 
 /* v428: zaznaczanie meczów i planów jak w galerii — zielona obwódka zamiast znacznika, akcje ikonami */
 .match-card.match-card--selectable:not(.match-card--compact) { padding-left: 16px; }
