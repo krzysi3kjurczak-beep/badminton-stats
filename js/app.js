@@ -26107,8 +26107,8 @@ const APP_TOUR_STEPS = [
   },
   {
     shuttle: true,
-    title: 'Kto teraz serwuje?',
-    text: 'Ten, kto zdobył punkt. Lotka przy zdjęciu pokaże Ci, czyja kolej.',
+    title: 'Kto serwuje?',
+    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nLotka przy zdjęciu zawsze pokaże Ci, czyja kolej.',
   },
   {
     target: '.bottom-nav__item[data-tab="players"]',
@@ -26163,14 +26163,14 @@ let appTourOnly = null;
 
 /* v434: po aktualizacji wracający użytkownik widzi krótki samouczek samych nowości (raz na urządzenie).
    Przy następnych nowościach: zmień NEWS_ID i kroki. */
-const NEWS_ID = '449';
+const NEWS_ID = '451';
 const NEWS_KEY = 'badminton-news-seen';
 const NEWS_STEPS = [
   {
-    since: 449,
+    since: 451,
     shuttle: true,
-    title: 'Kto teraz serwuje?',
-    text: 'Ten, kto zdobył punkt. Lotka przy zdjęciu pokaże Ci, czyja kolej.',
+    title: 'Kto serwuje?',
+    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nLotka przy zdjęciu zawsze pokaże Ci, czyja kolej.',
   },
   {
     since: 438,

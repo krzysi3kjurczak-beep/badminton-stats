@@ -10737,3 +10737,4 @@ body.test-mode .top-bar { border-bottom-color: #fbbf24; }
 @keyframes serve-mark-in { from { opacity: 0; transform: translateY(-14px) scale(.6); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .set-play__serve-mark--in { animation: none; } }
 .app-tour__shuttle { display: block; margin: 2px 0 8px; line-height: 0; }
+.app-tour__text { white-space: pre-line; }
