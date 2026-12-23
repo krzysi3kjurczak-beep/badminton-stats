@@ -10739,3 +10739,9 @@ body.test-mode .top-bar { border-bottom-color: #fbbf24; }
 .admin-test--on strong { color: #fbbf24; }
 .admin-test .ui-switch--on { border-color: #fbbf24; background: rgba(251, 191, 36, .28); }
 .admin-test .ui-switch--on .ui-switch__knob { background: #fbbf24; }
+
+/* v447: okna wyboru — równe odstępy, guziki się nie stykają */
+.pick-dialog .plan-picker__head { min-height: 32px; margin-bottom: 14px; }
+.pick-dialog .court-chips { margin-bottom: 16px; }
+.plan-picker__panel--dialog .btn--full { flex-shrink: 0; }
+.plan-picker__panel--dialog .btn--full + .btn--full, .plan-picker__panel--dialog .place-back { margin-top: 10px; }
