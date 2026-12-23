@@ -13535,7 +13535,7 @@ const TRASH_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" 
 const ARCHIVE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="5" rx="1"/><path d="M4.5 9v10a1 1 0 001 1h13a1 1 0 001-1V9M10 13h4"/></svg>`;
 const CANCEL_SET_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10h7a4 4 0 014 4v0a4 4 0 01-4 4H5"/><path d="M7 6L3 10l4 4"/></svg>`;
 function renderShuttleIcon(size = 16, className = 'shuttle-icon') {
-  return `<img class="${className}" src="icons/shuttlecock.png" width="${size}" height="${size}" alt="" aria-hidden="true" decoding="async">`;
+  return `<img class="${className}" src="icons/shuttlecock.png?v=450" width="${size}" height="${size}" alt="" aria-hidden="true" decoding="async">`;
 }
 
 function isSetLive(m, setN) {
@@ -26107,8 +26107,8 @@ const APP_TOUR_STEPS = [
   },
   {
     shuttle: true,
-    title: 'Lotka pokazuje, kto serwuje',
-    text: 'Zasada jest prosta: kto wygrał wymianę, ten serwuje. Lotka przy zdjęciu po każdym punkcie sama przeskakuje do tej strony. Kolejny set zaczyna ten, kto wygrał poprzedni.',
+    title: 'Kto teraz serwuje?',
+    text: 'Ten, kto zdobył punkt. Lotka przy zdjęciu pokaże Ci, czyja kolej.',
   },
   {
     target: '.bottom-nav__item[data-tab="players"]',
@@ -26169,8 +26169,8 @@ const NEWS_STEPS = [
   {
     since: 449,
     shuttle: true,
-    title: 'Nowość: lotka pokazuje, kto serwuje',
-    text: 'Zasada jest prosta: kto wygrał wymianę, ten serwuje. Lotka przy zdjęciu po każdym punkcie sama przeskakuje do tej strony. Kolejny set zaczyna ten, kto wygrał poprzedni.',
+    title: 'Kto teraz serwuje?',
+    text: 'Ten, kto zdobył punkt. Lotka przy zdjęciu pokaże Ci, czyja kolej.',
   },
   {
     since: 438,
