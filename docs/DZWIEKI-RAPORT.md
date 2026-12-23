@@ -1,5 +1,7 @@
 # Dźwięki w aplikacji: raport (v427, 23.12.2026)
 
+> **Od v438 dźwięki są prawdziwymi nagraniami, a nie syntezą.** Opis poniżej dotyczy starszych wersji. Aktualna lista grup jest na początku `js/sounds.js`, a źródła nagrań w `DZWIEKI-LICENCJE.md`.
+
 ## Najważniejsze w skrócie
 - Dźwięki działają od wersji **v427**.
 - **Supabase nie jest obciążone w ogóle.** Dźwięki nie są plikami, które trzeba pobierać. Telefon „gra” je sam (Web Audio API, wbudowane w każdą przeglądarkę). Nie ma ruchu do sieci, nie ma ruchu do Supabase, a licencje nie są potrzebne.

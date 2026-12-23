@@ -39,13 +39,40 @@ function nextNotifId(notifs: { id?: number }[]) {
   return notifs.reduce((max, n) => Math.max(max, n.id || 0), 0) + 1;
 }
 
-function formatPlanWhen(iso: string) {
+// v438: serwer liczy czas w UTC — bez strefy powiadomienie podawało godzinę o 1–2 za wczesną
+const TIME_ZONE = "Europe/Warsaw";
+
+function formatPlanWhen(iso: string, endIso = "") {
   try {
-    const d = new Date(iso);
-    return d.toLocaleString("pl-PL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const when = new Date(iso).toLocaleString("pl-PL", { timeZone: TIME_ZONE, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const end = Date.parse(endIso) > Date.parse(iso)
+      ? new Date(endIso).toLocaleTimeString("pl-PL", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" })
+      : "";
+    return end ? `${when}–${end}` : when;
   } catch {
     return "";
   }
+}
+
+// Miejsca wpisane na stałe (PLAN_VENUES w js/app.js); resztę i zmiany nazw daje payload.venues
+const BUILT_IN_VENUES: Record<string, string> = {
+  "csr-gdansk": "Centrum Sportów Rakietowych Gdańsk",
+  "kbwg": "Klub Badmintona w Garnizonie",
+  "sport-park-przymorze": "Sport Park Przymorze",
+};
+
+function venueName(id: string, venues: { id?: string; name?: string }[]) {
+  return venues.find((v) => v?.id === id && v.name)?.name || BUILT_IN_VENUES[id] || "";
+}
+
+const WINDOWS = [
+  { key: "24h", type: "plan_reminder_24h", ms: 24 * 60 * 60 * 1000, tolerance: 30 * 60 * 1000 },
+  { key: "2h", type: "plan_reminder_2h", ms: 2 * 60 * 60 * 1000, tolerance: 15 * 60 * 1000 },
+];
+
+function inWindow(at: number, now: number, w: { ms: number; tolerance: number }) {
+  const delta = at - now;
+  return delta <= w.ms + w.tolerance && delta >= w.ms - w.tolerance;
 }
 
 function reminderCopy(type: string, when: string, venue: string) {
@@ -75,6 +102,24 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     );
 
+    // v438: najpierw same plany (kilka kB). Całą ligę czytamy tylko wtedy, gdy zbliża się jakaś gra — zadanie działa co 15 minut.
+    const { data: quick, error: quickErr } = await sb
+      .from("league_state")
+      .select("plans:payload->plannedSessions")
+      .eq("league_id", leagueId)
+      .maybeSingle();
+    if (quickErr) throw new Error(quickErr.message);
+    const plans = (Array.isArray(quick?.plans) ? quick.plans : []) as Record<string, unknown>[];
+    const soon = plans.some((p) => {
+      const at = Date.parse(String(p.scheduledAt || ""));
+      return (p.status === "open" || p.status === "started") && WINDOWS.some((w) => inWindow(at, Date.now(), w));
+    });
+    if (!soon) {
+      return new Response(JSON.stringify({ sent: 0, reminders: 0 }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const { data: row, error } = await sb
       .from("league_state")
       .select("payload")
@@ -85,6 +130,7 @@ Deno.serve(async (req) => {
     const payload = (row?.payload || {}) as Record<string, unknown>;
     const plannedSessions = (Array.isArray(payload.plannedSessions) ? payload.plannedSessions : []) as Record<string, unknown>[];
     const planNotifications = (Array.isArray(payload.planNotifications) ? payload.planNotifications : []) as Record<string, unknown>[];
+    const venues = (Array.isArray(payload.venues) ? payload.venues : []) as { id?: string; name?: string }[];
     const pushSubscriptions = (payload.pushSubscriptions || {}) as Record<string, unknown>;
     const players = (Array.isArray(payload.players) ? payload.players : []) as { id: number; isGuest?: boolean; notificationPrefs?: Record<string, unknown> }[];
 
@@ -127,19 +173,13 @@ Deno.serve(async (req) => {
       const reminderSent = (session.reminderSent || { "24h": [], "2h": [] }) as Record<string, number[]>;
       session.reminderSent = reminderSent;
 
-      const when = formatPlanWhen(String(session.scheduledAt || ""));
-      const venue = String(session.placeId || "");
+      const when = formatPlanWhen(String(session.scheduledAt || ""), String(session.endsAt || ""));
+      const venue = venueName(String(session.placeId || ""), venues);
       const token = String(session.token || "");
       const sessionId = Number(session.id);
 
-      const windows = [
-        { key: "24h", type: "plan_reminder_24h", ms: 24 * 60 * 60 * 1000, tolerance: 30 * 60 * 1000 },
-        { key: "2h", type: "plan_reminder_2h", ms: 2 * 60 * 60 * 1000, tolerance: 15 * 60 * 1000 },
-      ];
-
-      for (const w of windows) {
-        const delta = at - now;
-        if (delta > w.ms + w.tolerance || delta < w.ms - w.tolerance) continue;
+      for (const w of WINDOWS) {
+        if (!inWindow(at, now, w)) continue;
         const sentList = reminderSent[w.key] || [];
         const pending = notifiable.filter((pid) => !sentList.includes(pid));
         if (!pending.length) continue;

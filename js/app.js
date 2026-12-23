@@ -401,7 +401,7 @@ function isRefereeUiLocked(m) {
   return isMatchActive(match) && !isMatchEditMode(match);
 }
 
-/* ===== v427: dźwięki (js/sounds.js — generowane w przeglądarce, bez plików i bez Supabase) ===== */
+/* ===== v427/v438: dźwięki (js/sounds.js + nagrania w js/sound-data.js, bez Supabase) ===== */
 let sfxSetStartKey = '';
 let sfxMatchEndAt = 0;
 let sfxServeSetAt = -1e9; // v429: kiedy zabrzmiał start seta przy ustaleniu serwisu
@@ -409,7 +409,7 @@ let sfxServeSetAt = -1e9; // v429: kiedy zabrzmiał start seta przy ustaleniu se
 /** v429: start seta — gwizdek, a zaraz po jego końcu lotka. Gra w chwili ustalenia serwisu, a bez losowania od razu na starcie. */
 function sfxSetStart() {
   sfx('whistle');
-  sfx('shuttle', { delay: 0.55 });
+  sfx('shuttle', { delay: 0.7 });
 }
 
 function sfx(name, opts) {
@@ -436,6 +436,7 @@ document.addEventListener('click', e => {
   const named = SFX_BY_ACTION[el.dataset?.action];
   if (named === 'none') return;
   if (named) { sfx(named); return; }
+  if (el.getAttribute('role') === 'switch') { sfx(el.getAttribute('aria-checked') === 'true' ? 'toggleOff' : 'toggleOn'); return; }
   // pop po obsłudze kliknięcia — jeśli akcja zagrała własny dźwięk, pop się nie dubluje
   setTimeout(() => sfx('pop'), 0);
 }, true);
@@ -538,10 +539,11 @@ const SOUND_ON_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="non
 const SOUND_SOME_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/></svg>';
 const SOUND_OFF_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></svg>';
 const SOUND_GROUPS = [
-  { key: 'click', title: 'Klikanie', sub: '', sample: 'pop' },
-  { key: 'ui', title: 'Akcje', sub: 'Sprzątanie, usuwanie, zrzut', sample: 'sweep' },
-  { key: 'match', title: 'Mecz', sub: 'Gwizdki seta i meczu, punkty', sample: 'whistleDouble' },
-  { key: 'notif', title: 'Powiadomienia', sub: 'Dzwonek, wiwat, serduszka', sample: 'cheer' },
+  { key: 'click', title: 'Klikanie', sample: 'pop' },
+  { key: 'ui', title: 'Akcje', sample: 'sweep' },
+  { key: 'match', title: 'Mecz', sample: 'point' },
+  { key: 'notif', title: 'Powiadomienia', sample: 'ding' },
+  { key: 'alarm', title: 'Budzik na korcie', sample: 'courtWarn' },
 ];
 
 function soundsAnyOn() {
@@ -568,18 +570,18 @@ function getSoundLevel() {
 
 function renderSoundPanelHtml() {
   const s = window.BadmintonSounds.getSettings();
-  const row = (key, title, sub, on, disabled) => `
+  const row = (key, title, on, disabled) => `
       <div class="sound-panel__row${disabled ? ' sound-panel__row--dim' : ''}">
-        <span class="sound-panel__text"><span class="sound-panel__title">${title}</span>${sub ? `<span class="sound-panel__sub">${sub}</span>` : ''}</span>
+        <span class="sound-panel__text"><span class="sound-panel__title">${title}</span></span>
         <button class="ui-switch${on ? ' ui-switch--on' : ''}" data-action="sound-toggle" data-sound-key="${key}" type="button" role="switch" aria-checked="${on}" aria-label="${title}"><span class="ui-switch__knob"></span></button>
       </div>`;
   return `
     <div class="sound-panel__box" role="dialog" aria-label="Dźwięki">
-      <div class="sound-panel__master">${row('on', 'Wszystkie dźwięki', '', !!s.on, false)}</div>
+      <div class="sound-panel__master">${row('on', 'Wszystkie dźwięki', !!s.on, false)}</div>
       <div class="sound-panel__groups">
-        ${SOUND_GROUPS.map(g => row(g.key, g.title, g.sub, !!s[g.key], !s.on)).join('')}
+        ${SOUND_GROUPS.map(g => row(g.key, g.title, !!s[g.key], !s.on)).join('')}
       </div>
-      ${window.BadmintonSounds.canVibrate() ? `<div class="sound-panel__master sound-panel__master--vib">${row('vib', 'Wibracje', '', !!s.vib, false)}</div>` : ''}
+      ${window.BadmintonSounds.canVibrate() ? `<div class="sound-panel__master sound-panel__master--vib">${row('vib', 'Wibracje', !!s.vib, false)}</div>` : ''}
     </div>`;
 }
 
@@ -3364,9 +3366,10 @@ function formatPlanWhen(session) {
   if (!session?.scheduledAt) return 'Termin do ustalenia';
   const d = new Date(session.scheduledAt);
   if (Number.isNaN(d.getTime())) return 'Termin do ustalenia';
-  return d.toLocaleString('pl-PL', {
+  const end = getPlanEndMs(session);
+  return `${d.toLocaleString('pl-PL', {
     day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  });
+  })}${end ? `–${hhmm(end)}` : ''}`;
 }
 
 function isPlannedSessionOrganizer(session) {
@@ -3420,6 +3423,7 @@ async function startMatchFromPlan(session) {
   const draft = newMatchDefault();
   draft.fromPlanId = session.id;
   if (getPlanVenue(session.placeId)) draft.placeId = session.placeId;
+  if (getPlanEndMs(session) > Date.now() + 60000) draft.court = { on: true, time: hhmm(getPlanEndMs(session)) };
   draft.type = session.defaultFormat;
   draft.presentIds = [...session.pool];
   if (draft.type === 'doubles') {
@@ -3483,6 +3487,7 @@ function newPlannedSessionDefault() {
   return {
     date: dateToLocalIso(tomorrow),
     time: '18:00',
+    endTime: '19:00',
     placeId: getUsualPlaceId(),
     format: 'doubles',
     notes: '',
@@ -3499,6 +3504,8 @@ function syncNewPlannedDraftFromDom() {
   const notesEl = document.getElementById('new-plan-notes');
   if (dateEl) newPlannedDraft.date = dateEl.value;
   if (timeEl) newPlannedDraft.time = timeEl.value;
+  const endEl = document.getElementById('new-plan-end');
+  if (endEl) newPlannedDraft.endTime = endEl.value;
   if (placeEl) newPlannedDraft.placeId = placeEl.value;
   if (notesEl) newPlannedDraft.notes = notesEl.value;
 }
@@ -3540,6 +3547,7 @@ function createPlannedSessionFromDraft() {
     token: crypto.randomUUID(),
     createdByPlayerId: userSession.playerId,
     scheduledAt: scheduledAt.toISOString(),
+    endsAt: planEndFromDraft(scheduledAt, draft.endTime),
     placeId: draft.placeId || getPlanVenues()[0].id,
     defaultFormat: format,
     court: '',
@@ -3555,6 +3563,7 @@ function createPlannedSessionFromDraft() {
   newPlannedDraft = null;
   openPlannedSessionId = session.id;
   saveState();
+  sfx('plan');
   // v365: każdy z kontem od razu dostaje zaproszenie
   const sent = sendPlanInAppInvites(session, players.filter(p => !p.isGuest).map(p => p.id));
   render();
@@ -3605,6 +3614,7 @@ function plannedSessionEditDefault(session) {
   return {
     date: Number.isNaN(d.getTime()) ? todayIso() : dateToLocalIso(d),
     time: Number.isNaN(d.getTime()) ? '18:00' : `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    endTime: getPlanEndMs(session) ? hhmm(getPlanEndMs(session)) : '',
     placeId: session.placeId || getPlanVenues()[0].id,
     format: session.defaultFormat === 'doubles' ? 'doubles' : 'singles',
     dateError: '',
@@ -3619,13 +3629,15 @@ function syncPlanEditDraftFromDom() {
   const placeEl = document.getElementById('plan-edit-place');
   if (dateEl) planEditDraft.date = dateEl.value;
   if (timeEl) planEditDraft.time = timeEl.value;
+  const endEl = document.getElementById('plan-edit-end');
+  if (endEl) planEditDraft.endTime = endEl.value;
   if (placeEl) planEditDraft.placeId = placeEl.value;
 }
 
 function savePlannedSessionEdit(sessionId) {
   const session = getPlannedSession(sessionId);
   if (!session || !canManagePlannedSession(session) || !isPlanOpen(session)) return;
-  const prevWhen = session.scheduledAt;
+  const prevWhen = `${session.scheduledAt}|${session.endsAt || ''}`;
   const prevPlace = session.placeId;
   syncPlanEditDraftFromDom();
   const draft = planEditDraft;
@@ -3649,12 +3661,13 @@ function savePlannedSessionEdit(sessionId) {
   draft.timeError = '';
   const format = draft.format === 'doubles' ? 'doubles' : 'singles';
   session.scheduledAt = scheduledAt.toISOString();
+  session.endsAt = planEndFromDraft(scheduledAt, draft.endTime);
   session.placeId = draft.placeId || getPlanVenues()[0].id;
   session.defaultFormat = format;
   touchPlannedSessionUpdated(session);
   planEditOpen = false;
   planEditDraft = null;
-  if (prevWhen !== session.scheduledAt || prevPlace !== session.placeId) {
+  if (prevWhen !== `${session.scheduledAt}|${session.endsAt || ''}` || prevPlace !== session.placeId) {
     notifyPlanUpdated(session, userSession.playerId);
   }
   saveState();
@@ -4302,7 +4315,7 @@ function sendPersonalReaction(notifId, kind = 'heart') {
   n.reaction = kind;
   n.reactedAt = Date.now();
   n.reactClosedAt = n.reactedAt;
-  sfx('love');
+  sfx('react');
   if (!isNotifRead(n)) n.readAt = n.reactedAt;
   queueLeagueNotification({
     playerIds: [n.fromPlayerId], type: 'personal_reaction', matchId: n.matchId, fromPlayerId: userSession.playerId,
@@ -5115,7 +5128,7 @@ function getPlanNotificationCopy(n) {
   }
   if (n.type === 'plan_leave') {
     return {
-      title: 'Opuścił zaplanowaną grę',
+      title: 'Ktoś się wypisał',
       body: `${joinName} opuścił/a grę${whenSuffix}`,
       bannerHtml: `<strong>${escAttr(joinName)}</strong> opuścił/a zaplanowaną grę · ${escAttr(when)}`,
     };
@@ -5710,7 +5723,7 @@ function showNotifFloatingBanner(notif) {
   const notifSfx = GOLD_NOTIF_TYPES.includes(notif.type) ? 'cheer' : isPersonalNotifType(notif.type) ? 'love' : 'ding';
   // po podwójnym gwizdku końca meczu wiwat chwilę później (nie nakładają się)
   const sinceEnd = performance.now() - sfxMatchEndAt;
-  if (sinceEnd < 1000) setTimeout(() => sfx(notifSfx), 1000 - sinceEnd); else sfx(notifSfx);
+  if (sinceEnd < 1500) setTimeout(() => sfx(notifSfx), 1500 - sinceEnd); else sfx(notifSfx);
   const copy = getPlanNotificationCopy(notif);
   dismissNotifFloat();
   const el = document.createElement('button');
@@ -6149,6 +6162,7 @@ function openPlanNotification(notifId) {
     else appAlert(String(n.meta?.text || ''), 'admin', `Wiadomość od ${escAttr(getPlayerName(n.fromPlayerId))}`);
     return;
   } else if (n.type === 'monthly_summary' || n.type === 'yearly_summary') {
+    sfx('report');
     currentTab = 'stats';
     openMatchId = null;
     openPlannedSessionId = null;
@@ -6659,7 +6673,7 @@ function getPlanCalendarEvent(session) {
   return {
     title: `Badminton (${session.defaultFormat === 'doubles' ? 'debel' : 'singiel'})`,
     start,
-    end: new Date(start.getTime() + PLAN_EVENT_MS),
+    end: new Date(getPlanEndMs(session) || start.getTime() + PLAN_EVENT_MS),
     location: [getPlanVenue(session.placeId)?.mapsQuery || getPlanVenueName(session.placeId), session.court ? `kort ${session.court}` : ''].filter(Boolean).join(', '),
     details: [
       main.length ? `Grają: ${names(main)}` : '',
@@ -6833,12 +6847,13 @@ function promptDeletePlannedSession(session) {
 
 function planDateParts(session) {
   const d = new Date(session.scheduledAt);
-  if (Number.isNaN(d.getTime())) return { time: '–', day: 'Termin do ustalenia', rel: '' };
+  if (Number.isNaN(d.getTime())) return { time: '–', day: 'Termin do ustalenia', rel: '', end: '', dur: '' };
   const iso = dateToLocalIso(d);
   const diff = Math.round((Date.parse(`${iso}T12:00:00`) - Date.parse(`${todayIso()}T12:00:00`)) / 86400000);
   const rel = diff === 0 ? 'dziś' : diff === 1 ? 'jutro' : diff > 1 ? `za ${diff} dni` : '';
   const pad = n => String(n).padStart(2, '0');
-  return { time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, day: formatDate(iso), rel };
+  const end = getPlanEndMs(session); // v438
+  return { time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, day: formatDate(iso), rel, end: end ? hhmm(end) : '', dur: end ? formatHours(end - d.getTime()) : '' };
 }
 
 function renderPlanPeople(session) {
@@ -6895,8 +6910,8 @@ function renderPlannedSessionDetail(session) {
       <div class="back-bar"><button class="back-btn" data-action="plan-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Zaplanowane</button></div>
       <section class="profile-card plan-hero">
         <div class="plan-hero__top">
-          <span class="plan-hero__time">${when.time}</span>
-          <span class="plan-hero__day"><strong>${escAttr(when.day)}</strong><span>${[when.rel, session.defaultFormat === 'doubles' ? 'debel' : 'singiel'].filter(Boolean).join(' · ')}</span></span>
+          <span class="plan-hero__time">${when.time}${when.end ? `<small>do ${when.end}</small>` : ''}</span>
+          <span class="plan-hero__day"><strong>${escAttr(when.day)}</strong><span>${[when.rel, session.defaultFormat === 'doubles' ? 'debel' : 'singiel', when.dur].filter(Boolean).join(' · ')}</span></span>
         </div>
         ${renderPlanInfoRows(session)}
         <p class="plan-hero__by">Organizuje ${escAttr(getPlayerName(session.createdByPlayerId) || 'organizator')}</p>
@@ -6924,7 +6939,7 @@ function renderPlannedSessionCard(session) {
     <div class="plan-card${mine ? ' plan-card--mine' : ''}${selectable ? ' plan-card--selectable' : ''}${selected ? ' plan-card--selected' : ''}${ctxOpen ? ' plan-card--ctx' : ''}" data-action="open-planned-session" data-session-id="${session.id}" role="button" tabindex="0"${selectable ? ` aria-pressed="${selected}"` : ''}>
       ${ctxOpen ? renderPlanCtxActions(session.id) : ''}
       <div class="plan-card__head">
-        <span class="plan-card__time">${when.time}</span>
+        <span class="plan-card__time">${when.time}${when.end ? ` <small>do ${when.end}</small>` : ''}</span>
         <span class="plan-card__day"><strong>${escAttr(when.day)}</strong>${when.rel ? `<span>${when.rel}</span>` : ''}</span>
         ${session.startedMatchId ? '<span class="plan-card__tag">Rozpoczęty</span>' : mine ? '<span class="plan-card__tag">Grasz</span>' : ''}
       </div>
@@ -6965,7 +6980,7 @@ function renderNewPlannedForm() {
           <h2 class="new-match__title">Zaplanuj grę</h2>
 
           ${renderPlanDateField({ id: 'new-plan-date', label: 'Data', value: draft.date, error: draft.dateError })}
-          ${renderPlanField({ id: 'new-plan-time', label: 'Godzina', type: 'time', value: draft.time, icon: CLOCK_ICON, error: draft.timeError })}
+          ${renderPlanTimes('new-plan', draft)}
           ${renderPlanPlaceField('new-plan-place', draft.placeId, 'plan-new')}
           ${renderPlanFormatToggle(draft, 'set-plan-format')}
           ${renderPlanNotesField('new-plan-notes', draft.notes)}
@@ -6989,7 +7004,7 @@ function renderPlanEditForm(session) {
           <h2 class="new-match__title">Edytuj planowanie</h2>
 
           ${renderPlanDateField({ id: 'plan-edit-date', label: 'Data', value: draft.date, error: draft.dateError })}
-          ${renderPlanField({ id: 'plan-edit-time', label: 'Godzina', type: 'time', value: draft.time, icon: CLOCK_ICON, error: draft.timeError })}
+          ${renderPlanTimes('plan-edit', draft)}
           ${renderPlanPlaceField('plan-edit-place', draft.placeId, 'plan-edit')}
           ${renderPlanFormatToggle(draft, 'set-plan-edit-format')}
 
@@ -8862,6 +8877,36 @@ function analyzeSetLog(m, s, side) {
   return r;
 }
 
+/** v438: komu brakuje jednego punktu do seta (przy 20:20 w secie do 15 — obu stronom). */
+function getSetShuttleSides(m, a, b) {
+  const target = getMatchSetPoints(m);
+  if (isSetComplete(a, b, target)) return [];
+  return [isSetComplete(a + 1, b, target) && 'A', isSetComplete(a, b + 1, target) && 'B'].filter(Boolean);
+}
+
+/** v438: lotki setowe w trwającym secie, razem z tą, która właśnie się zaczyna. */
+function getLiveSetShuttles(m) {
+  const ls = m?.liveSet;
+  const now = ls ? getSetShuttleSides(m, ls.scoreA || 0, ls.scoreB || 0) : [];
+  const n = { A: now.includes('A') ? 1 : 0, B: now.includes('B') ? 1 : 0 };
+  const row = ls && m.sets?.find(x => x.n === ls.n);
+  if (typeof row?.pts === 'string' && !row.pbpBad) {
+    let a = 0;
+    let b = 0;
+    for (const ch of row.pts) {
+      getSetShuttleSides(m, a, b).forEach(x => { n[x] += 1; });
+      if (ch === 'A') a += 1; else b += 1;
+    }
+  }
+  return { now, n };
+}
+
+function renderSetShuttleTag(m, side) {
+  const { now, n } = getLiveSetShuttles(m);
+  const on = now.includes(side);
+  return `<span class="set-play__shuttle-tag${on ? ' set-play__shuttle-tag--on' : ''}" data-shuttle-tag="${side}">${on ? `Lotka setowa${n[side] > 1 ? ` nr ${n[side]}` : ''}` : n[side] ? `Lotki setowe: ${n[side]}` : ''}</span>`;
+}
+
 function hasPointLog(m) {
   return (m.sets || []).some(s => getSetPointLog(m, s));
 }
@@ -8873,7 +8918,31 @@ function computeMatchPbpSide(m, side) {
   return finalizeParticipantStats(raw);
 }
 
+/**
+ * v438: lotki meczowe = lotki setowe w ostatnim secie strony, której wygrany set dawał wygraną w meczu.
+ * Mecz nie ma z góry ustalonej liczby setów, więc wiadomo to dopiero po zakończeniu; przy jednym secie byłyby tym samym co setowe.
+ */
+function getMatchShuttles(m, side) {
+  if (m.status !== 'finished') return null;
+  const done = (m.sets || []).filter(s => s.status === 'finished').sort((x, y) => x.n - y.n);
+  if (done.length < 2) return null;
+  const r = analyzeSetLog(m, done.pop(), side);
+  if (!r) return null;
+  let mine = 0;
+  let opp = 0;
+  done.forEach(s => { if (s.scoreA !== s.scoreB) { if ((s.scoreA > s.scoreB) === (side === 'A')) mine += 1; else opp += 1; } });
+  return mine + 1 > opp ? r.setPoints : 0;
+}
+
 function accumulatePbpForSide(raw, m, side) {
+  const setsBefore = raw.pbpSets;
+  accumulatePbpSets(raw, m, side);
+  if (raw.pbpSets > setsBefore) raw.pbpMatches += 1;
+  const ms = getMatchShuttles(m, side);
+  if (ms != null) { raw.pbpMatchEnds += 1; raw.pbpMatchPoints += ms; }
+}
+
+function accumulatePbpSets(raw, m, side) {
   (m.sets || []).forEach(s => {
     const r = analyzeSetLog(m, s, side);
     if (!r) return;
@@ -8893,7 +8962,27 @@ function accumulatePbpForSide(raw, m, side) {
 
 const COMEBACK_MIN = 3; // mniejsza strata to zwykła wymiana punktów
 
-function pbpStatRows(st, team = false) {
+function shuttleStatRows(st, averages = false) {
+  const avg = (n, of) => Math.round((n / of) * 10) / 10;
+  const rows = [];
+  if (st.pbpSetPoints > 0) {
+    rows.push(['Lotki setowe', st.pbpSetPoints]);
+    if (averages) rows.push(['Lotki setowe na set', avg(st.pbpSetPoints, st.pbpSets)], ['Lotki setowe na mecz', avg(st.pbpSetPoints, st.pbpMatches)]);
+  }
+  if (st.pbpSetPointsSaved > 0) rows.push(['Obronione lotki setowe', st.pbpSetPointsSaved]);
+  if (st.pbpMatchPoints > 0) {
+    rows.push(['Lotki meczowe', st.pbpMatchPoints]);
+    if (averages) rows.push(['Lotki meczowe na mecz', avg(st.pbpMatchPoints, st.pbpMatchEnds)]);
+  }
+  return rows;
+}
+
+/** Druga strona nie miała żadnej lotki setowej → 0, a nie kreska. */
+function missingStatValue(label) {
+  return /lotki/i.test(label) ? 0 : '—';
+}
+
+function pbpStatRows(st, team = false, { ownShuttles = false } = {}) {
   if (!st?.pbpSets) return [];
   const rows = [
     ['Najdłuższa seria punktów', st.pbpBestStreak],
@@ -8901,8 +8990,8 @@ function pbpStatRows(st, team = false) {
   if (st.pbpBestComeback >= COMEBACK_MIN) rows.push(['Odrobiona strata', `${st.pbpBestComeback} pkt`]);
   if (st.pbpServeRate != null) rows.push(['Punkty przy swoim serwisie', `${st.pbpServeRate}%`]);
   if (st.pbpRecvRate != null) rows.push([team ? 'Punkty przy serwisie rywali' : 'Punkty przy serwisie rywala', `${st.pbpRecvRate}%`]);
-  rows.push(['Lotki setowe', st.pbpSetPoints]);
-  rows.push(['Obronione lotki setowe', st.pbpSetPointsSaved]);
+  // v438: tylko gdy były; w profilu mają własną grupę ze średnimi
+  if (!ownShuttles) shuttleStatRows(st).forEach(r => rows.push(r));
   if (st.pbpAvgPointSec) rows.push(['Średni czas punktu', `${st.pbpAvgPointSec} s`]);
   return rows;
 }
@@ -8920,7 +9009,7 @@ function renderMatchPbpBlock(m) {
   const rowsB = pbpStatRows(b, team);
   const AVG = 'Średni czas punktu';
   const labels = [...new Set([...rowsA, ...rowsB].map(r => r[0]))].filter(l => l !== AVG);
-  const val = (rows, l) => rows.find(r => r[0] === l)?.[1] ?? '—';
+  const val = (rows, l) => rows.find(r => r[0] === l)?.[1] ?? missingStatValue(l);
   const avg = val(rowsA, AVG);
   return `
         <div class="info-divider"></div>
@@ -8941,8 +9030,8 @@ function renderSetPbpRows(m, set) {
   return `<div class="info-stats set-detail__bars">
     ${renderInfoStatRow('Najdłuższa seria punktów', a.streak, b.streak)}
     ${Math.max(a.comeback, b.comeback) >= COMEBACK_MIN ? renderInfoStatRow('Odrobiona strata', a.comeback ? `${a.comeback} pkt` : '—', b.comeback ? `${b.comeback} pkt` : '—', null, 'match-side') : ''}
-    ${renderInfoStatRow('Lotki setowe', a.setPoints, b.setPoints)}
-    ${renderInfoStatRow('Obronione lotki setowe', a.setPointsSaved, b.setPointsSaved)}
+    ${a.setPoints || b.setPoints ? renderInfoStatRow('Lotki setowe', a.setPoints, b.setPoints) : ''}
+    ${a.setPointsSaved || b.setPointsSaved ? renderInfoStatRow('Obronione lotki setowe', a.setPointsSaved, b.setPointsSaved) : ''}
   </div>
   ${a.playSec ? `<div class="info-match-rows"><div class="info-match-row"><span>Średni czas punktu</span><strong class="info-match-row__val">${Math.round(a.playSec / a.points)} s</strong></div></div>` : ''}`;
 }
@@ -8974,6 +9063,9 @@ function createParticipantStatsShell() {
     pbpRecvWon: 0,
     pbpSetPoints: 0,
     pbpSetPointsSaved: 0,
+    pbpMatches: 0,
+    pbpMatchEnds: 0,
+    pbpMatchPoints: 0,
   };
 }
 
@@ -9665,6 +9757,7 @@ function createMatchFromRotationDraft() {
     rotationFromMatchId: source.id,
     rotationSessionId: seriesId,
     ...(getMatchPlaceId(source) ? { placeId: getMatchPlaceId(source) } : {}),
+    ...(getCourtAlarm(source)?.at ? { courtAlarm: { ...getCourtAlarm(source) } } : {}),
     createdByPlayerId: userSession.playerId ?? null,
     matchClock: { elapsedSec: 0, status: 'idle', lastTickAt: null, startedAt: null },
     warmupStartedAt: Date.now(),
@@ -9871,6 +9964,7 @@ function updateNewMatchDateUI() {
     submitBtn.textContent = date < todayIso() ? 'Dodaj mecz archiwalny' : 'Rozpocznij mecz';
   }
   updateNewMatchPlaceUI();
+  updateNewMatchCourtUI();
   if (toggleBtn) toggleBtn.setAttribute('aria-expanded', draft.calendarOpen ? 'true' : 'false');
   if (calendar) calendar.classList.toggle('date-calendar--hidden', !draft.calendarOpen);
   if (draft.calendarOpen) refreshCalendarDOM(draft);
@@ -12774,7 +12868,11 @@ const STAT_HELP_TEXTS = {
   'Punkty przy swoim serwisie': 'Jaki procent wymian wygrano, gdy serwowała ta strona.',
   'Punkty przy serwisie rywala': 'Jaki procent wymian wygrano, gdy serwował rywal.',
   'Punkty przy serwisie rywali': 'Jaki procent wymian wygrano, gdy serwowali rywale.',
-  'Lotki setowe': 'Ile razy brakowało jednego punktu do wygrania seta.',
+  'Lotki setowe': 'Ile razy brakowało jednego punktu do wygrania seta. Każda kolejna wymiana przy takim wyniku to następna lotka setowa.',
+  'Lotki setowe na set': 'Średnio w secie liczonym na żywo.',
+  'Lotki setowe na mecz': 'Średnio w meczu liczonym na żywo.',
+  'Lotki meczowe': 'Ile razy brakowało jednego punktu do wygrania całego meczu. Liczone w ostatnim secie meczów, które miały co najmniej dwa sety.',
+  'Lotki meczowe na mecz': 'Średnio w meczu z co najmniej dwoma setami, w którym ostatni set był liczony na żywo.',
   'Obronione lotki setowe': 'Ile razy rywalowi brakowało jednego punktu do seta, a ten punkt zdobyła ta strona.',
   'Średni czas punktu': 'Ile średnio trwa jedna wymiana razem z chwilą do następnego serwisu.',
   'Skuteczność meczów': 'Jaki procent meczów wygrano. Np. 6 z 10 to 60%.',
@@ -13297,6 +13395,7 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
         </div>
         <span class="set-play__side-name">${name}</span>
       </div>
+      ${value !== undefined ? '' : renderSetShuttleTag(m, side)}
       <div class="set-play__score-row">
         <label class="set-play__field${scoreReadonly ? ' set-play__field--readonly' : ' set-play__field--pick'}"${scoreReadonly ? '' : ` data-action="open-score-pick" data-side="${side}"`}>
           <input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="${getSetPointsCap(getMatchSetPoints(m))}" value="${score ?? ''}" placeholder="–" inputmode="none" readonly tabindex="-1" aria-label="Punkty — ${name}">
@@ -14092,9 +14191,9 @@ function renderInfoStatRow(label, valA, valB, help = null, scope = null) {
   return `
     <div class="info-stat">
       <div class="info-stat__head">
-        <span class="info-stat__val">${valA}</span>
+        <span class="info-stat__val">${fmtStat(valA)}</span>
         <span class="info-stat__label"><span class="info-stat__label-text">${label}</span>${helpHtml}</span>
-        <span class="info-stat__val info-stat__val--right">${valB}</span>
+        <span class="info-stat__val info-stat__val--right">${fmtStat(valB)}</span>
       </div>
       ${pct ? '' : `<div class="info-stat__bar${hasFill ? '' : ' info-stat__bar--empty'}" aria-hidden="true">`}
         ${hasFill ? `
@@ -14132,7 +14231,7 @@ function renderSetSummaryRows(m, set) {
   if (tempo) {
     rows.push(`<div class="info-match-row info-match-row--help">
             <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp(`tempo-set-${set.n}`, 'Ile punktów (obu stron razem) padało w minucie gry w tym secie.', 'Tempo (pkt/min)')}</span>
-            <strong class="info-match-row__val">${tempo}</strong>
+            <strong class="info-match-row__val">${fmtStat(tempo)}</strong>
           </div>`);
   }
   if (deuce) rows.push('<div class="info-match-row"><span>Na przewagi</span><strong class="info-match-row__val">Tak</strong></div>');
@@ -14175,9 +14274,9 @@ function renderMatchInfoPanel(m) {
           ${showTiming ? `<div class="info-match-row"><span>Średni czas przerwy</span><strong class="info-match-row__val" id="info-stat-avg-break">${match.avgBreakDur ? formatSportClock(match.avgBreakDur) : '—'}</strong></div>` : ''}
           ${hasFinishedSets(m) ? `<div class="info-match-row info-match-row--help">
             <span class="info-match-row__label">Tempo (pkt/min)${renderStatHelp('tempo-match', 'Ile punktów (obu stron razem) padało w minucie gry, bez przerw.', 'Tempo (pkt/min)')}</span>
-            <strong class="info-match-row__val">${match.tempo}</strong>
+            <strong class="info-match-row__val">${fmtStat(match.tempo)}</strong>
           </div>
-          <div class="info-match-row"><span>Średnio punktów w secie</span><strong class="info-match-row__val">${match.avgPtsPerSet}</strong></div>
+          <div class="info-match-row"><span>Średnio punktów w secie</span><strong class="info-match-row__val">${fmtStat(match.avgPtsPerSet)}</strong></div>
           <div class="info-match-row info-match-row--help">
             <span class="info-match-row__label">Sety na przewagi${renderStatHelp('deuce-match', STAT_HELP_TEXTS['Sety na przewagi'], 'Sety na przewagi')}</span>
             <strong class="info-match-row__val">${match.deuceSets}</strong>
@@ -15205,6 +15304,8 @@ function adjustLiveScore(m, side, delta) {
   }
   touchMatchUpdated(m);
   if (delta > 0 && tryAutoFinishLiveSetIfComplete(m)) return;
+  // v438: następna wymiana może skończyć seta (lotka setowa) — za każdym razem, także przy kolejnych
+  if (delta > 0 && !isMatchArchive(m) && getSetShuttleSides(m, m.liveSet.scoreA, m.liveSet.scoreB).length) setTimeout(() => sfx('setPoint'), 250);
   saveState({ immediatePush: true });
   updateSetPlayDOM(m, { scoresOnly: true });
 }
@@ -16506,6 +16607,7 @@ function updateSetPlayDOM(m, opts = {}) {
   const ls = m.liveSet;
   if (!ls) return;
   updateLiveScoresDOM(m);
+  document.querySelectorAll('[data-shuttle-tag]').forEach(el => { el.outerHTML = renderSetShuttleTag(m, el.dataset.shuttleTag); });
   updateSetPlayClock(m);
   const clockWrap = document.querySelector('.set-play__clock-wrap');
   if (clockWrap) {
@@ -16594,6 +16696,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
           <div class="set-play__clock" id="set-play-clock">${formatSportClock(getLiveSetElapsed(m))}</div>
           ${renderSetClockControls(m, readonly)}
         </div>
+        ${renderCourtChip(m)}
 
         <div class="set-play__live-score">
           ${renderSetPlaySide(m, 'A', { inputId: 'set-score-a', plusAction: readonly ? null : 'score-a-plus', readonly })}
@@ -17242,6 +17345,7 @@ function finalizeMatch(rawM, { deferNotify = false } = {}) {
   if (deferNotify) {
     m.notifyDeferred = true;
   } else if (seriesId != null) {
+    if (getCourtAlarm(m)?.at) m.courtAlarm = { at: 0, upd: Date.now() }; // v438: „Zakończ grę” kończy też czas na korcie
     notifySeriesFinished(seriesId);
   } else {
     notifyMatchFinished(m);
@@ -17297,7 +17401,7 @@ function formatWinsRecord(count) {
 
 function renderStatBox(value, label, action = '') {
   const labelText = typeof label === 'function' ? label(value) : label;
-  const inner = `<div class="stat-box__value">${value}</div><div class="stat-box__label">${labelText}</div>`;
+  const inner = `<div class="stat-box__value">${fmtStat(value)}</div><div class="stat-box__label">${labelText}</div>`;
   return action
     ? `<button class="stat-box stat-box--link" data-action="${action}" type="button">${inner}</button>`
     : `<div class="stat-box">${inner}</div>`;
@@ -17738,7 +17842,9 @@ function renderParticipantStatsRows(stats, { formatView = 'combined', team = fal
       ['Sety wygrane bez pierwszego serwisu', stats.serveWinsNoShuttle],
     ],
   }];
-  if (stats.pbpSets > 0) flow.push({ title: 'Punkt po punkcie', note: pbpSectionNote(stats.pbpSets), rows: pbpStatRows(stats, rivals) });
+  if (stats.pbpSets > 0) flow.push({ title: 'Punkt po punkcie', note: pbpSectionNote(stats.pbpSets), rows: pbpStatRows(stats, rivals, { ownShuttles: true }) });
+  const shuttleRows = shuttleStatRows(stats, true);
+  if (shuttleRows.length) flow.push({ title: 'Lotki setowe i meczowe', rows: shuttleRows });
 
   // v372: strony przesuwane w bok zamiast jednej długiej listy; bez setów na żywo „Serwis” idzie do punktów
   const pages = flow.length > 1
@@ -17922,7 +18028,7 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, separate = false }
     const rowsA = pbpStatRows(a, rivals);
     const rowsB = pbpStatRows(b, rivals);
     const labels = [...new Set([...rowsA, ...rowsB].map(r => r[0]))].filter(l => l !== 'Średni czas punktu');
-    const val = (rows, l) => rows.find(r => r[0] === l)?.[1] ?? '—';
+    const val = (rows, l) => rows.find(r => r[0] === l)?.[1] ?? missingStatValue(l);
     sections.push({
       title: 'Punkt po punkcie',
       note: pbpSectionNote(Math.max(a.pbpSets, b.pbpSets)),
@@ -18697,6 +18803,7 @@ function renderNewMatchForm() {
           </div>
 
           ${renderNewMatchPlace(draft)}
+          ${renderNewMatchCourt(draft)}
 
           <p class="profile-card__label">Typ meczu</p>
           <div class="new-match__type-toggle" id="new-match-type-toggle">
@@ -18758,6 +18865,8 @@ function createMatchFromDraft() {
     showToast('Wybierz miejsce gry', 'info');
     return;
   }
+  const courtEnd = readDraftCourtEnd(draft); // v438: budzik na korcie
+  if (courtEnd == null) return;
   const isDoubles = draft.type === 'doubles';
   const teamA = isDoubles ? [draft.slots.a1, draft.slots.a2] : [draft.slots.a1];
   const teamB = isDoubles ? [draft.slots.b1, draft.slots.b2] : [draft.slots.b1];
@@ -18822,6 +18931,7 @@ function createMatchFromDraft() {
     createdAt: Date.now(),
     createdByPlayerId: userSession.playerId ?? null,
     placeId: draft.placeId,
+    ...(courtEnd ? { courtAlarm: { at: courtEnd, upd: Date.now() } } : {}),
   };
   if (draft.type === 'doubles' && draft.presentIds?.length) {
     match.presentIds = normalizePresentIds(draft.presentIds, [...teamA, ...teamB]);
@@ -18934,10 +19044,15 @@ function renderPlayers() {
   `;
 }
 
+/** v438: ułamki po polsku i zawsze tak samo — 8,5 i 15, a nie 8.5 i 15.0. */
+function fmtStat(v) {
+  return /^\d+\.\d+$/.test(String(v)) ? String(Number(v)).replace('.', ',') : v;
+}
+
 function renderPlayerStatRow(label, value, scope = 'participant') {
   const help = getStatHelp(label, scope);
   const helpHtml = help ? renderStatHelp(help.id, help.text, help.title) : '';
-  return `<div class="player-stat-row"><span class="player-stat-row__label"><span class="player-stat-row__label-text">${label}</span>${helpHtml}</span><strong class="player-stat-row__value">${value}</strong></div>`;
+  return `<div class="player-stat-row"><span class="player-stat-row__label"><span class="player-stat-row__label-text">${label}</span>${helpHtml}</span><strong class="player-stat-row__value">${fmtStat(value)}</strong></div>`;
 }
 
 function saveTeamProfile(teamId) {
@@ -22343,6 +22458,7 @@ function renderMatchWhere(m) {
   return `
     <div class="match-detail__date match-where">
       <span class="match-where__row">${CALENDAR_ICON}<span>${escAttr(when)}</span></span>${place}
+      <span class="court-row" data-court-row="${m.id}">${renderCourtRow(m)}</span>
     </div>`;
 }
 
@@ -22400,6 +22516,408 @@ function renderPlanningGate(tabs) {
 function syncPlanGateHint() {
   profileBtn?.classList.toggle('top-bar__avatar-btn--hint', !!document.querySelector('.plan-gate'));
 }
+
+/* ===== v438: budzik na korcie =====
+   `match.courtAlarm = { at, upd }` (at = koniec czasu w ms, 0 = wyłączony). W serii liczy się najnowszy wpis, więc zmiana działa dla całej gry.
+   Odlicza sam telefon: dzwoni u grających i sędziego, gdy aplikacja jest na ekranie. Bez Supabase poza zwykłym zapisem meczu. */
+const COURT_WARN_MS = 5 * 60 * 1000;
+const COURT_LEFT_MS = 15 * 60 * 1000;
+const COURT_GRACE_MS = 15 * 60 * 1000;
+const COURT_LATE_MS = 90 * 1000;
+const COURT_FIRED_KEY = 'badminton-court-fired';
+const COURT_RINGS = 3;
+let courtEditId = null;
+let courtRing = null;
+
+function hhmm(ms) {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Najbliższa pełna godzina albo wpół. */
+function roundHalfHour(ms) {
+  const half = 30 * 60 * 1000;
+  return Math.round(ms / half) * half;
+}
+
+/** „21:30” → chwila dziś (albo jutro, gdy gramy po północy). null = już minęło. */
+function courtTimeToMs(time) {
+  if (!/^\d\d:\d\d$/.test(time || '')) return null;
+  const d = new Date();
+  d.setHours(Number(time.slice(0, 2)), Number(time.slice(3)), 0, 0);
+  if (d.getTime() <= Date.now()) {
+    if (Date.now() - d.getTime() < 6 * 60 * 60 * 1000) return null;
+    d.setDate(d.getDate() + 1);
+  }
+  return d.getTime();
+}
+
+function formatHours(ms) {
+  const h = Math.round(ms / 360000) / 10;
+  const min = Math.round(ms / 60000);
+  if (min < 60 || min % 30) return min < 60 ? `${min} min` : `${Math.floor(min / 60)} godz. ${min % 60} min`;
+  return `${String(h).replace('.', ',')} godz.`;
+}
+
+function getCourtGroup(m) {
+  const sid = resolveMatchSeriesId(m);
+  const members = sid != null ? getMatchSeriesMembers(sid) : [];
+  return members.length ? members : [m];
+}
+
+function getCourtAlarm(m) {
+  return getCourtGroup(m).map(x => x.courtAlarm).filter(Boolean).sort((a, b) => (b.upd || 0) - (a.upd || 0))[0] || null;
+}
+
+function getCourtLatest(m) {
+  return [...getCourtGroup(m)].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || b.id - a.id)[0];
+}
+
+/** Budzik działa, dopóki trwa mecz (singiel) albo gra w debla — po meczu debla jeszcze 15 minut, bo zwykle gra się dalej. */
+function getLiveCourtEnd(m) {
+  if (!m || isMatchArchive(m)) return 0;
+  const at = getCourtAlarm(m)?.at || 0;
+  if (!at) return 0;
+  const last = getCourtLatest(m);
+  if (last.status === 'active') return at;
+  return isDoublesMatch(last) && last.finishedAt && Date.now() - last.finishedAt < COURT_GRACE_MS ? at : 0;
+}
+
+function hearsCourtAlarm(m) {
+  const ref = getRefereeSession();
+  const group = getCourtGroup(m);
+  if (ref && group.some(x => Number(x.id) === Number(ref.matchId))) return true;
+  const me = Number(userSession.playerId);
+  if (!me || !userSession.loggedIn || isSpectatorReadOnly()) return false;
+  return group.some(x => Number(x.refereePlayerId) === me || [...getMatchPlayerIds(x), ...(x.presentIds || [])].map(Number).includes(me));
+}
+
+/** Budziki, które mają zadzwonić na tym telefonie. */
+function getMyCourtAlarms() {
+  const now = Date.now();
+  const seen = new Set();
+  return matches.filter(m => (m.courtAlarm?.at || 0) > now - COURT_LATE_MS).map(getCourtLatest).filter(m => {
+    if (seen.has(m.id)) return false;
+    seen.add(m.id);
+    return hearsCourtAlarm(m);
+  }).map(m => ({ m, at: getLiveCourtEnd(m) })).filter(x => x.at);
+}
+
+function setCourtAlarm(m, at) {
+  const last = getCourtLatest(m);
+  last.courtAlarm = { at: at || 0, upd: Date.now() };
+  touchMatchUpdated(last);
+  saveState({ immediatePush: true });
+}
+
+/** Podpowiedź w nowym meczu: trwający budzik tej ekipy, a bez niego „za godzinę”. */
+function newMatchCourtDefault() {
+  const running = getMyCourtAlarms().map(x => x.at).filter(at => at > Date.now() + 60000)[0];
+  const at = running || Math.max(roundHalfHour(Date.now() + 60 * 60 * 1000), Date.now() + COURT_WARN_MS);
+  return { on: true, time: hhmm(at) };
+}
+
+function getDraftCourt(draft) {
+  if (!draft.court) draft.court = newMatchCourtDefault();
+  return draft.court;
+}
+
+function renderHourChips(attr, active) {
+  return `<div class="court-chips">${[1, 1.5, 2].map(h => `<button type="button" class="court-chip${active === h ? ' court-chip--on' : ''}" ${attr} data-hours="${h}">${formatHours(h * 3600000)}</button>`).join('')}</div>`;
+}
+
+function renderNewMatchCourt(draft) {
+  if (draft.date && draft.date < todayIso()) return '<div id="new-match-court"></div>';
+  const c = getDraftCourt(draft);
+  const at = c.on ? courtTimeToMs(c.time) : null;
+  const base = roundHalfHour(Date.now());
+  const active = at ? [1, 1.5, 2].find(h => Math.abs(at - base - h * 3600000) < 60000) : null;
+  return `
+    <div class="court-box" id="new-match-court">
+      <div class="court-box__head">
+        <span class="profile-card__label">Przypomnij o końcu czasu na korcie</span>
+        ${renderUiSwitch({ on: c.on, action: 'court-toggle', label: 'Przypomnij o końcu czasu' })}
+      </div>
+      ${c.on ? `
+      <div class="plan-field">
+        <span class="plan-field__icon" aria-hidden="true">${CLOCK_ICON}</span>
+        <input class="plan-field__input" type="time" id="new-match-court-time" value="${escAttr(c.time)}" aria-label="Godzina końca">
+      </div>
+      ${renderHourChips('data-action="court-hours"', active)}
+      ${c.error ? `<p class="new-match__error">${escAttr(c.error)}</p>` : ''}` : ''}
+    </div>`;
+}
+
+function updateNewMatchCourtUI() {
+  const el = document.getElementById('new-match-court');
+  if (el && newMatchDraft) el.outerHTML = renderNewMatchCourt(newMatchDraft);
+}
+
+/** Zwraca chwilę końca, 0 = bez budzika, null = błąd pokazany w formularzu. */
+function readDraftCourtEnd(draft) {
+  if (draft.date < todayIso()) return 0;
+  const c = getDraftCourt(draft);
+  if (!c.on) return 0;
+  const at = courtTimeToMs(c.time);
+  c.error = at ? '' : c.time ? 'Ta godzina już minęła' : 'Podaj godzinę końca';
+  if (at) return at;
+  updateNewMatchCourtUI();
+  document.getElementById('new-match-court')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  return null;
+}
+
+/* ---------- planowanie: do której gramy ---------- */
+
+function planEndFromDraft(start, time) {
+  if (!/^\d\d:\d\d$/.test(time || '')) return null;
+  const end = new Date(start);
+  end.setHours(Number(time.slice(0, 2)), Number(time.slice(3)), 0, 0);
+  if (end <= start) end.setDate(end.getDate() + 1); // gramy przez północ
+  return end.toISOString();
+}
+
+function getPlanEndMs(session) {
+  const t = Date.parse(session?.endsAt || '');
+  return t > Date.parse(session?.scheduledAt || '') ? t : 0;
+}
+
+function minutesOf(time) {
+  return /^\d\d:\d\d$/.test(time || '') ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) : null;
+}
+
+function addMinutes(time, min) {
+  const t = (((minutesOf(time) || 0) + min) % 1440 + 1440) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+}
+
+function planDuration(start, end) {
+  const a = minutesOf(start);
+  const b = minutesOf(end);
+  return a == null || b == null ? null : ((b - a) % 1440 + 1440) % 1440 || 1440;
+}
+
+function renderPlanTimes(prefix, draft) {
+  const dur = planDuration(draft.time, draft.endTime);
+  const field = (id, label, value) => `
+      <div>
+        <label class="profile-card__label" for="${id}">${label}</label>
+        <div class="plan-field">
+          <span class="plan-field__icon" aria-hidden="true">${CLOCK_ICON}</span>
+          <input class="plan-field__input" type="time" id="${id}" value="${escAttr(value || '')}">
+        </div>
+      </div>`;
+  return `
+    <div class="plan-times" data-plan-times="${prefix}">
+      <div class="plan-times__row">
+        ${field(`${prefix}-time`, 'Od', draft.time)}
+        ${field(`${prefix}-end`, 'Do', draft.endTime)}
+      </div>
+      ${renderHourChips(`data-action="plan-hours" data-prefix="${prefix}"`, dur ? dur / 60 : null)}
+      ${draft.timeError ? `<p class="new-match__error">${escAttr(draft.timeError)}</p>` : ''}
+    </div>`;
+}
+
+function getPlanDraftFor(prefix) {
+  return prefix === 'new-plan' ? newPlannedDraft : planEditDraft;
+}
+
+document.addEventListener('change', e => {
+  const m = /^(new-plan|plan-edit)-(time|end)$/.exec(e.target.id || '');
+  if (m) {
+    const draft = getPlanDraftFor(m[1]);
+    if (!draft) return;
+    if (m[2] === 'time') {
+      // zmiana początku zachowuje długość gry
+      const dur = planDuration(draft.time, draft.endTime);
+      draft.time = e.target.value;
+      if (dur && draft.time) draft.endTime = addMinutes(draft.time, dur);
+    } else draft.endTime = e.target.value;
+    draft.timeError = '';
+    document.querySelector(`[data-plan-times="${m[1]}"]`).outerHTML = renderPlanTimes(m[1], draft);
+  } else if (e.target.id === 'new-match-court-time' && newMatchDraft) {
+    Object.assign(getDraftCourt(newMatchDraft), { time: e.target.value, error: '' });
+    updateNewMatchCourtUI();
+  }
+});
+
+/* ---------- widok w meczu ---------- */
+
+function formatCourtLeft(at) {
+  const min = Math.ceil((at - Date.now()) / 60000);
+  return min > 0 ? `Do końca ${min} min` : 'Koniec czasu';
+}
+
+function renderCourtChip(m) {
+  const at = getLiveCourtEnd(m);
+  const left = at - Date.now();
+  const on = at && left < COURT_LEFT_MS && left > -COURT_GRACE_MS;
+  return `<span class="court-chip-live${left < COURT_WARN_MS ? ' court-chip-live--soon' : ''}" data-court-chip="${m.id}"${on ? '' : ' hidden'}>${on ? `${CLOCK_ICON}<span>${formatCourtLeft(at)}</span>` : ''}</span>`;
+}
+
+function renderCourtRow(m) {
+  const at = getLiveCourtEnd(m);
+  const last = getCourtLatest(m);
+  const can = canEditMatch(last) && !isRefereeUiLocked(m);
+  if (!at) {
+    return can && Number(last.id) === Number(m.id) && isMatchLiveActive(m)
+      ? `<button type="button" class="match-where__change" data-action="court-edit" data-match-id="${m.id}">+ Ustaw koniec czasu</button>` : '';
+  }
+  const left = at - Date.now();
+  const text = left < COURT_LEFT_MS ? `${formatCourtLeft(at)} (${hhmm(at)})` : `Kort do ${hhmm(at)}`;
+  const row = `${CLOCK_ICON}<span>${text}</span>`;
+  return `${can ? `<button type="button" class="match-where__row match-where__place" data-action="court-edit" data-match-id="${m.id}" aria-label="Zmień koniec czasu: ${text}">${row}</button>` : `<span class="match-where__row">${row}</span>`}
+      ${can && last.status !== 'active' ? `<button type="button" class="match-where__change" data-action="court-stop" data-match-id="${m.id}">Kończymy granie</button>` : ''}`;
+}
+
+function renderCourtEdit(m) {
+  const at = getLiveCourtEnd(m);
+  const time = hhmm(at > Date.now() ? at : Math.max(roundHalfHour(Date.now() + 3600000), Date.now() + COURT_WARN_MS));
+  return `
+    <div class="plan-picker plan-picker--center pick-dialog" role="dialog" aria-label="Koniec czasu na korcie">
+      <button type="button" class="plan-picker__backdrop" data-action="court-edit-close" aria-label="Zamknij"></button>
+      <div class="plan-picker__panel plan-picker__panel--dialog plan-overlay-glass">
+        <button class="match-info-glass__close" data-action="court-edit-close" type="button" aria-label="Zamknij">${PLAN_OVERLAY_CLOSE}</button>
+        <div class="plan-picker__head"><strong>Do której macie kort?</strong></div>
+        <div class="plan-field">
+          <span class="plan-field__icon" aria-hidden="true">${CLOCK_ICON}</span>
+          <input class="plan-field__input" type="time" id="court-edit-time" value="${time}" aria-label="Godzina końca">
+        </div>
+        <div class="court-chips">${[[15, '+15 min'], [30, '+30 min'], [60, '+1 godz.']].map(([n, l]) => `<button type="button" class="court-chip" data-action="court-add" data-min="${n}">${l}</button>`).join('')}</div>
+        <button type="button" class="btn btn--primary btn--full" data-action="court-save">Zapisz</button>
+        ${at ? '<button type="button" class="btn btn--outline btn--full place-back" data-action="court-off">Wyłącz budzik</button>' : ''}
+      </div>
+    </div>`;
+}
+
+function openCourtEdit(matchId) {
+  const m = matches.find(x => Number(x.id) === Number(matchId));
+  if (!m || !requireMatchEdit(getCourtLatest(m))) return;
+  stopCourtAlarm();
+  courtEditId = m.id;
+  mountPickDialog(renderCourtEdit(m));
+}
+
+function closeCourtEdit() {
+  courtEditId = null;
+  mountPickDialog('');
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest?.('[data-action^="court-"], [data-action="plan-hours"]');
+  if (!el) return;
+  const act = el.dataset.action;
+  if (act === 'plan-hours') {
+    const draft = getPlanDraftFor(el.dataset.prefix);
+    if (!draft) return;
+    if (!draft.time) draft.time = '18:00';
+    draft.endTime = addMinutes(draft.time, Number(el.dataset.hours) * 60);
+    document.querySelector(`[data-plan-times="${el.dataset.prefix}"]`).outerHTML = renderPlanTimes(el.dataset.prefix, draft);
+  } else if (act === 'court-toggle' && newMatchDraft) {
+    const c = getDraftCourt(newMatchDraft);
+    c.on = !c.on;
+    c.error = '';
+    updateNewMatchCourtUI();
+  } else if (act === 'court-hours' && newMatchDraft) {
+    Object.assign(getDraftCourt(newMatchDraft), { time: hhmm(roundHalfHour(Date.now()) + Number(el.dataset.hours) * 3600000), error: '' });
+    updateNewMatchCourtUI();
+  } else if (act === 'court-edit') openCourtEdit(el.dataset.matchId);
+  else if (act === 'court-edit-close') closeCourtEdit();
+  else if (act === 'court-add') {
+    const input = document.getElementById('court-edit-time');
+    if (input) input.value = addMinutes(input.value, Number(el.dataset.min));
+  } else if (act === 'court-save' || act === 'court-off') {
+    const m = matches.find(x => Number(x.id) === Number(courtEditId));
+    const at = act === 'court-off' ? 0 : courtTimeToMs(document.getElementById('court-edit-time')?.value);
+    if (at == null) { showToast('Ta godzina już minęła', 'warn'); return; }
+    closeCourtEdit();
+    if (!m) return;
+    setCourtAlarm(m, at);
+    render();
+    showToast(at ? `Kort do ${hhmm(at)}` : 'Budzik wyłączony', 'success');
+  } else if (act === 'court-stop') {
+    const m = matches.find(x => Number(x.id) === Number(el.dataset.matchId));
+    if (!m || !requireMatchEdit(getCourtLatest(m))) return;
+    setCourtAlarm(m, 0);
+    render();
+    showToast('Budzik wyłączony', 'success');
+  } else if (act === 'court-alarm-ok') stopCourtAlarm();
+});
+
+/* ---------- dzwonienie ---------- */
+
+function wasCourtFired(key) {
+  try { return JSON.parse(localStorage.getItem(COURT_FIRED_KEY) || '[]').includes(key); } catch (_) { return false; }
+}
+
+function markCourtFired(key) {
+  try {
+    const list = JSON.parse(localStorage.getItem(COURT_FIRED_KEY) || '[]');
+    localStorage.setItem(COURT_FIRED_KEY, JSON.stringify([...list, key].slice(-20)));
+  } catch (_) {}
+}
+
+function stopCourtAlarm() {
+  if (!courtRing) return;
+  courtRing.timers.forEach(clearTimeout);
+  window.BadmintonSounds?.stop(courtRing.sound);
+  courtRing = null;
+  document.getElementById('court-alarm')?.remove();
+}
+
+function ringCourtAlarm({ m, at }, kind) {
+  stopCourtAlarm();
+  const end = kind === 'end';
+  const sound = end ? 'courtEnd' : 'courtWarn';
+  const timers = [];
+  courtRing = { sound, timers, id: m.id, at };
+  const min = Math.max(1, Math.round((at - Date.now()) / 60000));
+  const box = document.createElement('div');
+  box.id = 'court-alarm';
+  box.className = `court-alarm${end ? ' court-alarm--end' : ''}`;
+  box.setAttribute('role', 'alert');
+  box.innerHTML = `
+    <span class="court-alarm__icon">${CLOCK_ICON}</span>
+    <span class="court-alarm__text"><strong>${end ? 'Koniec czasu na korcie' : `Za ${min} min koniec czasu`}</strong><small>Kort macie do ${hhmm(at)}</small></span>
+    ${canEditMatch(m) ? `<button type="button" class="court-alarm__btn" data-action="court-edit" data-match-id="${m.id}">Przedłuż</button>` : ''}
+    <button type="button" class="court-alarm__btn court-alarm__btn--main" data-action="court-alarm-ok">OK</button>`;
+  document.body.appendChild(box);
+  const gap = ((window.BadmintonSounds?.length(sound) || 4) + 1.2) * 1000;
+  for (let i = 0; i < (end ? COURT_RINGS : 1); i++) timers.push(setTimeout(() => sfx(sound), i * gap));
+  timers.push(setTimeout(stopCourtAlarm, end ? Math.max(20000, COURT_RINGS * gap + 5000) : 15000));
+}
+
+function tickCourtAlarms() {
+  document.querySelectorAll('[data-court-chip]').forEach(el => {
+    const m = matches.find(x => Number(x.id) === Number(el.dataset.courtChip));
+    if (m) el.outerHTML = renderCourtChip(m);
+  });
+  // odświeża też zmianę godziny zrobioną na innym telefonie
+  document.querySelectorAll('[data-court-row]').forEach(el => {
+    const m = matches.find(x => Number(x.id) === Number(el.dataset.courtRow));
+    const html = m ? renderCourtRow(m) : '';
+    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+  });
+  if (courtRing) {
+    const m = matches.find(x => Number(x.id) === Number(courtRing.id));
+    if (!m || getLiveCourtEnd(m) !== courtRing.at) stopCourtAlarm(); // ktoś przedłużył, wyłączył albo zakończył grę
+  }
+  if (document.hidden) return;
+  const now = Date.now();
+  getMyCourtAlarms().forEach(x => {
+    // ten sam koniec czasu w dwóch meczach (np. poprzedni i nowy) dzwoni raz; przedłużenie dzwoni od nowa
+    const due = now >= x.at ? 'end' : now >= x.at - COURT_WARN_MS ? 'warn' : null;
+    if (!due || now - (due === 'end' ? x.at : x.at - COURT_WARN_MS) > COURT_LATE_MS) return;
+    const key = `${x.at}:${due}`;
+    if (wasCourtFired(key)) return;
+    markCourtFired(key);
+    // mecz założony na mniej niż 5 minut: sama zapowiedź nic nie wnosi
+    if (due === 'warn' && (getCourtAlarm(x.m).upd || 0) > x.at - COURT_WARN_MS) return;
+    ringCourtAlarm(x, due);
+  });
+}
+
+setInterval(() => { try { tickCourtAlarms(); } catch (err) { console.warn('court alarm', err); } }, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tickCourtAlarms(); });
 
 /* ===== v434: miejsca gry (tylko admin) ===== */
 let venueEditId = null; // null = formularz nowego miejsca
@@ -24792,7 +25310,7 @@ const APP_TOUR_STEPS = [
     tab: 'matches',
     title: 'Nowy mecz',
     text: 'Plusem zakładasz mecz. Dotknij, żeby zobaczyć formularz — w samouczku nic się nie zapisze.',
-    inside: () => (newMatchOpen ? 'Miejsce gry wykryjemy po lokalizacji telefonu albo wybierzesz je z listy. Potem singiel lub debel i zawodnicy. Przed setem aplikacja może wylosować serwis. Punkty liczysz plusami na żywo, a pomyłkę cofniesz guzikiem „Cofnij punkt”. W trakcie meczu ekran nie gaśnie.'
+    inside: () => (newMatchOpen ? 'Podaj miejsce i do której macie kort: aplikacja przypomni 5 minut przed końcem. Potem wybierz singiel lub debel i zawodników. W meczu punkty dodajesz plusami, a pomyłkę cofa guzik „Cofnij punkt”.'
       : 'Formularz zamknięty. Plus czeka na dole, gdy będziecie gotowi do gry.'),
   },
   {
@@ -24848,9 +25366,19 @@ let appTourOnly = null;
 
 /* v434: po aktualizacji wracający użytkownik widzi krótki samouczek samych nowości (raz na urządzenie).
    Przy następnych nowościach: zmień NEWS_ID i kroki. */
-const NEWS_ID = '437';
+const NEWS_ID = '438';
 const NEWS_KEY = 'badminton-news-seen';
 const NEWS_STEPS = [
+  {
+    since: 438,
+    target: '#fab',
+    tab: 'matches',
+    title: 'Nowość: budzik na korcie',
+    text: 'Telefon przypomni, że kończy Wam się czas. Dotknij plusa, żeby zobaczyć gdzie.',
+    focus: '#new-match-court',
+    inside: () => (newMatchOpen ? 'Wybierz, do której macie kort. Budzik zadzwoni 5 minut wcześniej i o tej godzinie, jeśli aplikacja jest otwarta. W trakcie gry godzinę zmienisz pod datą meczu.'
+      : 'Formularz zamknięty. Plus czeka na dole.'),
+  },
   {
     since: 437,
     target: '#fab',
@@ -25697,6 +26225,7 @@ content?.addEventListener('click', async e => {
     const session = getPlannedSession(parseInt(e.target.closest('[data-action="plan-join"]').dataset.sessionId, 10));
     if (!session || !hasAuthAccount()) return;
     if (tryJoinPlannedSession(session, userSession.playerId)) {
+      sfx('joinGame');
       saveState({ immediatePush: true });
       showToast(session.pool.length > planNeededCount(session) ? 'Jesteś na liście rezerwowej' : 'Dołączono do gry', 'success');
     } else {
@@ -27942,7 +28471,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',

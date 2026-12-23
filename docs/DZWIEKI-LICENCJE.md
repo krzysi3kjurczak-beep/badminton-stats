@@ -1,0 +1,15 @@
+# Skąd są dźwięki (v438)
+
+Nagrania zostały przycięte, zmiksowane i wyrównane pod względem głośności.
+
+| Źródło | Licencja | Gdzie użyte |
+|---|---|---|
+| VSCO 2 Community Edition (Versilian Studios) | CC0 | pizzicato i smyczki |
+| Versilian Community Sample Library | CC0 | gwizdek, kotły, klaśnięcie, uderzenie lotki |
+| Meta Open Sound, instrumenty | CC0 | fortepian |
+| Meta Open Sound, Oculus Audio Pack (Meta) | **CC BY 4.0**, wymaga podania autora | świst rakiety na początku seta, kłódka |
+| SFX Kit (Wyzowl) | CC0 | migawka, seria, budzik na korcie |
+| SoundKit (Soundza) | CC0 | klik, papier, oklaski, świst, syrena na koniec czasu |
+| CC0 Public Domain Sounds (lavenderdotpet), w tym Kenney i Ben Burnes | CC0 | klawisze, kartki, kroki, metal |
+
+Oculus Audio Pack: © Meta Platforms, https://github.com/facebookincubator/Meta-open-sound, licencja https://creativecommons.org/licenses/by/4.0/, nagrania zmienione (przycięte, przestrojone, zmiksowane).

@@ -10605,3 +10605,48 @@ body.admin-on .profile-panel .profile-avatar-stack .avatar-lg { border-color: va
 @media (prefers-reduced-motion: reduce) { .place-field--busy svg, .plan-gate__arrow, .top-bar__avatar-btn--hint, .place-here--busy svg { animation: none !important; } }
 .plan-row__venue-notes { margin: -4px 0 6px 44px; }
 .plan-row__venue-notes:has([hidden]) { display: none; }
+/* v438: lotka setowa przy stronie, której brakuje punktu do seta */
+.set-play__side { position: relative; }
+.set-play__shuttle-tag { display: block; flex: none; height: 1.3em; margin: -12px auto 0; font-size: .72rem; line-height: 1.3; font-weight: 600; text-align: center; color: var(--text-muted); white-space: nowrap; }
+.set-play__shuttle-tag--on { color: #fbbf24; }
+/* v438: budzik na korcie i godziny gry */
+.court-box { margin-bottom: 14px; }
+.court-box__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.court-box__head .profile-card__label { margin: 0; }
+.court-box .plan-field { margin-bottom: 8px; }
+.court-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.court-chip { min-height: 40px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-secondary); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; }
+.court-chip--on { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); }
+.plan-times__row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.plan-times .plan-field { margin-bottom: 8px; }
+.plan-times .plan-field__input { padding-right: 8px; }
+.plan-hero__time small { display: block; margin-top: 4px; font-size: .95rem; font-weight: 600; color: var(--text-secondary); }
+.plan-card__time small { font-size: 1rem; color: var(--text-secondary); }
+.court-chip-live { display: flex; align-items: center; justify-content: center; gap: 6px; width: fit-content; margin: -6px auto 12px; padding: 4px 12px; border-radius: 999px; background: rgba(251, 191, 36, .14); color: #fbbf24; font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.court-chip-live[hidden] { display: none; }
+.court-chip-live svg { width: 15px; height: 15px; }
+.court-chip-live--soon { background: rgba(248, 113, 113, .16); color: #f87171; }
+.court-alarm { position: fixed; z-index: 400; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); top: calc(12px + env(safe-area-inset-top, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; max-width: 480px; margin: 0 auto; padding: 14px; border: 1px solid #fbbf24; border-radius: 16px; background: #2b2412; color: #fff; box-shadow: 0 12px 36px rgba(0, 0, 0, .55); }
+.court-alarm--end { border-color: #f87171; background: #341818; }
+.court-alarm__icon { display: flex; color: #fbbf24; animation: court-ring .5s ease-in-out infinite alternate; }
+.court-alarm--end .court-alarm__icon { color: #f87171; }
+.court-alarm__icon svg { width: 34px; height: 34px; }
+.court-alarm__text { flex: 1 1 calc(100% - 60px); display: flex; flex-direction: column; }
+.court-alarm__text strong { font-size: 1.12rem; line-height: 1.25; }
+.court-alarm__text small { font-size: .84rem; color: rgba(255, 255, 255, .75); }
+.court-alarm__btn { flex: 1 1 100px; min-height: 44px; padding: 8px 14px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 10px; background: none; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.court-alarm__btn--main { border-color: #fff; background: #fff; color: #1c1917; }
+@keyframes court-ring { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+@media (prefers-reduced-motion: reduce) { .court-alarm__icon { animation: none; } }
+.court-row { display: contents; }
+/* v438: set w poziomie — dolne menu zasłaniało punkty i „Cofnij punkt” */
+.app--set-landscape .bottom-nav { display: none; }
+.app--set-landscape .set-play-glass { position: relative; }
+.app--set-landscape .court-chip-live { position: absolute; top: 14px; right: 16px; margin: 0; }
+.plan-card__foot { flex-wrap: wrap; }
+@media (max-width: 360px) {
+  .plan-card__time small { display: block; font-size: .9rem; }
+  .plan-people__grid .pick-tile__name { font-size: .64rem; }
+}
+.app--set-landscape .set-play__side-head { min-height: 4.6rem; margin-bottom: 14px; }
+.app--set-landscape .set-play__side-name { min-height: 0; }
