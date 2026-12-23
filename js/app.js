@@ -18078,7 +18078,16 @@ function renderPickDialog({ title, sections, closeAction, emptyText, cls = '', f
 /** Jedno okno naraz; pusty html = zamknij. */
 function mountPickDialog(html) {
   let root = document.getElementById('pick-dialog-root');
-  if (!html) { root?.remove(); return; }
+  if (!html) {
+    // v439: łagodne zniknięcie; w tym czasie okno jest już martwe (bez id i akcji)
+    if (!root) return;
+    root.removeAttribute('id');
+    root.className = 'pick-dialog-out';
+    root.inert = true;
+    root.querySelectorAll('[data-action]').forEach(el => el.removeAttribute('data-action'));
+    setTimeout(() => root.remove(), 140);
+    return;
+  }
   if (!root) {
     root = document.createElement('div');
     root.id = 'pick-dialog-root';
