@@ -79,3 +79,8 @@ Wskazówki techniczne, gdyby pliki weszły:
 - `js/sounds.js`: generator dźwięków i ustawienia (`window.BadmintonSounds`).
 - `js/app.js`: `sfx()`, `SFX_BY_ACTION`, okienko `#sound-panel` (`renderSoundBtn`, `openSoundPanel`), podpięcia w meczu i w powiadomieniach.
 - `css/styles.css`: `.sound-btn`, `.sound-panel`.
+
+## Zmiany w v428
+- **Zgniecenie** zrobione od nowa: szelest papieru bez basowego uderzenia, gra raz (wcześniej potrafiło zagrać dwa razy).
+- Nowe dźwięki: nakręcany zegarek (przeskoki losowania serwisu), uderzenie lotki (start każdego seta, zaraz po gwizdku), koperta (przeczytane / nieprzeczytane), łączenie w serię, kostka (każde losowanie), krok samouczka. Ukończony samouczek gra wiwatem.
+- Głośniczek: dwie fale = wszystko włączone, jedna fala = część, przekreślony = nic.

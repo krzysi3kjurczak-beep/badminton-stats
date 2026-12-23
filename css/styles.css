@@ -9501,7 +9501,8 @@ body {
   border-radius: 14px;
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.72), 0 0 0 2px var(--accent, #3dd68c);
   transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease;
-  pointer-events: none;
+  padding: 0; border: 0; background: transparent; cursor: pointer; /* v428: klik w podświetlone miejsce otwiera je */
+  animation: app-tour-pulse 1.6s ease-in-out infinite;
 }
 .app-tour__card {
   position: absolute;
@@ -10371,3 +10372,39 @@ body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: 
 .sound-panel__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sound-panel__title { font-weight: 700; font-size: 0.92rem; color: var(--text-primary); }
 .sound-panel__sub { font-size: 0.74rem; color: var(--text-muted); }
+
+/* v428: zaznaczanie meczów i planów jak w galerii — zielona obwódka zamiast znacznika, akcje ikonami */
+.match-card.match-card--selectable:not(.match-card--compact) { padding-left: 16px; }
+.match-card.match-card--selectable.match-card--compact { padding-left: 12px; }
+.plan-card--selectable { padding-left: 16px; }
+.match-card.match-card--selected, .plan-card.plan-card--selected { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
+.match-list-select-bar .shot-tools { justify-content: space-around; }
+.match-list-select-bar .notif-tool { max-width: 110px; line-height: 1.2; text-align: center; }
+/* v428: górny pasek nad formularzem (awatar, dzwonek, aparat klikalne) */
+.app--form-open .top-bar { z-index: 205; }
+.stat-box--link { width: 100%; font: inherit; color: inherit; cursor: pointer; }
+.stat-box--link:active { border-color: var(--accent); }
+/* v428: samouczek „w środku” — aplikacja klikalna, dymek przy krawędzi, można go zwinąć */
+@keyframes app-tour-pulse { 50% { box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.72), 0 0 0 5px var(--accent, #3dd68c); } }
+.app-tour--inside { pointer-events: none; }
+.app-tour--inside .app-tour__card { pointer-events: auto; padding: 12px 14px; background: rgba(27, 31, 36, 0.97); }
+.app-tour--inside .app-tour__title { padding-right: 34px; }
+.app-tour--inside .app-tour__text { margin-bottom: 10px; font-size: 0.88rem; }
+.app-tour__fold { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; background: none; color: var(--text-secondary); cursor: pointer; }
+.app-tour--small .app-tour__text { display: none; }
+.app-tour__text--new { animation: app-tour-text .3s ease; }
+@keyframes app-tour-text { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .app-tour__spot, .app-tour__text--new { animation: none; } }
+/* v428: pasek synchronizacji ma stałą szerokość — głośniczek nie przeskakuje do nowej linii */
+.profile-top-row { flex-wrap: nowrap; }
+.profile-top-row .profile-sync-wrap { flex: 0 1 auto; }
+.profile-top-row .profile-sync-badge { max-width: 100%; min-width: 0; }
+.profile-top-row .profile-sync-badge__email { flex: 0 1 auto; min-width: 0; }
+.profile-top-row .profile-sync-badge__status { min-width: 5.3em; text-align: left; }
+.profile-top-row .sound-btn { flex: 0 0 36px; }
+/* v428: główny wyłącznik wyraźnie oddzielony od rodzajów dźwięków */
+.sound-panel__box { padding: 10px; }
+.sound-panel__master { padding: 4px 12px; border: 1px solid rgba(61, 214, 140, 0.35); border-radius: 12px; background: rgba(61, 214, 140, 0.1); }
+.sound-panel__master .sound-panel__title { font-size: 1rem; }
+.sound-panel__caption { margin: 14px 12px 2px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.sound-panel__groups { padding: 0 12px; border-top: 0; }

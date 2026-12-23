@@ -3,24 +3,26 @@
  * Zero plików do pobrania, zero ruchu do sieci i do Supabase; ustawienia tylko w localStorage tego telefonu.
  *
  * Grupy (max 3 w ustawieniach):
- *   ui     — kliknięcia: pop, miotełka (sprzątanie), zgniecenie (usuwanie), migawka (zrzut), błąd
- *   match  — mecz: gwizdek (start meczu / seta), krótki gwizdek (koniec seta), podwójny gwizdek (koniec meczu), punkt
+ *   ui     — kliknięcia: pop, miotełka (sprzątanie), zgniecenie (usuwanie), koperta (przeczytane), łączenie w serię, migawka (zrzut), błąd
+ *   match  — mecz: gwizdek (start meczu / seta), krótki gwizdek (koniec seta), podwójny gwizdek (koniec meczu), punkt, losowanie, uderzenie lotki (start seta)
  *   notif  — powiadomienia: dzwonek, wiwat (złote), serduszko (bliska osoba i reakcje)
  */
 (function () {
   const KEY = 'badminton-sounds';
   const GROUP_OF = {
-    pop: 'ui', tap: 'ui', toggleOn: 'ui', toggleOff: 'ui', sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui',
-    whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match',
+    pop: 'ui', tap: 'ui', toggleOn: 'ui', toggleOff: 'ui', sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui', envelope: 'ui', join: 'ui', tourStep: 'ui', dice: 'ui',
+    whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match', ratchet: 'match', shuttle: 'match',
     ding: 'notif', cheer: 'notif', love: 'notif',
   };
+  // najkrótsza przerwa między tym samym dźwiękiem (ms); zgniecenie nie zabrzmi drugi raz przy komunikacie „Usunięto…”
+  const MIN_GAP = { ratchet: 25, crumple: 1500 };
+  const lastByName = {};
   const DEFAULTS = { on: true, ui: true, match: true, notif: true };
 
   let ctx = null;
   let master = null;
   let noiseBuf = null;
   let lastPlayAt = 0;
-  let lastName = '';
 
   function readSettings() {
     try {
@@ -156,13 +158,36 @@
       noise({ dur: 0.22, peak: 0.35, filter: 'bandpass', f0: 1800, f1: 5200, q: 0.9, attack: 0.03 });
       noise({ t: 0.2, dur: 0.26, peak: 0.3, filter: 'bandpass', f0: 4800, f1: 1500, q: 0.9, attack: 0.03 });
     },
-    // zgniecenie i wrzucenie do kosza: trzaski papieru + głuche „bum”
+    // v428: kartka gnieciona w dłoni — wiele cichych, różnych szelestów (gęsto → rzadziej) na miękkim tle, bez „bum”
     crumple: () => {
-      for (let i = 0; i < 9; i++) {
-        noise({ t: i * 0.028 + Math.random() * 0.012, dur: 0.035, peak: 0.28 + Math.random() * 0.15, filter: 'highpass', f0: 1600 + Math.random() * 2500, q: 0.7, attack: 0.002 });
+      noise({ dur: 0.42, peak: 0.13, filter: 'bandpass', f0: 1100, f1: 2300, q: 0.5, attack: 0.06 });
+      let t = 0;
+      while (t < 0.4) {
+        const k = t / 0.4;
+        const strong = Math.random() < 0.22;
+        noise({
+          t, dur: 0.012 + Math.random() * 0.03, attack: 0.002,
+          peak: (strong ? 0.6 : 0.24) * (1 - k * 0.55) * (0.6 + Math.random() * 0.6),
+          filter: 'bandpass', f0: 1300 + Math.random() * 2700, q: 0.8 + Math.random() * 0.8,
+        });
+        t += 0.006 + Math.random() * (0.014 + k * 0.03);
       }
-      tone({ type: 'sine', f0: 140, f1: 60, t: 0.3, dur: 0.16, peak: 0.35, attack: 0.004 });
-      noise({ t: 0.3, dur: 0.08, peak: 0.12, filter: 'lowpass', f0: 600, q: 0.7 });
+      noise({ t: 0.44, dur: 0.07, peak: 0.24, filter: 'lowpass', f0: 700, f1: 320, q: 0.5, attack: 0.006 });
+    },
+    // v428: koperta — papier się przesuwa, klapka lekko „puka” (przeczytane i nieprzeczytane tak samo)
+    envelope: () => {
+      noise({ dur: 0.17, peak: 0.36, filter: 'bandpass', f0: 1500, f1: 4200, q: 0.8, attack: 0.05 });
+      noise({ t: 0.15, dur: 0.05, peak: 0.42, filter: 'bandpass', f0: 2600, f1: 1500, q: 0.9, attack: 0.003 });
+      tone({ type: 'sine', f0: 420, f1: 260, t: 0.155, dur: 0.06, peak: 0.1, attack: 0.003 });
+      noise({ t: 0.2, dur: 0.12, peak: 0.16, filter: 'bandpass', f0: 3400, f1: 2200, q: 0.8, attack: 0.03 });
+    },
+    // v428: łączenie w serię — dwa tony zbiegają się w jeden i „zatrzask”
+    join: () => {
+      tone({ type: 'sine', f0: 392, f1: 587, dur: 0.15, peak: 0.15, attack: 0.01 });
+      tone({ type: 'sine', f0: 880, f1: 587, dur: 0.15, peak: 0.12, attack: 0.01 });
+      noise({ t: 0.15, dur: 0.02, peak: 0.26, filter: 'bandpass', f0: 2400, q: 1.2, attack: 0.001 });
+      tone({ type: 'triangle', f0: 587, t: 0.155, dur: 0.24, peak: 0.17, attack: 0.004 });
+      tone({ type: 'sine', f0: 880, t: 0.165, dur: 0.24, peak: 0.08, attack: 0.004 });
     },
     // migawka aparatu: „klik-klak”
     shutter: () => {
@@ -173,6 +198,42 @@
     error: () => { tone({ type: 'triangle', f0: 330, f1: 250, dur: 0.12, peak: 0.2 }); tone({ type: 'triangle', f0: 250, f1: 200, t: 0.11, dur: 0.16, peak: 0.18 }); },
     send: () => { tone({ f0: 600, f1: 1200, dur: 0.12, peak: 0.16 }); noise({ dur: 0.14, peak: 0.08, filter: 'bandpass', f0: 1500, f1: 5000, q: 1 }); },
 
+    // v428: losowanie serwisu — jeden ząbek nakręcanego zegarka na każdy przeskok (strony minimalnie różnej wysokości)
+    ratchet: ({ alt = false } = {}) => {
+      const f = (alt ? 2950 : 2500) + Math.random() * 90;
+      noise({ dur: 0.014, peak: 0.3, filter: 'bandpass', f0: f * 1.35, q: 1.6, attack: 0.001 });
+      tone({ type: 'triangle', f0: f, f1: f * 0.82, dur: 0.02, peak: 0.1, attack: 0.001 });
+      tone({ type: 'sine', f0: alt ? 640 : 560, f1: 380, dur: 0.018, peak: 0.1, attack: 0.001 });
+    },
+    // v428: rakieta trafia w lotkę — świst zamachu, suche „tok” naciągu i krótki pogłos strun
+    shuttle: ({ delay = 0 } = {}) => {
+      noise({ t: delay, dur: 0.15, peak: 0.09, filter: 'bandpass', f0: 700, f1: 2600, q: 1.1, attack: 0.1 });
+      const t = delay + 0.13;
+      noise({ t, dur: 0.028, peak: 0.55, filter: 'bandpass', f0: 2500, f1: 1500, q: 0.8, attack: 0.001 });
+      tone({ type: 'triangle', f0: 1050, f1: 520, t, dur: 0.055, peak: 0.34, attack: 0.001 });
+      tone({ type: 'sine', f0: 330, f1: 190, t, dur: 0.075, peak: 0.28, attack: 0.001 });
+      tone({ type: 'sine', f0: 1480, t, dur: 0.13, peak: 0.05, attack: 0.002 });
+      noise({ t: t + 0.03, dur: 0.16, peak: 0.05, filter: 'highpass', f0: 3200, q: 0.6, attack: 0.02 });
+    },
+    // v428: rzut kostką — stuka o stół coraz niżej i gęściej, na końcu się kładzie
+    dice: () => {
+      let at = 0;
+      [0, 0.12, 0.1, 0.075, 0.055, 0.04, 0.03].forEach((gap, i) => {
+        at += gap + Math.random() * 0.012;
+        const k = 1 - i * 0.11;
+        const f = 1500 + Math.random() * 900;
+        noise({ t: at, dur: 0.018, peak: 0.42 * k, filter: 'bandpass', f0: f * 1.5, q: 1.1, attack: 0.001 });
+        tone({ type: 'triangle', f0: f, f1: f * 0.7, t: at, dur: 0.028, peak: 0.2 * k, attack: 0.001 });
+        tone({ type: 'sine', f0: 270 + Math.random() * 60, f1: 170, t: at, dur: 0.045, peak: 0.22 * k, attack: 0.001 });
+      });
+    },
+    // v428: następny krok samouczka — dwa miękkie dzwonki w górę
+    tourStep: () => {
+      [[659, 0], [988, 0.085]].forEach(([f, t]) => {
+        tone({ type: 'sine', f0: f, t, dur: 0.34, peak: 0.17, attack: 0.004 });
+        tone({ type: 'sine', f0: f * 3, t, dur: 0.09, peak: 0.03, attack: 0.002 });
+      });
+    },
     whistle: () => whistle(0, 0.5),
     whistleShort: () => whistle(0, 0.22, 0.2),
     whistleDouble: () => { whistle(0, 0.2); whistle(0.3, 0.55); },
@@ -208,7 +269,7 @@
    * Odtwarza dźwięk, jeśli jego grupa jest włączona. `force` — próbka w ustawieniach (gra zawsze).
    * Pop w tym samym momencie co dźwięk konkretnej akcji jest pomijany (bez dublowania).
    */
-  function play(name, { force = false } = {}) {
+  function play(name, { force = false, ...params } = {}) {
     const fn = SOUNDS[name];
     if (!fn) return false;
     if (!force) {
@@ -217,13 +278,13 @@
     }
     const now = performance.now();
     if (name === 'pop' && now - lastPlayAt < 120) return false;
-    if (name === lastName && now - lastPlayAt < 60) return false;
+    if (!force && now - (lastByName[name] ?? -1e9) < (MIN_GAP[name] || 60)) return false;
     const c = ensureCtx();
     if (!c) return false;
     if (c.state === 'suspended') c.resume().catch(() => {});
     lastPlayAt = now;
-    lastName = name;
-    try { fn(); } catch (_) { return false; }
+    lastByName[name] = now;
+    try { fn(params); } catch (_) { return false; }
     return true;
   }
 

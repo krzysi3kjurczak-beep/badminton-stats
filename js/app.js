@@ -398,8 +398,8 @@ function isRefereeUiLocked(m) {
 let sfxSetStartKey = '';
 let sfxMatchEndAt = 0;
 
-function sfx(name) {
-  try { window.BadmintonSounds?.play(name); } catch (_) {}
+function sfx(name, opts) {
+  try { window.BadmintonSounds?.play(name, opts); } catch (_) {}
 }
 
 // dźwięki konkretnych akcji; reszta guzików dostaje zwykły „pop”
@@ -408,7 +408,11 @@ const SFX_BY_ACTION = {
   'clear-match-filters': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep',
   'notif-list-select-delete': 'crumple', 'admin-bugs-delete': 'crumple',
   'score-a-plus': 'point', 'score-b-plus': 'point', 'live-undo-point': 'undo', 'score-undo': 'undo',
-  'send-bug-report': 'send', 'personal-done': 'love', 'notif-list-read-all': 'tap',
+  'send-bug-report': 'send', 'personal-done': 'love', 'notif-list-read-all': 'envelope', 'notif-list-mark-read': 'envelope',
+  'notif-list-mark-unread': 'envelope', 'mark-all-notifications-read': 'envelope', 'match-list-select-link': 'none',
+  // v428: kostka przy każdym losowaniu
+  'random-team-name': 'dice', 'random-new-team-name': 'dice', 'random-match-team-name': 'dice', 'random-team-detail-name': 'dice',
+  'draw-server': 'dice', 'draw-doubles-lineup': 'dice', 'generate-auth-password': 'dice',
   'sound-open': 'none', 'sound-toggle': 'none',
 };
 
@@ -423,6 +427,8 @@ document.addEventListener('click', e => {
 }, true);
 
 const SOUND_ON_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/></svg>';
+// v428: jedna fala = włączona tylko część dźwięków
+const SOUND_SOME_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/></svg>';
 const SOUND_OFF_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></svg>';
 const SOUND_GROUPS = [
   { key: 'ui', title: 'Kliknięcia', sub: 'Guziki, sprzątanie, usuwanie, zrzut', sample: 'sweep' },
@@ -436,8 +442,20 @@ function soundsAnyOn() {
 
 function renderSoundBtn() {
   if (!window.BadmintonSounds) return '';
-  const on = soundsAnyOn();
-  return `<button class="sound-btn${on ? '' : ' sound-btn--off'}" data-action="sound-open" type="button" aria-label="Dźwięki">${on ? SOUND_ON_ICON : SOUND_OFF_ICON}</button>`;
+  const st = getSoundLevel();
+  return `<button class="sound-btn${st === 'off' ? ' sound-btn--off' : ''}" data-action="sound-open" type="button" aria-label="${SOUND_LEVELS[st].label}">${SOUND_LEVELS[st].icon}</button>`;
+}
+
+const SOUND_LEVELS = {
+  all: { icon: SOUND_ON_ICON, label: 'Dźwięki: włączone wszystkie' },
+  some: { icon: SOUND_SOME_ICON, label: 'Dźwięki: włączona część' },
+  off: { icon: SOUND_OFF_ICON, label: 'Dźwięki: wyłączone' },
+};
+
+function getSoundLevel() {
+  if (!soundsAnyOn()) return 'off';
+  const cur = window.BadmintonSounds.getSettings();
+  return SOUND_GROUPS.every(g => cur[g.key]) ? 'all' : 'some';
 }
 
 function renderSoundPanelHtml() {
@@ -449,7 +467,8 @@ function renderSoundPanelHtml() {
       </div>`;
   return `
     <div class="sound-panel__box" role="dialog" aria-label="Dźwięki">
-      ${row('on', 'Dźwięki', '', !!s.on, false)}
+      <div class="sound-panel__master">${row('on', 'Wszystkie dźwięki', s.on ? 'Główny wyłącznik' : 'Wyciszone', !!s.on, false)}</div>
+      <p class="sound-panel__caption">Co ma grać</p>
       <div class="sound-panel__groups">
         ${SOUND_GROUPS.map(g => row(g.key, g.title, g.sub, !!s.on && !!s[g.key], !s.on)).join('')}
       </div>
@@ -476,10 +495,11 @@ function openSoundPanel(btn) {
 function refreshSoundUi() {
   const panel = document.getElementById('sound-panel');
   if (panel) panel.innerHTML = renderSoundPanelHtml();
-  const on = soundsAnyOn();
+  const st = getSoundLevel();
   document.querySelectorAll('.sound-btn').forEach(b => {
-    b.classList.toggle('sound-btn--off', !on);
-    b.innerHTML = on ? SOUND_ON_ICON : SOUND_OFF_ICON;
+    b.classList.toggle('sound-btn--off', st === 'off');
+    b.setAttribute('aria-label', SOUND_LEVELS[st].label);
+    b.innerHTML = SOUND_LEVELS[st].icon;
   });
 }
 
@@ -863,6 +883,9 @@ let leagueUiApplyTimer = null;
 let setTimerInterval = null;
 let longPressTimer = null;
 let suppressNextClick = false;
+// v428: po przytrzymaniu telefon często nie wysyła kliknięcia (element został przerysowany) — bez tego
+// znacznik zostawał i połykał następne dotknięcie. Nowe dotknięcie zawsze zaczyna od zera.
+document.addEventListener('pointerdown', () => { suppressNextClick = false; shotSuppressClick = false; }, true);
 let matchClockInterval = null;
 let liveLeagueSyncInterval = null;
 let reopenMatchEdit = false;
@@ -948,6 +971,7 @@ function normalizeStoredNames() {
   });
 }
 
+// v428: baza do losowania nazw drużyn (max 27 znaków — MAX_PLAYER_TEAM_NAME_LEN)
 const RANDOM_TEAM_NAMES = [
   'Gwardia Narciarzy', 'Ekipa Eskimosów', 'Gorzelnicy', 'Szalone Wiewiórki', 'Łotrzykowie z Podwórka',
   'Cebulowa Liga', 'Mistrzowie Kuchenki', 'Nocni Maruderzy', 'Kapitanowie Chaosu', 'Zespół z Piwnicy',
@@ -956,6 +980,61 @@ const RANDOM_TEAM_NAMES = [
   'Ekipa Bez Planu', 'Mocni w Głowie', 'Pogromcy Lodówki', 'Stoicyczni Optymiści', 'Władcy Przypadku',
   'Nieustraszeni Kanapowicze', 'Komando Konfitury', 'Zawodowi Amatorzy', 'Dzielni Niezdarni', 'Fabryka Charakteru',
   'Podróżnicy w Czasie', 'Mistrzowie Niedzieli', 'Ekipa Trzech Problemów', 'Szaleni Naukowcy', 'Grono Podejrzanych',
+  'Lotka w Oko', 'Smecz i Kapcie', 'Siatka na Zakupy', 'Lotka Bez Biletu', 'Mistrzowie Autu', 'Pióra na Wietrze',
+  'Smecz po Obiedzie', 'Aut o Milimetr', 'Zagubione Lotki', 'Rakietą po Kieszeni', 'Skrót do Lodówki',
+  'Serwis Bez Gwarancji', 'Serwis Sprzątający', 'Dwie Lewe Rakiety', 'Lotka Widmo', 'Forhend i Spółka',
+  'Bekhend Babci', 'Królowie Siatki', 'Naciąg na Kredyt', 'Lob w Sufit', 'Zemsta Lotki', 'Kort Cudów', 'Smecz Marzeń',
+  'Uwaga Nisko Lecą', 'Lotka u Sąsiada', 'Trzeci Set Boli', 'Taktyka: Jakoś Będzie', 'Lotnisko dla Lotek',
+  'Pierze Leci', 'Rakiety Bez Paliwa', 'Drop i Hop', 'Serwis Dzień Później', 'Gęsie Pióro', 'Lotka na Lampie',
+  'Kto Zabrał Lotki', 'Punkt za Styl', 'Piórkowa Mafia', 'Siatkarze z Pomyłki', 'Smeczem po Smutkach', 'Lob Story',
+  'Pierogi Mocy', 'Bigos w Natarciu', 'Żurek Bez Granic', 'Drużyna Kotleta', 'Ogórki Zagłady', 'Kiszona Potęga',
+  'Schabowi Wojownicy', 'Rosół w Niedzielę', 'Gang Drożdżówki', 'Pączki w Ruchu', 'Zakwas Zwycięzców',
+  'Naleśniki z Turbo', 'Kluski Śmigane', 'Oscypek Express', 'Mizeria Rywala', 'Kompot Bogów', 'Sernik z Rodzynką',
+  'Sernik Bez Rodzynek', 'Parówkowe Imperium', 'Kopytka w Galopie', 'Twarożek i Reszta', 'Kapusta z Głową',
+  'Placek po Zwycięstwie', 'Musztarda po Meczu', 'Buraki z Klasą', 'Kefir o Poranku', 'Makaron Al Dentysta',
+  'Zapiekanka Przeznaczenia', 'Szybkie Gofry', 'Czosnkowy Oddech', 'Grzanki Grozy', 'Chrupiący Rywale',
+  'Frytki do Tego', 'Jajko na Miękko', 'Kawa Przed Zemstą', 'Dżem Dobry', 'Bułka z Masłem', 'Pikantne Papryczki',
+  'Tłuste Czwartki', 'Majonezowy Zakon', 'Turbo Ślimaki', 'Leniwce w Sprincie', 'Wściekłe Chomiki',
+  'Kaczki Dziwaczki Dwie', 'Borsuki z Baraku', 'Jeże Bez Kolców', 'Łosie na Rolkach', 'Bobry Budowlane',
+  'Gołębie Pocztowe', 'Koty Bez Butów', 'Kangury z Radomia', 'Flamingi z Osiedla', 'Krewetki Siłacze',
+  'Pingwiny na Urlopie', 'Żółwie Ekspresowe', 'Susły po Kawie', 'Wydry na Wydaniu', 'Szopy z Kopy', 'Mopsy Bojowe',
+  'Jamniki Wyścigowe', 'Chomiki na Kole', 'Osły Olimpijskie', 'Kozy z Ambicjami', 'Alpaki w Ataku',
+  'Nietoperze Dzienne', 'Karpie po Świętach', 'Kury na Kawie', 'Gęsi z Misją', 'Dzik Jest Zły', 'Lamy z Charakterem',
+  'Świstaki od Sreberek', 'Bociany w Listopadzie', 'Komary z Turbiną', 'Wombaty Zagłady', 'Sowy Niewyspane',
+  'Foki w Dresach', 'Rosomaki z Rynku', 'Kruki z Obsuwą', 'Surykatki na Warcie', 'Myszy pod Miotłą',
+  'Jutro Zaczynamy', 'Zakwasy Gwarantowane', 'Kanapa Wzywa', 'Forma w Naprawie', 'Trening od Poniedziałku',
+  'Zadyszka Team', 'Po Schodach Windą', 'Drzemka Mistrzów', 'Ostatnie Tchnienie', 'Kolano Mnie Boli',
+  'Bez Rozgrzewki', 'Plecy na Urlopie', 'Emeryci w Rozkwicie', 'Wolni i Wściekli', 'Sapiący Smok', 'Leżący Biją',
+  'Sprinterzy na Raty', 'Plan Był Dobry', 'Kondycja z Demobilu', 'Pot i Łzy Rywala', 'Jeszcze Pięć Minut',
+  'Skurcz w Łydce', 'Energooszczędni', 'Tryb Samolotowy', 'Bateria Dwa Procent', 'Zasapani Zwycięzcy',
+  'Rehabilitanci', 'Sport to Zdrowie Podobno', 'Oddech Został w Szatni', 'Maść na Wszystko', 'Janusze Biznesu',
+  'Excel Rozpaczy', 'Faktura w Drodze', 'Urlop na Żądanie', 'Kierownicy Zamieszania', 'Nadgodziny',
+  'Delegacja Bez Celu', 'Zebranie Mogło Być Mailem', 'Dział Reklamacji', 'Kadry i Płace', 'Awaria Serwera',
+  'Kontrola Jakości', 'Stażyści Losu', 'Prezesi Podwórka', 'Zarząd Osiedla', 'Komitet Powitalny',
+  'Pan Hydraulik i Syn', 'Fachowcy od Siedmiu Boleści', 'Remont Generalny', 'Brygada Kapcia', 'Szwagier Zrobi',
+  'Montaż po Godzinach', 'Klucz Francuski', 'Panowie z Gazowni', 'Trytytka i Taśma', 'Przerwa Śniadaniowa',
+  'Termin Był Wczoraj', 'Poczta Awizo', 'Biuro Rzeczy Zagubionych', 'Dyrekcja Nie Odpowiada', 'Skarpeta Bez Pary',
+  'Dywan na Ścianie', 'Trzecia Skarpetka', 'Kapcie Zagłady', 'Ninja w Klapkach', 'Rycerze Szlafroka',
+  'Piraci z Balkonu', 'Kosmici spod Siódemki', 'Wikingowie z Wanny', 'Duchy z Garażu', 'Smoki na Diecie',
+  'Trolle spod Mostu', 'Czarodzieje z Bloku', 'Tajna Broń Babci', 'Babcia Patrzy', 'Teściowa w Pogoni',
+  'Wujek Dobra Rada', 'Kuzyni z Wesela', 'Sąsiedzi z Wiertarką', 'Klatka Druga Piętro Trzy', 'Winda Nie Działa',
+  'Meblościanka Mocy', 'Firanki Grozy', 'Parapetówka', 'Wersalka Bojowa', 'Odkurzacze Dusz', 'Krasnale Ogrodowe',
+  'Beton Komórkowy', 'Asfalt i Marzenia', 'Rondo Bez Zjazdu', 'Szalik w Lipcu', 'Parasol w Słońcu',
+  'Sanki w Sierpniu', 'Kalosze Szczęścia', 'Dresscode: Dres', 'Gumiaki Elegancji', 'Wąsy i Chwała', 'Peleryna z Koca',
+  'Maliniak w Kosmosie', 'Kapitan Skarpeta', 'Bez Litości Prawie', 'Groźni od Wtorku', 'Postrach Przedszkola',
+  'Niepokonani do Dziś', 'Prawie Mistrzowie', 'Wygrana Moralna', 'Drugie Miejsce', 'Honorowa Porażka', 'Znowu My',
+  'To Nie Nasza Wina', 'Sędzia Kalosz', 'Gramy o Czapkę Gruszek', 'Remis Nas Urządza', 'Fair Play Czasami',
+  'Ale Urwał', 'Miało Być Lekko', 'Kto Nas Zapisał', 'Przyszliśmy Popatrzeć', 'Szczęście Początkujących',
+  'Fart i Spółka', 'Wielka Improwizacja', 'Czysty Przypadek', 'Mieliśmy Gorszy Dzień', 'Rewanż Musi Być',
+  'Zwycięstwo w Zawieszeniu', 'Bohaterowie Rozgrzewki', 'Legendy Szatni', 'Gwiazdy Wieczoru',
+  'Czarne Konie na Biegunach', 'Plan B', 'Plan Z', 'Dream Team z Promocji', 'Mocni w Gębie', 'Cisi Ale Głośni',
+  'Dwóch Gniewnych', 'Duet Bez Trzymanki', 'Para nie do Pary', 'Razem Raźniej', 'Pół Mózgu na Dwoje',
+  'Jeden Gra Drugi Krzyczy', 'Szybcy i Łysi', 'Gibcy i Zipiący', 'Piękni i Spoceni', 'Młodzi Duchem',
+  'Zgrzyt i Zgrzytek', 'Trzask Prask', 'Bum Szaka Laka', 'Hop Siup Punkt', 'Ciach i Po Krzyku', 'Hokus Smekus',
+  'Raz Dwa Aut', 'Ene Due Smecz', 'Siła Spokoju', 'Chaos Kontrolowany', 'Spokojnie To Awaria',
+  'Wielki Wóz Mały Bagażnik', 'Burza Mózgu', 'Tornado w Szklance', 'Wulkan Energii 0%', 'Huragan z Kanapy',
+  'Lawina Błędów', 'Trzęsienie Hali', 'Grom z Jasnego Kortu', 'Zaćmienie Formy', 'Kometa po Przejściach',
+  'Satelity z Odzysku', 'Rakieta Kosmiczna', 'Misja Lotka', 'Grawitacja Wygrywa', 'Czarna Dziura w Obronie',
 ];
 
 const PAUSE_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>`;
@@ -3878,20 +3957,49 @@ function sendPersonalDone(m, s, { auto = false } = {}) {
   });
 }
 
-function processPersonalAutoSend() {
-  if (!userSession.loggedIn || getSessionRole() !== 'player' || !hasAuthAccount()) return;
+/**
+ * v428: usunięcie meczu, o którym bliska osoba nie dostała jeszcze wiadomości, zwykle znaczy, że mecz był testowy —
+ * wiadomość nie wychodzi wtedy sama (przycisk „Powiadom” dalej działa). Kolejny mecz po usunięciu przywraca automat.
+ */
+function skipPersonalAutoForDeleted(list) {
   const now = Date.now();
-  players.forEach(p => {
-    if (p.isGuest || !p.personalNotify?.on) return;
-    const s = getPersonalDoneState(null, p);
-    if (!s || !s.lastFinishAt || now - s.lastFinishAt < PERSONAL_AUTO_MS || now - s.lastFinishAt > 6 * 60 * 60 * 1000) return;
-    const m = matches.find(x => Number(x.id) === Number(s.lastId));
-    if (!m) return;
-    sendPersonalDone(m, s, { auto: true });
+  list.forEach(m => {
+    if (!m || isMatchArchive(m)) return;
+    getMatchPlayerIds(m).forEach(pid => {
+      const p = getPlayer(pid);
+      if (!p?.personalNotify?.on) return;
+      const sent = planNotifications.some(n => (n.type === 'personal_done' || n.type === 'personal_more')
+        && planPlayerIdEq(n.fromPlayerId, pid) && (n.createdAt || 0) > (m.finishedAt || m.createdAt || 0));
+      if (sent) return;
+      p.personalAutoSkipAt = now;
+      touchPlayerUpdated(p);
+    });
   });
 }
 
-setInterval(() => { try { processPersonalAutoSend(); } catch (err) { console.warn('personal auto', err); } }, 60 * 1000);
+function getPersonalAutoDue() {
+  const now = Date.now();
+  return players.map(p => {
+    if (p.isGuest || !p.personalNotify?.on) return null;
+    const s = getPersonalDoneState(null, p);
+    if (!s || !s.lastFinishAt || now - s.lastFinishAt < PERSONAL_AUTO_MS || now - s.lastFinishAt > 6 * 60 * 60 * 1000) return null;
+    const skipAt = p.personalAutoSkipAt || 0;
+    if (skipAt && !matches.some(x => s.freshIds.includes(Number(x.id)) && (x.createdAt || 0) > skipAt)) return null;
+    const m = matches.find(x => Number(x.id) === Number(s.lastId));
+    return m ? { m, s } : null;
+  }).filter(Boolean);
+}
+
+async function processPersonalAutoSend() {
+  if (!userSession.loggedIn || getSessionRole() !== 'player' || !hasAuthAccount()) return;
+  if (!getPersonalAutoDue().length) return;
+  // v428: najpierw świeży stan z chmury — inny telefon mógł już ten mecz usunąć albo wysłać wiadomość
+  if (!navigator.onLine) return;
+  if (typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured()) await BadmintonCloud.catchUp?.();
+  getPersonalAutoDue().forEach(({ m, s }) => sendPersonalDone(m, s, { auto: true }));
+}
+
+setInterval(() => { processPersonalAutoSend().catch(err => console.warn('personal auto', err)); }, 60 * 1000);
 
 function localIsoDate(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -6457,12 +6565,8 @@ function renderPlannedSessionCard(session) {
   const selectable = planListSelectMode && canManagePlannedSession(session);
   const selected = selectable && planListSelectedIds.has(session.id);
   const ctxOpen = !planListSelectMode && ctxTarget?.type === 'plan' && Number(ctxTarget.id) === Number(session.id);
-  const selectMark = selectable
-    ? `<span class="plan-card__select-mark${selected ? ' plan-card__select-mark--on' : ''}" aria-hidden="true">${selected ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>' : ''}</span>`
-    : '';
   return `
-    <div class="plan-card${mine ? ' plan-card--mine' : ''}${selectable ? ' plan-card--selectable' : ''}${selected ? ' plan-card--selected' : ''}${ctxOpen ? ' plan-card--ctx' : ''}" data-action="open-planned-session" data-session-id="${session.id}" role="button" tabindex="0">
-      ${selectMark}
+    <div class="plan-card${mine ? ' plan-card--mine' : ''}${selectable ? ' plan-card--selectable' : ''}${selected ? ' plan-card--selected' : ''}${ctxOpen ? ' plan-card--ctx' : ''}" data-action="open-planned-session" data-session-id="${session.id}" role="button" tabindex="0"${selectable ? ` aria-pressed="${selected}"` : ''}>
       ${ctxOpen ? renderPlanCtxActions(session.id) : ''}
       <div class="plan-card__head">
         <span class="plan-card__time">${when.time}</span>
@@ -6998,11 +7102,21 @@ function isTeamBusy(team, busyIds) {
   return team.playerIds.some(id => busyIds.has(id));
 }
 
+const recentRandomNames = [];
+
 function pickRandomTeamName(excludeTeamId = null) {
   const pool = RANDOM_TEAM_NAMES.filter(n =>
     n.length <= MAX_PLAYER_TEAM_NAME_LEN && !isTeamNameTaken(n, excludeTeamId)
   );
-  if (pool.length) return pool[Math.floor(Math.random() * pool.length)];
+  if (pool.length) {
+    // v428: bez powtórek — ostatnio wylosowane nazwy wracają dopiero po dłuższej przerwie
+    const fresh = pool.filter(n => !recentRandomNames.includes(n));
+    const from = fresh.length ? fresh : pool;
+    const name = from[Math.floor(Math.random() * from.length)];
+    recentRandomNames.push(name);
+    if (recentRandomNames.length > 80) recentRandomNames.shift();
+    return name;
+  }
   let i = teams.length + 1;
   while (isTeamNameTaken(`Drużyna ${i}`, excludeTeamId)) i += 1;
   return clampPlayerOrTeamName(`Drużyna ${i}`);
@@ -8726,7 +8840,7 @@ function startSetTimer(m, opts = {}) {
   }
   // v427: gwizdek raz na początek każdego seta (nie przy wznowieniu po pauzie)
   const sfxKey = `${m.id}:${m.liveSet.n}`;
-  if (!(m.liveSet.elapsedSec > 0) && sfxSetStartKey !== sfxKey && !isMatchArchive(m)) { sfxSetStartKey = sfxKey; sfx('whistle'); }
+  if (!(m.liveSet.elapsedSec > 0) && sfxSetStartKey !== sfxKey && !isMatchArchive(m)) { sfxSetStartKey = sfxKey; sfx('whistle'); sfx('shuttle', { delay: 0.55 }); } // v428: po gwizdku uderzenie lotki
   m.liveSet.status = 'running';
   m.liveSet.lastTickAt = Date.now();
   syncMatchPhase(m);
@@ -13121,10 +13235,15 @@ function linkSelectedMatchesIntoSeries() {
   matchSeriesExpanded.add(seriesId);
   saveState({ immediatePush: true });
   exitMatchListSelectMode();
+  sfx('join');
   showToast('Połączono mecze w serię', 'success');
   render();
   return true;
 }
+
+// v428: te same ikony z podpisem co w galerii zrzutów i w powiadomieniach
+const SERIES_LINK_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 006.4 0l3-3A4.5 4.5 0 0013 4.6l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 00-6.4 0l-3 3A4.5 4.5 0 0011 19.4l1.2-1.2"/></svg>';
+const SELECT_TRASH_ICON = TRASH_ICON.replace('width="18" height="18"', 'width="22" height="22"');
 
 function renderMatchListSelectBar() {
   const n = matchListSelectedIds.size;
@@ -13133,10 +13252,10 @@ function renderMatchListSelectBar() {
   return `
     <div class="match-list-select-bar" role="toolbar" aria-label="Zaznaczone mecze">
       <p class="match-list-select-bar__count">${n} ${plCountLabel(n, { one: 'zaznaczony', few: 'zaznaczone', many: 'zaznaczonych' })}</p>
-      <div class="match-list-select-bar__actions">
-        <button class="btn btn--secondary match-list-select-bar__btn" data-action="match-list-select-cancel" type="button">Anuluj</button>
-        <button class="btn btn--series match-list-select-bar__btn${canLink ? '' : ' btn--disabled'}" data-action="match-list-select-link" type="button"${canLink ? '' : ' disabled'}>Połącz w serię</button>
-        <button class="btn btn--danger match-list-select-bar__btn${canDelete ? '' : ' btn--disabled'}" data-action="match-list-select-delete" type="button"${canDelete ? '' : ' disabled'}>Usuń</button>
+      <div class="shot-tools">
+        ${renderNotifTool('match-list-select-cancel', SELECT_CANCEL_ICON, 'Anuluj', { cls: ' notif-tool--muted' })}
+        ${renderNotifTool('match-list-select-link', SERIES_LINK_ICON, 'Połącz w serię', { disabled: !canLink })}
+        ${renderNotifTool('match-list-select-delete', SELECT_TRASH_ICON, 'Usuń', { disabled: !canDelete, cls: ' notif-tool--danger' })}
       </div>
     </div>`;
 }
@@ -13158,6 +13277,7 @@ async function deleteMatchesByIds(ids) {
   });
   if (!ok) return;
   ms.forEach(m => cleanupGuestsForMatch(m));
+  skipPersonalAutoForDeleted(ms);
   uniqueIds.forEach(id => recordLeagueTombstone('matches', id));
   matches = matches.filter(x => !uniqueIds.includes(x.id));
   await persistLeagueDeletion();
@@ -13179,6 +13299,7 @@ async function deleteMatchSeriesById(seriesId) {
   });
   if (!ok) return;
   members.forEach(m => cleanupGuestsForMatch(m));
+  skipPersonalAutoForDeleted(members);
   members.forEach(m => recordLeagueTombstone('matches', m.id));
   const sid = Number(seriesId);
   matches = matches.filter(m => resolveMatchSeriesId(m) !== sid);
@@ -13225,9 +13346,9 @@ function renderPlanListSelectBar() {
   return `
     <div class="match-list-select-bar" role="toolbar" aria-label="Zaznaczone planowania">
       <p class="match-list-select-bar__count">${n} ${plCountLabel(n, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}</p>
-      <div class="match-list-select-bar__actions">
-        <button class="btn btn--secondary match-list-select-bar__btn" data-action="plan-list-select-cancel" type="button">Anuluj</button>
-        <button class="btn btn--danger match-list-select-bar__btn${canDelete ? '' : ' btn--disabled'}" data-action="plan-list-select-delete" type="button"${canDelete ? '' : ' disabled'}>Usuń</button>
+      <div class="shot-tools">
+        ${renderNotifTool('plan-list-select-cancel', SELECT_CANCEL_ICON, 'Anuluj', { cls: ' notif-tool--muted' })}
+        ${renderNotifTool('plan-list-select-delete', SELECT_TRASH_ICON, 'Usuń', { disabled: !canDelete, cls: ' notif-tool--danger' })}
       </div>
     </div>`;
 }
@@ -13399,12 +13520,8 @@ function renderMatchCard(m, { compact = false, hideDate = false } = {}) {
   const compactCls = compact ? ' match-card--compact' : '';
   const selectCls = selectable ? ' match-card--selectable' : '';
   const selectedCls = selected ? ' match-card--selected' : '';
-  const selectMark = selectable
-    ? `<span class="match-card__select-mark${selected ? ' match-card__select-mark--on' : ''}" aria-hidden="true">${selected ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>' : ''}</span>`
-    : '';
   return `
-    <div class="match-card match-card--clickable${compactCls}${myWin ? ' match-card--my-win' : (isMatchParticipant(m) ? ' match-card--mine' : '')}${activeCls}${selectCls}${selectedCls}${ctxOpen ? ' match-card--ctx' : ''}" data-match-id="${m.id}" role="button" tabindex="0">
-      ${selectMark}
+    <div class="match-card match-card--clickable${compactCls}${myWin ? ' match-card--my-win' : (isMatchParticipant(m) ? ' match-card--mine' : '')}${activeCls}${selectCls}${selectedCls}${ctxOpen ? ' match-card--ctx' : ''}" data-match-id="${m.id}" role="button" tabindex="0"${selectable ? ` aria-pressed="${selected}"` : ''}>
       ${ctxOpen ? renderCtxActions('match', m.id) : ''}
       ${compact || hideDate ? '' : `<div class="match-card__date">${formatDate(m.date)}</div>`}
       ${renderMatchFace(m, { card: true })}
@@ -13585,6 +13702,7 @@ function ensureLiveSet(m, opts = {}) {
   if (m.liveSet) return m.liveSet;
   const n = (m.sets?.filter(s => s.status !== 'live').length || 0) + 1;
   m.liveSet = { n, scoreA: 0, scoreB: 0, elapsedSec: 0, status: 'idle', lastTickAt: null, firstServer: null, serveSec: 0 };
+  sfxSetStartKey = ''; // v428: nowy set (także powtórzony po usunięciu) zawsze zaczyna się dźwiękiem
   touchMatchUpdated(m);
   if (!opts.silent) saveState({ immediatePush: true });
   return m.liveSet;
@@ -13946,6 +14064,7 @@ function drawServeSide(m) {
   const tick = () => {
     const current = i % 2 === 0 ? start : (start === 'A' ? 'B' : 'A');
     choices.forEach(btn => btn.classList.toggle('serve-picker__choice--drawing', btn.dataset.side === current));
+    sfx('ratchet', { alt: current === 'B' }); // v428: ząbek zegarka dokładnie z przeskokiem podświetlenia
     i++;
     if (i < steps) {
       setTimeout(tick, delayFor(i));
@@ -16219,6 +16338,7 @@ async function deleteMatchById(id) {
   });
   if (!ok) return;
   cleanupGuestsForMatch(m);
+  skipPersonalAutoForDeleted([m]);
   recordLeagueTombstone('matches', id);
   matches = matches.filter(x => x.id !== id);
   await persistLeagueDeletion();
@@ -16645,9 +16765,12 @@ function formatWinsRecord(count) {
   return `<div class="player-card__record"><span>${n}</span> ${label}</div>`;
 }
 
-function renderStatBox(value, label) {
+function renderStatBox(value, label, action = '') {
   const labelText = typeof label === 'function' ? label(value) : label;
-  return `<div class="stat-box"><div class="stat-box__value">${value}</div><div class="stat-box__label">${labelText}</div></div>`;
+  const inner = `<div class="stat-box__value">${value}</div><div class="stat-box__label">${labelText}</div>`;
+  return action
+    ? `<button class="stat-box stat-box--link" data-action="${action}" type="button">${inner}</button>`
+    : `<div class="stat-box">${inner}</div>`;
 }
 
 function renderToggleBar(options, activeView, actionName, dataKey = 'statsFormat') {
@@ -16918,7 +17041,7 @@ function renderStatsGlobalContent() {
         ${renderStatBox(g.doubles.matches, n => plCountLabel(n, { one: 'Debel', few: 'Deble', many: 'Debli' }))}
         ${renderStatBox(b.draws, n => plCountLabel(n, { one: 'Remis', few: 'Remisy', many: 'Remisów' }))}
         ${renderStatBox(b.totalSets, n => plCountLabel(n, { one: 'Set', few: 'Sety', many: 'Setów' }))}
-        ${renderStatBox(g.playersActive, n => plCountLabel(n, { one: 'Zawodnik', few: 'Zawodników', many: 'Zawodników' }))}
+        ${renderStatBox(g.playersActive, n => plCountLabel(n, { one: 'Zawodnik', few: 'Zawodników', many: 'Zawodników' }), 'stats-open-players')}
       </div>`
     : `
       <div class="stats-summary stats-summary--wide">
@@ -19768,7 +19891,7 @@ const SYNC_ICON_WARN = `<svg width="16" height="16" viewBox="0 0 24 24" fill="no
 const SYNC_ICON_OFFLINE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 017 0"/><path d="M5 12.55a10 10 0 0114.08 0"/><path d="M2 8.82a16 16 0 0120 0"/><line x1="2" y1="2" x2="22" y2="22"/></svg>`;
 
 function profileSyncStatusLabel(status) {
-  if (syncManualActive || status === 'syncing') return 'synchronizacja…';
+  if (syncManualActive || status === 'syncing') return 'łączenie…'; // v428: tak długie jak „połączono” — pasek nie zmienia rozmiaru
   switch (status) {
     case 'synced': return 'połączono';
     case 'error': return 'błąd';
@@ -21374,6 +21497,8 @@ function updateAppChrome() {
   document.getElementById('app')?.classList.toggle('app--ranking', currentTab === 'stats' && statsSubView === 'players' && !profileOpen);
   restoreStatsPage();
   document.getElementById('app')?.classList.toggle('app--nav-elevated', shouldElevateBottomNav());
+  // v428: formularz zasłaniał przezroczystą warstwą górny pasek — awatar, dzwonek i aparat nie reagowały
+  document.getElementById('app')?.classList.toggle('app--form-open', !profileOpen && (newMatchOpen || newPlannedOpen || planEditOpen || newTeamOpen));
   updateInstallBanner();
   scheduleShotSuggest();
   void syncWakeLock();
@@ -22319,74 +22444,100 @@ document.getElementById('home-btn')?.addEventListener('click', () => {
 });
 
 // ===== v363: przewodnik po aplikacji (podświetlenie + okienko z tekstem) =====
+/**
+ * v428: każdy krok ma dwa momenty — „pokaż” (podświetlona opcja, można w nią kliknąć) i „w środku”
+ * (opcja naprawdę otwarta, cała aplikacja klikalna, dymek zmienia tekst). Kropki i numer kroku zostają te same.
+ * `inside` — tekst albo funkcja; funkcja reaguje na to, gdzie użytkownik akurat zajrzał.
+ */
 const APP_TOUR_STEPS = [
   {
     welcome: true,
     title: 'Witaj w lidze!',
-    text: 'Zobacz w niecałą minutę, co tu jest: mecze na żywo, statystyki, osiągnięcia i umawianie się na grę.',
+    text: 'Poznaj aplikację krok po kroku. Dotykaj podświetlonych miejsc, wchodź do środka i sprawdzaj — dymek podpowie, co widzisz.',
   },
   {
     target: '#profile-btn',
     title: 'Twój profil',
-    text: 'Zdjęcie, imię, PIN i biometria. Tu włączysz powiadomienia na telefon. Niżej, w różowej karcie, są powiadomienia osobiste: wybierz bliskich, a dowiedzą się, jak Ci poszło.',
+    text: 'Zdjęcie, imię, bezpieczeństwo, powiadomienia i dźwięki. Dotknij, żeby zajrzeć.',
+    inside: 'U góry głośniczek włącza i wycisza dźwięki, a robaczek zgłasza błąd. Niżej ustawisz zdjęcie, PIN i powiadomienia na telefon. W różowej karcie wybierzesz bliskich, którzy dowiedzą się, jak Ci poszło.',
   },
   {
     target: '.bottom-nav__item[data-tab="stats"]',
-    tab: 'stats',
     title: 'Statystyki',
-    text: 'Ranking ligi, konfrontacje i rekordy. Na profilu rywala karta „Ty kontra …” pokaże Wasz bilans. Na początku miesiąca dostaniesz podsumowanie poprzedniego.',
+    text: 'Rankingi, konfrontacje i liczby z całej ligi. Dotknij, żeby zajrzeć.',
+    inside: () => (statsSubView === 'global' ? 'Liczby całej ligi. Kafelek „Zawodników” przenosi do listy graczy, a na górze zmienisz singiel, debel i sezon.'
+      : statsSubView === 'players' ? 'Trzy pierwsze miejsca mają złotą, srebrną i brązową obwódkę. Dotknij zawodnika, żeby zobaczyć jego profil.'
+      : statsSubView === 'h2h' ? 'Wybierz dwie osoby albo dwie drużyny i sprawdź, kto częściej wygrywa.'
+      : 'Wejdź w dowolną kartę: globalne, rankingi albo konfrontację. Na początku miesiąca dostaniesz też podsumowanie poprzedniego.'),
   },
   {
     target: '.bottom-nav__item[data-tab="matches"]',
-    tab: 'matches',
     title: 'Mecze',
-    text: 'Wyniki i mecze na żywo. W zakładce Zaplanowane umawiacie się na grę — przyciskiem „Zaplanuj grę” albo plusem.',
+    text: 'Wyniki, mecze na żywo i umawianie się na grę. Dotknij, żeby zajrzeć.',
+    inside: () => (openMatchId != null ? 'Tu są sety, przebieg i statystyki meczu. W trakcie gry możesz kibicować albo sędziować.'
+      : matchesRosterTab === 'planning' ? 'Tu umawiacie się na grę: termin, miejsce i lista chętnych. Aplikacja przypomni o meczu.'
+      : 'Dotknij meczu, żeby zobaczyć szczegóły. Przytrzymaj swój mecz, żeby zaznaczyć kilka i połączyć je w serię. Zajrzyj też do zakładki Zaplanowane.'),
   },
   {
     target: '#fab',
     tab: 'matches',
     title: 'Nowy mecz',
-    text: 'Plusem zakładasz mecz albo planujesz grę. Licz punkty plusami na żywo — dostaniesz więcej statystyk. Pomyłka? Przesuń wynik w dół albo dotknij strzałki, a punkt się cofnie. W trakcie meczu ekran nie gaśnie.',
+    text: 'Plusem zakładasz mecz. Dotknij, żeby zobaczyć formularz — w samouczku nic się nie zapisze.',
+    inside: () => (newMatchOpen ? 'Wybierz singiel albo debel i zawodników. Przed setem aplikacja może wylosować serwis. Punkty liczysz plusami na żywo, a pomyłkę cofniesz strzałką. W trakcie meczu ekran nie gaśnie.'
+      : 'Formularz zamknięty. Plus czeka na dole, gdy będziecie gotowi do gry.'),
   },
   {
     target: '.bottom-nav__item[data-tab="players"]',
-    tab: 'players',
     title: 'Zawodnicy i drużyny',
-    text: 'Gracze i pary deblowe. Plusem zaprosisz znajomego albo dodasz gościa bez konta.',
+    text: 'Gracze, goście i pary deblowe. Dotknij, żeby zajrzeć.',
+    inside: () => (openPlayerId != null ? 'Profil zawodnika: miejsce w rankingu, forma z 5 ostatnich meczów, osiągnięcia i historia. U rywala karta „Ty kontra …” pokaże Wasz bilans.'
+      : openTeamId != null ? 'Profil drużyny: forma, statystyki i wspólne mecze.'
+      : playersRosterTab === 'teams' ? 'Pary deblowe z własną nazwą i zdjęciem. Dotknij pary, żeby zobaczyć jej wyniki.'
+      : 'Dotknij zawodnika, żeby zobaczyć jego profil. Plusem zaprosisz znajomego albo dodasz gościa bez konta.'),
   },
   {
     target: '#shot-btn',
+    dock: 'top',
     title: 'Zrzut ekranu',
-    text: 'Aparat robi zrzut tego, co widzisz — bez górnego paska i menu. Zrzut zostaje w aplikacji. Po wygranej czy nowej odznace podpowiemy, kiedy warto zrobić go na pamiątkę.',
+    text: 'Aparat robi zdjęcie tego, co widzisz, bez górnego paska i menu. Dotknij i wypróbuj.',
+    inside: 'Zrzut trafił do aplikacji, a nie do galerii telefonu. Po wygranej czy nowej odznace podpowiemy, kiedy warto zrobić go na pamiątkę.',
   },
   {
     target: '#shots-btn',
     title: 'Moje zrzuty',
-    text: 'Tu są Twoje zrzuty. Przytrzymaj zdjęcie, żeby zaznaczyć kilka — potem zapiszesz je w galerii telefonu, udostępnisz albo usuniesz.',
+    text: 'Tu czekają Twoje zrzuty. Dotknij, żeby je zobaczyć.',
+    inside: () => (shotSelectMode ? 'Zaznaczone mają zieloną obwódkę. Dotykaj kolejnych, a potem zapisz je w galerii telefonu, udostępnij albo usuń.'
+      : 'Dotknij zdjęcia, żeby je powiększyć, albo przytrzymaj, żeby zaznaczyć kilka naraz.'),
   },
   {
     target: '#notif-center-btn',
     title: 'Powiadomienia',
-    text: 'Zaproszenia, wyniki, osiągnięcia i awanse. Różowe są od bliskich — odpowiesz serduszkiem albo brawami. Przesuń powiadomienie w bok, żeby je usunąć, albo przytrzymaj, żeby zaznaczyć kilka.',
+    text: 'Zaproszenia, wyniki, osiągnięcia i awanse. Dotknij, żeby zajrzeć.',
+    inside: () => (notifListSelectMode ? 'Dotykaj kolejnych powiadomień, a na dole wybierz: koperta zmienia przeczytane na nowe i odwrotnie, kosz usuwa.'
+      : 'Złote to sukcesy, różowe są od bliskich — odpowiesz im reakcją. Przesuń powiadomienie w bok, żeby je usunąć, albo przytrzymaj, żeby zaznaczyć kilka.'),
   },
   {
     target: '#pwa-install',
     onlyIf: () => !isStandaloneApp() && canOfferAppInstall(),
     title: 'Zainstaluj aplikację',
-    text: 'Grasz w przeglądarce. Zainstaluj aplikację — otworzysz ją z ekranu głównego jak każdą inną, na pełnym ekranie i z powiadomieniami. Gotowe — miłej gry!',
+    text: 'Grasz w przeglądarce. Zainstalowana aplikacja otwiera się z ekranu głównego, na pełnym ekranie i z powiadomieniami.',
   },
 ];
-const APP_TOUR_END = ' Gotowe — miłej gry!';
+const APP_TOUR_END = ' To wszystko — miłej gry!';
 let appTourStep = -1;
+/** v428: true = użytkownik wszedł w pokazywaną opcję (ten sam krok, drugi tekst). */
+let appTourInside = false;
+let appTourSmall = false;
+let appTourWatch = null;
 /** v387: pojedyncza podpowiedź o nowej funkcji (zamiast całego samouczka). */
 let appTourOnly = null;
 
 function getAppTourSteps() {
   if (appTourOnly) return appTourOnly;
   const steps = APP_TOUR_STEPS.filter(s => !s.onlyIf || s.onlyIf());
-  // ostatni krok kończy się „Gotowe — miłej gry!”
+  // ostatni krok kończy się pożegnaniem
   const last = steps[steps.length - 1];
-  if (last && !last.text.endsWith(APP_TOUR_END)) steps[steps.length - 1] = { ...last, text: last.text + APP_TOUR_END };
+  steps[steps.length - 1] = { ...last, text: last.text + APP_TOUR_END };
   return steps;
 }
 
@@ -22396,25 +22547,52 @@ function isTourTargetVisible(el) {
   return r.width > 0 && r.height > 0;
 }
 
+/** Zamyka wszystko, co użytkownik otworzył, zwiedzając krok — następny zaczyna od czystego ekranu. */
+function resetTourView(tab = currentTab) {
+  document.getElementById('shot-float')?.remove();
+  closeSoundPanel();
+  installSheetOpen = false;
+  mountInstallSheet();
+  if (shotGalleryOpen) { shotGalleryOpen = false; shotViewId = null; void renderShotGallery(); }
+  if (newMatchDraft?.provisionalGuestIds?.length) cleanupProvisionalGuests(newMatchDraft.provisionalGuestIds);
+  if (openMatchId != null) closeMatch();
+  profileOpen = false;
+  closeNotifCenter();
+  openPlayerId = null;
+  openTeamId = null;
+  clearMatchFormOverlays();
+  resetTabToDefault(tab);
+  if (tab === 'matches') matchesRosterTab = 'matches';
+  currentTab = tab;
+  render();
+  if (content) content.scrollTop = 0;
+  window.scrollTo(0, 0);
+}
+
 function startAppTour() {
   if (!userSession.loggedIn) return;
   appTourOnly = null;
-  profileOpen = false;
-  notifCenterOpen = false;
-  openMatchId = null;
-  openPlayerId = null;
-  openTeamId = null;
-  resetTabToDefault('stats');
-  currentTab = 'stats';
+  appTourInside = false;
+  appTourSmall = false;
   appTourStep = 0;
-  render();
+  resetTourView('matches');
   renderAppTour();
 }
 
-function finishAppTour() {
+function finishAppTour(completed = false) {
+  const full = !appTourOnly;
+  const wasInside = appTourInside;
   appTourStep = -1;
+  appTourInside = false;
   appTourOnly = null;
+  clearInterval(appTourWatch);
+  appTourWatch = null;
   document.getElementById('app-tour')?.remove();
+  if (completed && full) {
+    if (wasInside) resetTourView('matches');
+    sfx('cheer'); // v428: ukończony samouczek brzmi jak zdobyte osiągnięcie
+    showToast('Samouczek ukończony 🎉', 'success');
+  }
   if (!userSession.tourDoneAt) {
     userSession.tourDoneAt = Date.now();
     saveState();
@@ -22422,31 +22600,52 @@ function finishAppTour() {
 }
 
 function goAppTourStep(n) {
-  if (n >= getAppTourSteps().length) { finishAppTour(); return; }
+  const steps = getAppTourSteps();
+  if (n >= steps.length) { finishAppTour(true); return; }
+  const wasInside = appTourInside;
+  appTourInside = false;
+  appTourSmall = false;
   appTourStep = Math.max(0, n);
-  const step = getAppTourSteps()[appTourStep];
-  if (step.tab && currentTab !== step.tab) {
-    resetTabToDefault(step.tab);
-    currentTab = step.tab;
-    render();
-  }
+  const step = steps[appTourStep];
+  if (wasInside || (step.tab && currentTab !== step.tab)) resetTourView(step.tab || currentTab);
+  sfx('tourStep');
   renderAppTour();
+}
+
+/** Klik w podświetlone miejsce: otwórz je naprawdę; dymek zostaje i tłumaczy, co jest w środku. */
+function enterAppTourStep() {
+  const step = getAppTourSteps()[appTourStep];
+  const target = step?.target ? document.querySelector(step.target) : null;
+  if (!isTourTargetVisible(target)) return;
+  if (!step.inside) {
+    finishAppTour(appTourStep === getAppTourSteps().length - 1);
+    (target.querySelector('button:not([aria-label="Zamknij"])') || target).click();
+    return;
+  }
+  appTourInside = true;
+  target.click();
+  renderAppTour();
+}
+
+function getTourInsideText(step) {
+  try { return typeof step.inside === 'function' ? step.inside() : step.inside; } catch (_) { return ''; }
 }
 
 function renderAppTour() {
   if (appTourStep < 0) return;
-  const step = getAppTourSteps()[appTourStep];
+  const steps = getAppTourSteps();
+  const step = steps[appTourStep];
   let root = document.getElementById('app-tour');
   if (!root) {
     root = document.createElement('div');
     root.id = 'app-tour';
-    root.className = 'app-tour';
     document.body.appendChild(root);
   }
+  root.className = `app-tour${appTourInside ? ' app-tour--inside' : ''}${appTourInside && appTourSmall ? ' app-tour--small' : ''}`;
   const target = step.target ? document.querySelector(step.target) : null;
-  const visible = isTourTargetVisible(target);
-  const last = appTourStep === getAppTourSteps().length - 1;
-  const dots = getAppTourSteps().map((_, i) => `<span class="app-tour__dot${i === appTourStep ? ' app-tour__dot--on' : ''}"></span>`).join('');
+  const visible = !appTourInside && isTourTargetVisible(target);
+  const last = appTourStep === steps.length - 1;
+  const dots = steps.map((_, i) => `<span class="app-tour__dot${i === appTourStep ? ' app-tour__dot--on' : ''}"></span>`).join('');
   const foot = step.welcome ? `
       <button class="btn btn--primary btn--full" data-tour="next" type="button">Pokaż mi aplikację</button>
       <button class="app-tour__skip app-tour__skip--later" data-tour="skip" type="button">Nie teraz — znajdę to w profilu</button>` : `
@@ -22454,19 +22653,39 @@ function renderAppTour() {
         <div class="app-tour__dots">${dots}</div>
         <div class="app-tour__btns">
           ${last ? '' : '<button class="app-tour__skip" data-tour="skip" type="button">Pomiń</button>'}
-          ${appTourStep > 0 ? '<button class="btn btn--outline app-tour__btn" data-tour="back" type="button">Wstecz</button>' : ''}
+          ${appTourStep > 0 || appTourInside ? '<button class="btn btn--outline app-tour__btn" data-tour="back" type="button">Wstecz</button>' : ''}
           <button class="btn btn--primary app-tour__btn" data-tour="next" type="button">${last ? 'Gotowe' : 'Dalej'}</button>
         </div>
       </div>`;
+  const text = appTourInside ? getTourInsideText(step) + (last ? APP_TOUR_END : '') : step.text;
+  const fold = appTourInside ? `<button class="app-tour__fold" data-tour="fold" type="button" aria-label="${appTourSmall ? 'Rozwiń dymek' : 'Zwiń dymek'}" aria-expanded="${!appTourSmall}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${appTourSmall ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}"/></svg></button>` : '';
   root.innerHTML = `
-    <div class="app-tour__shade${visible ? ' app-tour__shade--clear' : ''}"></div>
-    ${visible ? '<div class="app-tour__spot"></div>' : ''}
+    ${appTourInside ? '' : `<div class="app-tour__shade${visible ? ' app-tour__shade--clear' : ''}"></div>`}
+    ${visible ? `<button class="app-tour__spot" data-tour="open" type="button" aria-label="Otwórz: ${escAttr(step.title)}"></button>` : ''}
     <div class="app-tour__card${step.welcome ? ' app-tour__card--welcome' : ''}" role="dialog" aria-live="polite" aria-label="${escAttr(step.title)}">
       ${step.welcome ? '<span class="app-tour__hello" aria-hidden="true">🏸</span>' : ''}
+      ${fold}
       <p class="app-tour__title">${escAttr(step.title)}</p>
-      <p class="app-tour__text">${escAttr(step.text)}</p>
+      <p class="app-tour__text">${escAttr(text)}</p>
       ${foot}
     </div>`;
+  positionAppTour();
+  clearInterval(appTourWatch);
+  appTourWatch = appTourInside ? setInterval(refreshAppTourInside, 300) : null;
+}
+
+/** W środku: tekst nadąża za tym, gdzie użytkownik zajrzał, a dymek ustępuje paskom akcji. */
+function refreshAppTourInside() {
+  const el = document.querySelector('#app-tour .app-tour__text');
+  if (!el || !appTourInside) return;
+  const steps = getAppTourSteps();
+  const text = getTourInsideText(steps[appTourStep]) + (appTourStep === steps.length - 1 ? APP_TOUR_END : '');
+  if (el.textContent !== text) {
+    el.textContent = text;
+    el.classList.remove('app-tour__text--new');
+    void el.offsetWidth;
+    el.classList.add('app-tour__text--new');
+  }
   positionAppTour();
 }
 
@@ -22480,8 +22699,19 @@ function positionAppTour() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   if (!card) return;
-  const cw = Math.min(340, vw - 24);
+  const cw = Math.min(appTourInside ? 420 : 340, vw - 24);
   card.style.width = `${cw}px`;
+  if (appTourInside) {
+    const shown = sel => [...document.querySelectorAll(sel)].some(isTourTargetVisible);
+    const top = step.dock === 'top' || shown('.app-confirm, .fab-menu--open');
+    // nad menu albo nad paskiem akcji zaznaczania — nic klikalnego na dole nie jest zasłonięte
+    const floor = [...document.querySelectorAll(`${shotGalleryOpen ? '' : '.bottom-nav, '}.notif-select-actions, .match-list-select-bar`)].filter(isTourTargetVisible);
+    const navTop = Math.min(vh, ...floor.map(el => el.getBoundingClientRect().top));
+    const bar = document.querySelector('.top-bar');
+    card.style.left = `${(vw - cw) / 2}px`;
+    card.style.top = `${top ? (isTourTargetVisible(bar) ? Math.max(0, bar.getBoundingClientRect().bottom) : 0) + 8 : navTop - card.offsetHeight - 10}px`;
+    return;
+  }
   if (!spot || !isTourTargetVisible(target)) {
     card.style.left = `${(vw - cw) / 2}px`;
     card.style.top = `${Math.max(16, (vh - card.offsetHeight) / 2)}px`;
@@ -22509,8 +22739,17 @@ document.addEventListener('click', e => {
     e.stopPropagation();
     const a = btn.dataset.tour;
     if (a === 'skip') finishAppTour();
-    else if (a === 'back') goAppTourStep(appTourStep - 1);
+    else if (a === 'open') enterAppTourStep();
+    else if (a === 'fold') { appTourSmall = !appTourSmall; renderAppTour(); }
+    else if (a === 'back') goAppTourStep(appTourInside ? appTourStep : appTourStep - 1);
     else goAppTourStep(appTourStep + 1);
+    return;
+  }
+  // zwiedzanie nie tworzy prawdziwych meczów i planów (dostałaby je cała liga)
+  if (appTourInside && e.target.closest('[data-action="create-match"], [data-action="create-planned-session"], [data-action="plan-start-match"]')) {
+    e.preventDefault();
+    e.stopPropagation();
+    showToast('W samouczku nic nie zapisujemy — zrobisz to po jego zakończeniu', 'info');
     return;
   }
   if (e.target.closest('[data-action="start-app-tour"]')) {
@@ -23470,6 +23709,16 @@ content?.addEventListener('click', async e => {
       return;
     }
     openMatch(id);
+    return;
+  }
+
+  // v428: kafelek „Zawodników” w statystykach → zakładka Zawodnicy
+  if (e.target.closest('[data-action="stats-open-players"]')) {
+    resetTabToDefault('players');
+    currentTab = 'players';
+    render();
+    document.getElementById('content')?.scrollTo?.(0, 0);
+    window.scrollTo(0, 0);
     return;
   }
 

@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v427 (23.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v427`; `index.html` → `APP_CACHE_VER = '427'` |
-| **Skrypty** | `js/app.js?v=427`, `js/cloud.js?v=427`, `js/push.js?v=427`, `css/styles.css?v=427` |
+| **Ostatni push** | v428 (23.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v428`; `index.html` → `APP_CACHE_VER = '428'` |
+| **Skrypty** | `js/app.js?v=428`, `js/cloud.js?v=428`, `js/push.js?v=428`, `css/styles.css?v=428` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -856,6 +856,7 @@ matchSeriesExpanded: Set<seriesId>
 | v425 | Naprawa różowego przycisku dla bliskich (gdy bliska osoba grała część meczów dnia lub wisiał porzucony mecz); ponowne dotknięcie liczby zeruje wynik seta; podpis Zareaguj pod reakcjami. |
 | v426 | Push: ikona aplikacji, biała lotka na pasku; jedno pełne powiadomienie dla bliskiej osoby; push bliskiej osoby → centrum powiadomień, reakcje do skutku; zakończony set nie cofa się przy synchronizacji. |
 | v427 | Dźwięki generowane w przeglądarce (bez plików i Supabase), głośniczek w profilu z 3 grupami, gwizdki meczu i seta, wiwat, serduszka |
+| v428 | Zaznaczanie po przytrzymaniu nie gubi następnego dotknięcia (`suppressNextClick`/`shotSuppressClick` zerowane przy `pointerdown`); mecze i plany: zielona obwódka i ikony akcji jak w galerii; górny pasek klikalny przy otwartym formularzu (`app--form-open`); kafelek Zawodników → zakładka Zawodnicy; usunięcie meczu przed wysłaniem wiadomości do bliskiej osoby wstrzymuje automat (`personalAutoSkipAt`), a automat najpierw pobiera stan z chmury. Dźwięki: nowe zgniecenie, `ratchet` (losowanie), `shuttle` (start seta, po gwizdku), `envelope` (przeczytane/nieprzeczytane), `join` (seria). Samouczek: podświetlone miejsce klikalne (`data-tour="open"` → `enterAppTourStep`), w środku ten sam krok z drugim tekstem (`inside`, może być funkcją zależną od ekranu), `appTourInside`, dymek zwijany; `create-match`/`create-planned-session` zablokowane w trakcie; dźwięki `tourStep` i `cheer` na koniec. Głośniczek ma 3 stany (`getSoundLevel`: wszystko / część / nic), główny wyłącznik w osobnym kafelku; pasek synchronizacji ma stałą szerokość („łączenie…”). Baza nazw drużyn: 325 (było 35), bez powtórek w 80 ostatnich losowaniach; dźwięk `dice` przy każdym losowaniu. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
