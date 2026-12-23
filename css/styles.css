@@ -10390,7 +10390,7 @@ body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: 
 /* v428: samouczek „w środku” — aplikacja klikalna, dymek przy krawędzi, można go zwinąć */
 @keyframes app-tour-pulse { 50% { box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.72), 0 0 0 5px var(--accent, #3dd68c); } }
 .app-tour--inside { pointer-events: none; }
-.app-tour--inside .app-tour__card { pointer-events: auto; padding: 12px 14px; background: rgba(27, 31, 36, 0.97); }
+.app-tour--inside .app-tour__card { pointer-events: auto; padding: 12px 14px; background: #1b1f24; }
 .app-tour--inside .app-tour__title { padding-right: 34px; }
 .app-tour--inside .app-tour__text { margin-bottom: 10px; font-size: 0.88rem; }
 .app-tour__fold { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; background: none; color: var(--text-secondary); cursor: pointer; }
@@ -10533,3 +10533,23 @@ body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: 
 .admin-panel--open .admin-group { animation: admin-open .2s ease; }
 @keyframes admin-open { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .admin-panel--open .admin-group { animation: none; } }
+/* v436: „Dalej” / „Gotowe” dopiero po obejrzeniu pokazywanego miejsca */
+.app-tour__btn--later { visibility: hidden; animation: app-tour-later .25s ease both; }
+@keyframes app-tour-later { from { opacity: 0; visibility: hidden; } to { opacity: 1; visibility: visible; } }
+.app-tour__tap { font-size: .8rem; font-weight: 600; color: var(--accent); }
+body.app-tour-focus #content { padding-bottom: 60vh; }
+/* v436: „Ty kontra” i „w parze” obok siebie */
+.duo-cards:empty { display: none; }
+.duo-cards__pages { margin: 0 -4px; align-items: stretch; }
+.duo-cards__page { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; padding: 0 4px; scroll-snap-align: start; scroll-snap-stop: always; }
+div.pair-card { cursor: default; }
+div.pair-card:active { transform: none; }
+/* v436: administrator — fiolet w profilu zawodnika; na pasku i w panelu użytkownika tylko przy otwartej kłódce */
+.top-bar__avatar-btn .avatar-sm, .profile-panel__avatar-wrap .avatar-lg { transition: border-color .25s ease; }
+.player-detail__hero--admin .avatar-lg,
+body.admin-on .top-bar__avatar-btn .avatar-sm,
+body.admin-on .profile-panel .profile-avatar-stack .avatar-lg { border-color: var(--admin); }
+.player-detail__hero--admin .avatar-lg { border-width: 3px; }
+.player-detail__badge--admin { color: var(--admin); }
+.personal-notify.notif-focus { animation-name: notif-focus-pink; border-color: var(--personal) !important; }
+@keyframes notif-focus-pink { 0%, 100% { box-shadow: 0 0 0 0 rgba(244, 114, 182, 0); } 40% { box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.45); } }

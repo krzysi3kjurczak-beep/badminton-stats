@@ -12,7 +12,8 @@
   - Głośniczek przekreślony: wszystko wyłączone.
 - Kliknięcie otwiera **mini okienko**:
   - **Dźwięki**: główny wyłącznik wszystkiego.
-  - **Kliknięcia**: guziki, sprzątanie, usuwanie, zrzut.
+  - **Klikanie**: zwykłe guziki i przełączniki (od v436 osobno).
+  - **Akcje**: sprzątanie, usuwanie, zrzut, wysyłanie, losowanie.
   - **Mecz**: gwizdki seta i meczu, punkty.
   - **Powiadomienia**: dzwonek, wiwat, serduszka.
 - Włączenie grupy od razu odtwarza jej próbkę.
@@ -21,12 +22,13 @@
 ## Jakie dźwięki i kiedy
 | Dźwięk | Kiedy | Grupa |
 |---|---|---|
-| Pop (miękki, za każdym razem lekko inny) | Zwykłe guziki | Kliknięcia |
-| Miotełka (dwa szurnięcia) | „Wyczyść” w powiadomieniach i zgłoszeniach, czyszczenie wyniku i filtrów | Kliknięcia |
-| Zgniecenie i wrzucenie do kosza | Usunięcie po potwierdzeniu, usunięcie zaznaczonych powiadomień i zgłoszeń, komunikat „Usunięto…” | Kliknięcia |
-| Migawka aparatu („klik-klak”) | Zrobienie zrzutu ekranu | Kliknięcia |
-| Wysłanie (świst w górę) | Wysłanie zgłoszenia błędu | Kliknięcia |
-| Cichy dźwięk błędu | Czerwony komunikat o błędzie | Kliknięcia |
+| Pop (krótki, niski, od v436) | Zwykłe guziki | Klikanie |
+| Kłódka: odblokowanie / zablokowanie (metaliczne, próbka CC0) | Poprawny PIN lub biometria (funkcje admina, zmiana PIN-u, zmiana konta Google) / ręczne zamknięcie kłódki, zapisanie PIN-u | Akcje |
+| Miotełka (dwa szurnięcia) | „Wyczyść” w powiadomieniach i zgłoszeniach, czyszczenie wyniku i filtrów | Akcje |
+| Zgniecenie i wrzucenie do kosza | Usunięcie po potwierdzeniu, usunięcie zaznaczonych powiadomień i zgłoszeń, komunikat „Usunięto…” | Akcje |
+| Migawka aparatu („klik-klak”) | Zrobienie zrzutu ekranu | Akcje |
+| Wysłanie (świst w górę) | Wysłanie zgłoszenia błędu | Akcje |
+| Cichy dźwięk błędu | Czerwony komunikat o błędzie | Akcje |
 | **Gwizdek** | Start meczu i start każdego seta (raz, nie przy wznowieniu po pauzie) | Mecz |
 | Krótki gwizdek | Koniec seta | Mecz |
 | **Podwójny gwizdek** | Koniec meczu | Mecz |

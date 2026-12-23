@@ -535,7 +535,8 @@ const SOUND_ON_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="non
 const SOUND_SOME_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/></svg>';
 const SOUND_OFF_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></svg>';
 const SOUND_GROUPS = [
-  { key: 'ui', title: 'Kliknięcia', sub: 'Guziki, sprzątanie, usuwanie, zrzut', sample: 'sweep' },
+  { key: 'click', title: 'Klikanie', sub: '', sample: 'pop' },
+  { key: 'ui', title: 'Akcje', sub: 'Sprzątanie, usuwanie, zrzut', sample: 'sweep' },
   { key: 'match', title: 'Mecz', sub: 'Gwizdki seta i meczu, punkty', sample: 'whistleDouble' },
   { key: 'notif', title: 'Powiadomienia', sub: 'Dzwonek, wiwat, serduszka', sample: 'cheer' },
 ];
@@ -3684,6 +3685,7 @@ function getNotifiablePlayerIds(rawIds) {
 function findOpenNotifDup({ type, playerId, sessionId, matchId, dedupeKey }) {
   return planNotifications.some(n =>
     !isNotifRead(n)
+    && !isNotifMatchGone(n) // odznaka po usuniętym meczu może zostać zdobyta jeszcze raz
     && planPlayerIdEq(n.playerId, playerId)
     && n.type === type
     && (dedupeKey != null
@@ -4871,7 +4873,7 @@ document.addEventListener('scroll', e => {
 document.addEventListener('click', e => {
   const dot = e.target.closest?.('[data-ach-page]');
   if (!dot) return;
-  const el = dot.closest('.achievements-card')?.querySelector('.achievements-pages');
+  const el = dot.closest('.achievements-card, .duo-cards')?.querySelector('.achievements-pages');
   el?.scrollTo({ left: Number(dot.dataset.achPage) * el.clientWidth, behavior: 'smooth' });
 });
 
@@ -5035,7 +5037,7 @@ function schedulePlanReminderChecks() {
 
 /** v370: wynik od strony odbiorcy i z kim grał, np. „3:1 · rywal: Milan”. */
 function getMatchResultLine(n) {
-  const m = matches.find(x => Number(x.id) === Number(n.matchId));
+  const m = findNotifMatch(n.matchId);
   const inA = m?.teamA.some(id => planPlayerIdEq(id, n.playerId));
   if (!m || (!inA && !m.teamB.some(id => planPlayerIdEq(id, n.playerId)))) {
     // mecz usunięty z ligi: strony nie znamy, ale wiemy, kto wygrał
@@ -5334,7 +5336,7 @@ function processIncomingPlanNotifications() {
   if (pid == null) return; // v357: w aplikacji zawsze — przełącznik dotyczy tylko telefonu
   const now = Date.now();
   planNotifications
-    .filter(n => planPlayerIdEq(n.playerId, pid) && !isNotifRead(n) && !n.deletedAt)
+    .filter(n => planPlayerIdEq(n.playerId, pid) && !isNotifRead(n) && !n.deletedAt && !isNotifMatchGone(n))
     .filter(n => shouldDeliverNotificationToPlayer(n.type, pid))
     .forEach(n => {
       void showLocalPlanPush(n);
@@ -5459,9 +5461,21 @@ function getUnreadPlanNotifications() {
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
+/** v436: mecz usunięty → znikają powiadomienia o nim (wynik, odznaka, ranking, bliscy). Po przywróceniu wracają. */
+function isNotifMatchGone(n) {
+  if (!n.matchId || !isLeagueEntityDeleted('matches', n.matchId)) return false;
+  return !matches.some(m => Number(m.restoredFrom) === Number(n.matchId));
+}
+
+/** Mecz z powiadomienia, także przywrócony z kosza pod nowym numerem. */
+function findNotifMatch(matchId) {
+  return matches.find(x => Number(x.id) === Number(matchId)) || matches.find(x => Number(x.restoredFrom) === Number(matchId)) || null;
+}
+
 function isPlanNotificationVisible(n) {
   if (!n || n.deletedAt) return false;
   if (n.type === 'match_set_won' || n.type === 'match_set_lost') return false;
+  if (isNotifMatchGone(n)) return false;
   if (n.type !== 'league_invite' && !n.matchId) {
     const session = findPlannedSessionByToken(n.token) || getPlannedSession(n.sessionId);
     if (session && (session.status === 'deleted' || session.status === 'cancelled') && n.type !== 'plan_cancelled') return false;
@@ -6142,9 +6156,9 @@ function openPlanNotification(notifId) {
   } else if (n.matchId) {
     currentTab = 'matches';
     matchesRosterTab = 'matches';
-    openMatchId = n.matchId;
+    const m = findNotifMatch(n.matchId);
+    openMatchId = m ? m.id : n.matchId;
     openPlannedSessionId = null;
-    const m = matches.find(x => Number(x.id) === Number(n.matchId));
     if (!m) showToast('Ten mecz został usunięty', 'info');
     // set wygrany / przegrany → od razu ten set
     const setN = Number(n.meta?.n);
@@ -6818,9 +6832,13 @@ function findPlannedSessionRaw(id) {
   return plannedSessions.find(s => Number(s.id) === Number(id)) || null;
 }
 
+function getPlanTrashNote() {
+  return isAppAdmin() ? 'Przez 30 dni będzie w koszu.' : 'Po pomyłce skontaktuj się z administratorem. Ma 30 dni, żeby to przywrócić.';
+}
+
 function promptDeletePlannedSession(session) {
   if (!session || !canManagePlannedSession(session)) return;
-  void showTapConfirm({ title: 'Na pewno usunąć planowanie?', confirmLabel: 'Usuń', danger: true }).then(ok => {
+  void showTapConfirm({ title: 'Na pewno usunąć planowanie?', note: getPlanTrashNote(), confirmLabel: 'Usuń', danger: true }).then(ok => {
     if (!ok) return;
     if (deletePlannedSession(session)) {
       if (Number(openPlannedSessionId) === Number(session.id)) {
@@ -11401,6 +11419,14 @@ function currentSeasonYear() {
   return new Date().getFullYear();
 }
 
+/** v436: aplikacja otwarta w sylwestra sama przechodzi na nowy sezon (nie w trakcie seta). */
+let seasonYearShown = currentSeasonYear();
+setInterval(() => {
+  if (seasonYearShown === currentSeasonYear() || setPlayOpen || document.hidden) return;
+  seasonYearShown = currentSeasonYear();
+  render();
+}, 30000);
+
 function matchSeasonYear(m) {
   const y = parseInt(String(m?.date || '').slice(0, 4), 10);
   if (y > 1990 && y < 3000) return y;
@@ -11891,30 +11917,91 @@ function renderStatsMonthSummary(s) {
     </div>`;
 }
 
+function renderDuoCards(rivalId) {
+  const cards = [renderRivalH2HCard(rivalId), renderPairCard(rivalId)].filter(Boolean);
+  if (cards.length < 2) return `<div id="duo-cards" class="duo-cards">${cards[0] || ''}</div>`;
+  return `
+    <div id="duo-cards" class="duo-cards">
+      <div class="achievements-pages duo-cards__pages" tabindex="0" aria-label="Wasze mecze przeciwko sobie i razem, przesuń w bok">
+        ${cards.map(c => `<div class="duo-cards__page">${c}</div>`).join('')}
+      </div>
+      <div class="achievements-dots" aria-hidden="true">${cards.map((_, n) => `<button class="achievements-dot${n ? '' : ' achievements-dot--on'}" data-ach-page="${n}" type="button" tabindex="-1"></button>`).join('')}</div>
+    </div>`;
+}
+
+/** Mecze z wybranego sezonu; gdy w nim żadnego nie było, a wcześniej tak — wszystkie sezony (np. zaraz po Nowym Roku). */
+function pickDuoPool(test) {
+  const done = m => m.status === 'finished' && test(m);
+  const season = getStatsSeasonMatches().filter(done);
+  if (season.length || isAllSeasonsView()) return { list: season, all: isAllSeasonsView() };
+  return { list: matches.filter(done), all: true };
+}
+
+function duoSeasonLabel(all) {
+  return all ? 'wszystkie sezony' : `sezon ${getActiveStatsSeason()}`;
+}
+
+function renderDuoResults(me, list) {
+  return [...list].sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)).slice(0, 5).map(m => {
+    const side = playerSideInMatch(me, m);
+    const mine = side === 'A' ? m.scoreA : m.scoreB;
+    const opp = side === 'A' ? m.scoreB : m.scoreA;
+    return `<span class="rival-card__res rival-card__res--${mine > opp ? 'w' : mine < opp ? 'l' : 'd'}">${mine}:${opp}</span>`;
+  }).join('');
+}
+
+/** v436: bliźniacza karta — jak idzie nam razem, w jednej parze deblowej. */
+function renderPairCard(partnerId) {
+  const me = userSession.loggedIn ? Number(userSession.playerId) : null;
+  const partner = getPlayer(partnerId);
+  if (!me || !partner || me === Number(partnerId) || isSpectatorReadOnly()) return '';
+  const { list, all } = pickDuoPool(m => {
+    const side = playerSideInMatch(me, m);
+    return side && side === playerSideInMatch(Number(partnerId), m);
+  });
+  if (!list.length) return '';
+  const raw = createParticipantStatsShell();
+  list.forEach(m => accumulateMatchForSide(raw, m, playerSideInMatch(me, m), { participantId: me }));
+  const st = finalizeParticipantStats(raw);
+  const draws = st.matchesDrawn || 0;
+  const lost = st.matchesPlayed - st.matchesWon - draws;
+  const team = teams.find(t => samePlayerSet(t.playerIds, [me, Number(partnerId)]));
+  const tag = team ? 'button' : 'div';
+  return `
+    <${tag}${team ? ` type="button" data-action="open-team" data-team-id="${team.id}"` : ''} class="profile-card rival-card pair-card">
+      <span class="rival-card__head">
+        <span class="rival-card__title">Ty i ${escAttr(partner.displayName)} w parze</span>
+        <span class="rival-card__season">${duoSeasonLabel(all)}</span>
+      </span>
+      <span class="rival-card__score">
+        <span class="rival-card__num${st.matchesWon > lost ? ' rival-card__num--lead' : ''}">${st.matchesWon}</span>
+        <span class="rival-card__sep">:</span>
+        <span class="rival-card__num">${lost}</span>
+      </span>
+      <span class="rival-card__label">wygrane i przegrane</span>
+      <span class="rival-card__sub">${st.matchWinRate != null ? `Skuteczność ${st.matchWinRate}%` : ''}${draws ? ` · ${draws} ${plCountLabel(draws, { one: 'remis', few: 'remisy', many: 'remisów' })}` : ''} · sety ${st.setsWon}:${st.setsPlayed - st.setsWon}</span>
+      <span class="rival-card__recent" aria-label="Ostatnie wyniki">${renderDuoResults(me, list)}</span>
+      ${team ? '<span class="rival-card__more">Profil drużyny <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>' : ''}
+    </${tag}>`;
+}
+
 function renderRivalH2HCard(rivalId) {
   const me = userSession.loggedIn ? Number(userSession.playerId) : null;
   const rival = getPlayer(rivalId);
   if (!me || !rival || me === Number(rivalId) || isSpectatorReadOnly()) return '';
-  const pool = getStatsSeasonMatches().filter(m => m.status === 'finished');
+  const { list: pool, all } = pickDuoPool(m => playersOpposedInMatch(me, Number(rivalId), m));
   const h = computeH2HStats(me, Number(rivalId), pool);
   if (!h?.matches.length) return '';
   const a = h.combined.a;
   const b = h.combined.b;
   const draws = a.matchesDrawn || 0;
-  const recent = [...h.matches].sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)).slice(0, 5);
-  const dots = recent.map(m => {
-    const side = playerSideInMatch(me, m);
-    const mine = side === 'A' ? m.scoreA : m.scoreB;
-    const opp = side === 'A' ? m.scoreB : m.scoreA;
-    const r = mine > opp ? 'w' : mine < opp ? 'l' : 'd';
-    return `<span class="rival-card__res rival-card__res--${r}" title="${mine}:${opp}">${mine}:${opp}</span>`;
-  }).join('');
+  const dots = renderDuoResults(me, h.matches);
   const lead = a.matchesWon > b.matchesWon ? 'Prowadzisz' : a.matchesWon < b.matchesWon ? `Prowadzi ${escAttr(rival.displayName)}` : 'Na razie po równo';
   return `
-    <button type="button" class="profile-card rival-card" data-action="open-rival-h2h" data-player-id="${rival.id}">
+    <button type="button" class="profile-card rival-card" data-action="open-rival-h2h" data-player-id="${rival.id}"${all ? ' data-all-seasons="1"' : ''}>
       <span class="rival-card__head">
         <span class="rival-card__title">Ty kontra ${escAttr(rival.displayName)}</span>
-        <span class="rival-card__season">${isAllSeasonsView() ? 'wszystkie sezony' : `sezon ${getActiveStatsSeason()}`}</span>
+        <span class="rival-card__season">${duoSeasonLabel(all)}</span>
       </span>
       <span class="rival-card__score">
         <span class="rival-card__num${a.matchesWon > b.matchesWon ? ' rival-card__num--lead' : ''}">${a.matchesWon}</span>
@@ -11968,6 +12055,7 @@ document.addEventListener('click', e => {
   if (!b) return;
   e.stopPropagation();
   openRivalH2H(b.dataset.playerId);
+  if (b.dataset.allSeasons) { statsSeason = 'all'; render(); } // ten sam zakres co na karcie
 }, true);
 
 function resetH2HView() {
@@ -13738,7 +13826,7 @@ async function deleteMatchesByIds(ids) {
   const title = ms.length === 1 ? 'Usunąć mecz?' : `Usunąć ${ms.length} mecze?`;
   const ok = await showAppConfirm({
     title,
-    message: MATCH_TRASH_NOTE,
+    message: getTrashNote(ms),
     confirmLabel: 'Usuń',
     danger: true,
   });
@@ -13747,6 +13835,7 @@ async function deleteMatchesByIds(ids) {
   ms.forEach(m => cleanupGuestsForMatch(m));
   skipPersonalAutoForDeleted(ms);
   uniqueIds.forEach(id => recordLeagueTombstone('matches', id));
+  toastDeleted(ms.length === 1 ? 'Usunięto mecz' : 'Usunięto mecze', ms.some(hasPlayedSets));
   matches = matches.filter(x => !uniqueIds.includes(x.id));
   await persistLeagueDeletion();
   exitMatchListSelectMode();
@@ -13761,7 +13850,7 @@ async function deleteMatchSeriesById(seriesId) {
   const n = members.length;
   const ok = await showAppConfirm({
     title: 'Usunąć serię meczów?',
-    message: `Usunąć ${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczy' })} z serii? ${MATCH_TRASH_NOTE}`,
+    message: `Usunąć ${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczy' })} z serii? ${getTrashNote(members)}`,
     confirmLabel: 'Usuń serię',
     danger: true,
   });
@@ -13770,6 +13859,7 @@ async function deleteMatchSeriesById(seriesId) {
   members.forEach(m => cleanupGuestsForMatch(m));
   skipPersonalAutoForDeleted(members);
   members.forEach(m => recordLeagueTombstone('matches', m.id));
+  toastDeleted('Usunięto serię', members.some(hasPlayedSets));
   const sid = Number(seriesId);
   matches = matches.filter(m => resolveMatchSeriesId(m) !== sid);
   matchSeriesExpanded.delete(sid);
@@ -13833,6 +13923,7 @@ async function deletePlannedSessionsByIds(ids) {
   const n = sessions.length;
   const ok = await showTapConfirm({
     title: n === 1 ? 'Na pewno usunąć planowanie?' : `Na pewno usunąć ${n} planowania?`,
+    note: getPlanTrashNote(),
     confirmLabel: 'Usuń',
     danger: true,
   });
@@ -16760,7 +16851,7 @@ async function deleteMatchById(id) {
   const m = matches.find(x => x.id === id);
   if (!m || !requireMatchDelete(m)) return;
   const orphanGuests = getRemovableCreatedGuests(m);
-  let msg = MATCH_TRASH_NOTE;
+  let msg = getTrashNote([m]);
   if (m.status === 'active' && orphanGuests.length) {
     const label = orphanGuests.length === 1
       ? 'Zawodnik-gość utworzony w formularzu zostanie usunięty z listy zawodników'
@@ -16778,6 +16869,7 @@ async function deleteMatchById(id) {
   cleanupGuestsForMatch(m);
   skipPersonalAutoForDeleted([m]);
   recordLeagueTombstone('matches', id);
+  toastDeleted('Usunięto mecz', hasPlayedSets(m));
   matches = matches.filter(x => x.id !== id);
   await persistLeagueDeletion();
   if (openMatchId === id) closeMatch();
@@ -18139,16 +18231,23 @@ function renderRankCard(type, id) {
           <span class="rank-card__value${entry?.rank <= 3 ? ` rank-card__value--${entry.rank}` : ''}">${entry ? `${entry.rank}.` : '—'}</span>
         </button>`;
   let cells;
+  let ranked = false;
   if (type === 'team') {
     const list = getTeamRanking(pool);
-    cells = cell('Ranking drużyn', list, list.find(x => x.team.id === id), 'combined');
+    const entry = list.find(x => x.team.id === id);
+    ranked = !!entry;
+    cells = cell('Ranking drużyn', list, entry, 'combined');
   } else {
     const all = players.map(p => ({ p, stats: computePlayerStats(p.id, pool) }));
     cells = [['combined', 'Łącznie'], ['singles', 'Singiel'], ['doubles', 'Debel']].map(([format, label]) => {
       const list = getPlayerRanking(pool, format, all);
-      return cell(label, list, list.find(x => x.p.id === id), format);
+      const entry = list.find(x => x.p.id === id);
+      if (entry) ranked = true;
+      return cell(label, list, entry, format);
     }).join('');
   }
+  // v436: bez meczu w tym sezonie nie ma miejsca w rankingu — zostaje pusty znacznik dla zmiany sezonu
+  if (!ranked) return '<div id="rank-card" hidden></div>';
   return `
     <div class="rank-card rank-card--${type}" id="rank-card">
       <p class="rank-card__title">Miejsce w rankingu · ${isAllSeasonsView() ? 'wszystkie sezony' : `sezon ${getActiveStatsSeason()}`}</p>
@@ -18159,6 +18258,8 @@ function renderRankCard(type, id) {
 function refreshRankCard() {
   const el = document.getElementById('rank-card');
   if (el) el.outerHTML = openTeamId ? renderRankCard('team', openTeamId) : renderRankCard('player', openPlayerId);
+  const duo = document.getElementById('duo-cards');
+  if (duo && openPlayerId != null) duo.outerHTML = renderDuoCards(openPlayerId);
 }
 
 function sortPlayersForRanking(list, formatView = 'combined') {
@@ -19008,10 +19109,10 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
         </button>
       </div>
 
-      <div class="player-detail__hero">
+      <div class="player-detail__hero${isPlayerAdmin(player) ? ' player-detail__hero--admin' : ''}">
         ${renderAvatarHtml(player.displayName, avatarUrl, 'avatar-lg')}
         <h2 class="player-detail__name">${escAttr(player.displayName)}${!isMe && isAppAdmin() && !isSpectatorReadOnly() && Number(guestRenameId) !== Number(player.id) ? `<button class="guest-rename__pen" data-action="guest-rename-open" data-player-id="${player.id}" type="button" aria-label="Zmień imię lub zdjęcie">${EDIT_ICON}</button>` : ''}</h2>
-        ${player.isGuest ? '<span class="player-detail__badge">Gość · bez konta</span>' : ''}
+        ${player.isGuest ? '<span class="player-detail__badge">Gość · bez konta</span>' : isPlayerAdmin(player) ? '<span class="player-detail__badge player-detail__badge--admin">Administrator</span>' : ''}
         ${renderEntityLiveLink(liveMatch, { profile: true })}
       </div>
       ${renderGuestRenameAdmin(player)}
@@ -19026,7 +19127,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
 
       ${spectatorBack ? '' : renderRankCard('player', playerId)}
       ${renderFormCard(m => playerSideInMatch(Number(playerId), m))}
-      ${spectatorBack || isMe ? '' : renderRivalH2HCard(playerId)}
+      ${spectatorBack || isMe ? '' : renderDuoCards(playerId)}
       ${renderPlayerAchievementsCard(playerId)}
 
       ${renderStatsControls()}
@@ -19550,6 +19651,7 @@ function scheduleShotHint() {
       { ...APP_TOUR_STEPS.find(s => s.target === '#shot-btn'), title: 'Nowość: zrzut ekranu' },
       { ...APP_TOUR_STEPS.find(s => s.target === '#shots-btn'), title: 'Nowość: moje zrzuty' },
     ];
+    appTourEntered = new Set();
     appTourStep = 0;
     renderAppTour();
   }, 2500);
@@ -20888,6 +20990,7 @@ async function executeChangeGoogleAccount({ useBiometric = false } = {}) {
   }
   try {
     await verifySecurityAction({ pinInputId: 'google-confirm-pin', useBiometric });
+    sfx('unlock');
     sessionStorage.setItem(GOOGLE_RELINK_KEY, JSON.stringify({
       playerId: player.id,
       oldAuthUserId: cloudUser.id,
@@ -21025,6 +21128,7 @@ function adminPinWaitSec() {
 function lockAdminIfIdle() {
   if (!adminPanelUnlocked || Date.now() - adminActiveAt < ADMIN_IDLE_MS) return;
   adminPanelUnlocked = false;
+  syncAdminRing();
   if (!profileOpen) return;
   if (document.querySelector('.admin-panel')) updateAdminPanelDOM(); else render();
 }
@@ -21381,6 +21485,7 @@ async function executeAdminUnlock(useBiometric) {
     await verifySecurityAction({ pinInputId: 'admin-unlock-pin', useBiometric });
     if (!adminUnlockOpen || adminPanelUnlocked) return; // okno zamknięte albo już odblokowane PIN-em
     adminPinTries(null);
+    sfx('unlock');
     adminPanelUnlocked = true;
     adminUnlockedAt = Date.now();
     adminActiveAt = Date.now();
@@ -21418,7 +21523,20 @@ function scrollToAdminPanel(delay = 380) {
    dostaje nowy numer, a mecz pamięta stary w `restoredFrom` — ten sam nie wróci drugi raz. */
 const MATCH_TRASH_MS = 30 * 24 * 60 * 60 * 1000;
 const MATCH_TRASH_MAX = 80;
-const MATCH_TRASH_NOTE = 'Mecz trafi do kosza. Przez 30 dni administrator może go przywrócić.';
+/** v436: zawodnik nie widzi kosza, więc dowiaduje się, do kogo się zgłosić; admin — gdzie szukać. */
+function getTrashNote(list) {
+  const kept = (list || []).filter(hasPlayedSets).length;
+  const many = list.length > 1;
+  if (!kept) return `${many ? 'W tych meczach' : 'W tym meczu'} nie ma rozegranych setów, więc ${many ? 'znikną' : 'zniknie'} od razu na zawsze.`;
+  const what = many ? 'Mecze trafią' : 'Mecz trafi';
+  return isAppAdmin() ? `${what} na 30 dni do kosza w panelu admina.`
+    : `Usuniesz przez pomyłkę? Skontaktuj się z administratorem. Przez 30 dni może ${many ? 'przywrócić te mecze' : 'przywrócić ten mecz'}.`;
+}
+
+/** Krótkie przypomnienie po usunięciu. */
+function toastDeleted(what, inTrash = true) {
+  showToast(inTrash && !isAppAdmin() ? `${what}. Pomyłka? Przywróci to administrator` : what, 'success');
+}
 let adminSub = null; // 'people' | 'trash'
 let leagueRestoreBusy = false;
 
@@ -22073,18 +22191,49 @@ async function sendAdminText() {
   showToast(reports.length > 1 ? 'Wysłano odpowiedzi' : 'Wysłano odpowiedź', 'success');
 }
 
+/** v436: własne zdjęcie na pasku i w panelu użytkownika ma fioletową obwódkę, gdy funkcje admina są otwarte (widzi to tylko on). */
+function syncAdminRing() {
+  document.body.classList.toggle('admin-on', isAppAdmin() && adminPanelUnlocked);
+}
+
+/** Każdy administrator (znacznik `appAdmin` w danych zawodnika) — widoczne dla wszystkich w jego profilu zawodnika. */
+function isPlayerAdmin(p) {
+  return !!p && !p.isGuest && (!!p.appAdmin || (isAppAdmin() && planPlayerIdEq(p.id, userSession.playerId)));
+}
+
 /** v435: rozwijanie, zwijanie i kłódka podmieniają sam panel — reszta profilu ani drgnie. */
 function updateAdminPanelDOM() {
+  syncAdminRing();
   const el = document.querySelector('.admin-panel');
   if (!el || !profileOpen) { render(); return; }
   if (!adminPanelUnlocked) adminMenuOpen = false;
   el.outerHTML = renderAdminPanel();
 }
 
-/** Powrót z głębszej opcji: od razu góra okna, bez zjeżdżania do panelu. */
+/**
+ * Powrót z głębszej opcji: od razu przy panelu admina, bez widocznego przewijania.
+ * Aplikacja cofa przy tym wpis w historii i przeglądarka przywraca stare przewinięcie (górę okna),
+ * więc przez chwilę trzymamy pozycję — zdarzenie `scroll` przychodzi przed narysowaniem, nic nie mignie.
+ */
 function backToAdminProfile() {
   render();
-  window.scrollTo(0, 0);
+  const jump = () => {
+    const el = document.querySelector('.admin-panel');
+    if (!el || !profileOpen) return;
+    const bar = document.querySelector('.top-bar')?.getBoundingClientRect().bottom || 0;
+    const off = el.getBoundingClientRect().top - bar - 12;
+    if (Math.abs(off) > 2) window.scrollTo({ top: Math.max(0, off + window.scrollY), behavior: 'instant' });
+  };
+  const release = () => {
+    window.removeEventListener('scroll', jump);
+    window.removeEventListener('pointerdown', release, true);
+    window.removeEventListener('wheel', release, true);
+  };
+  window.addEventListener('scroll', jump);
+  window.addEventListener('pointerdown', release, true); // palec użytkownika ma pierwszeństwo
+  window.addEventListener('wheel', release, true);
+  setTimeout(release, 700);
+  jump();
 }
 
 function openAdminSub(name) {
@@ -22203,6 +22352,9 @@ document.addEventListener('click', e => {
     // najpierw kłódka się zamyka, potem znika panel
     el.innerHTML = renderLockIcon(false, { move: true });
     adminPanelUnlocked = false;
+    sfx('lock');
+    syncAdminRing();
+    showToast('Funkcje admina zablokowane', 'success');
     setTimeout(updateAdminPanelDOM, LOCK_MOVE_MS);
   } else if (action === 'admin-backup') {
     if (adminPanelUnlocked) downloadLeagueBackup();
@@ -22393,7 +22545,7 @@ function renderSecurityCard(cloudUser) {
         <span class="security-row__icon">${renderPinLockIcon(pinOn)}</span>
         <span class="security-row__text">
           <span class="security-row__title">PIN</span>
-          <span class="security-row__sub">${pinOn ? 'Ustawiony' : 'Ustaw — potrzebny do usuwania drużyn i zawodników'}</span>
+          <span class="security-row__sub">${pinOn ? 'Ustawiony' : isAppAdmin() ? 'Ustaw — otwiera funkcje admina' : 'Ustaw — chroni zmianę konta Google'}</span>
         </span>
         ${pinOn ? '<button class="security-row__btn" data-action="security-pin-change" type="button">Zmień</button>' : ''}
       </div>
@@ -22598,6 +22750,7 @@ async function confirmPinChangeCurrent() {
     requestAnimationFrame(() => focusSheetField(document.getElementById('pin-change-current')));
     return;
   }
+  sfx('unlock');
   pinChangeVerified = true;
   securityPinFlow = 'change-new';
   render();
@@ -22636,6 +22789,7 @@ async function confirmPinSetup() {
     await setUserPin(pin);
     pinSetupOpen = false;
     saveState();
+    sfx('lock');
     showToast('PIN zapisany', 'success');
     if (!userSession.tourDoneAt) {
       // v363: pierwszy raz w aplikacji → krótki przewodnik po głównych funkcjach
@@ -22691,6 +22845,7 @@ async function confirmChangePin() {
   try {
     await setUserPin(pin);
     saveState({ immediatePush: true });
+    sfx('lock');
     showToast('PIN zmieniony', 'success');
     securityPinFlow = null;
     pinChangeVerified = false;
@@ -23673,6 +23828,7 @@ function renderAuthGateChrome(appEl) {
 function render() {
   clearStuckOverlays();
   if (!isAppAdmin()) adminPanelUnlocked = false;
+  syncAdminRing();
   if (!profileOpen) { adminMenuOpen = false; adminUnlockOpen = false; adminReturn = null; }
   if (!adminPanelUnlocked) adminMenuOpen = false;
   if (!adminPanelUnlocked || !profileOpen) { adminArchiveOpen = false; adminBugsOpen = false; adminSub = null; adminDeletePickId = null; }
@@ -23961,7 +24117,11 @@ const APP_TOUR_STEPS = [
     target: '#profile-btn',
     title: 'Twój profil',
     text: 'Zdjęcie, imię, bezpieczeństwo, powiadomienia i dźwięki. Dotknij, żeby zajrzeć.',
-    inside: 'U góry głośniczek ustawia dźwięki i wibracje, a robaczek zgłasza błąd. Niżej ustawisz zdjęcie, PIN i powiadomienia na telefon. W różowej karcie wybierzesz bliskich, którzy dowiedzą się, jak Ci poszło, albo wyślesz im link do założenia konta.',
+    inside: () => {
+      const pink = document.querySelector('.personal-notify')?.getBoundingClientRect();
+      return pink && pink.top < window.innerHeight * 0.6 ? 'W tej różowej karcie wybierzesz bliskich, którzy dowiedzą się, jak Ci poszło, albo wyślesz im link do założenia konta.'
+        : 'U góry głośniczek ustawia dźwięki i wibracje, a robaczek zgłasza błąd. Przewiń w dół: znajdziesz tam zdjęcie, PIN, powiadomienia na telefon i różową kartę dla bliskich.';
+    },
   },
   {
     target: '.bottom-nav__item[data-tab="stats"]',
@@ -24030,6 +24190,10 @@ const APP_TOUR_END = ' To wszystko — miłej gry!';
 let appTourStep = -1;
 /** v428: true = użytkownik wszedł w pokazywaną opcję (ten sam krok, drugi tekst). */
 let appTourInside = false;
+/** v436: kroki, w które użytkownik już wszedł. „Dalej” i „Gotowe” pojawiają się dopiero po wejściu. */
+let appTourEntered = new Set();
+let appTourEnteredAt = 0;
+const TOUR_LOOK_MS = 1500;
 let appTourSmall = false;
 let appTourWatch = null;
 /** v387: pojedyncza podpowiedź o nowej funkcji (zamiast całego samouczka). */
@@ -24044,13 +24208,16 @@ const NEWS_STEPS = [
     target: '#profile-btn',
     title: 'Nowość: link dla bliskiej osoby',
     text: 'Ktoś bliski nie ma jeszcze konta? Wyślij mu link z profilu. Dotknij, żeby zobaczyć gdzie.',
-    inside: 'Link jest w różowej karcie „Powiadomienia osobiste”, po jej włączeniu. Gdy ta osoba założy konto, zapytamy Cię, czy ją dodać do bliskich.',
+    focus: '.personal-notify',
+    inside: () => (getCurrentPlayer()?.personalNotify?.on ? 'Na dole tej różowej karty jest link do wysłania. Gdy ta osoba założy konto, zapytamy Cię, czy ją dodać do bliskich.'
+      : 'To ta różowa karta. Włącz ją przełącznikiem, a na dole pojawi się link do wysłania. Gdy ta osoba założy konto, zapytamy Cię, czy ją dodać.'),
   },
   {
     target: '.bottom-nav__item[data-tab="players"]',
     onlyIf: () => !isAppAdmin() && players.some(p => p.isGuest && Number(p.createdByPlayerId) === Number(userSession.playerId)),
     title: 'Nowość: prośby o gości',
     text: 'Gości usuwa teraz tylko administrator. W profilu swojego gościa wyślesz mu prośbę o zmianę nazwy albo usunięcie.',
+    focus: () => { const g = players.find(p => p.isGuest && Number(p.createdByPlayerId) === Number(userSession.playerId)); return g ? `[data-action="open-player"][data-player-id="${g.id}"]` : null; },
     inside: () => (openPlayerId != null ? 'Jeśli to Twój gość, pod jego nazwą jest guzik z prośbą do administratora.' : 'Dotknij gościa na liście, żeby otworzyć jego profil.'),
   },
 ];
@@ -24077,6 +24244,7 @@ function scheduleNewsTour() {
     markNewsSeen();
     appTourOnly = NEWS_STEPS.filter(s => !s.onlyIf || s.onlyIf());
     appTourInside = false;
+    appTourEntered = new Set();
     appTourStep = 0;
     renderAppTour();
   }, 3000);
@@ -24100,6 +24268,8 @@ function isTourTargetVisible(el) {
 /** Zamyka wszystko, co użytkownik otworzył, zwiedzając krok — następny zaczyna od czystego ekranu. */
 function resetTourView(tab = currentTab) {
   document.getElementById('shot-float')?.remove();
+  personalPickerOpen = false;
+  mountPickDialog('');
   closeSoundPanel();
   installSheetOpen = false;
   mountInstallSheet();
@@ -24124,6 +24294,7 @@ function startAppTour() {
   appTourOnly = null;
   appTourInside = false;
   appTourSmall = false;
+  appTourEntered = new Set();
   appTourStep = 0;
   resetTourView('matches');
   renderAppTour();
@@ -24138,6 +24309,7 @@ function finishAppTour(completed = false) {
   clearInterval(appTourWatch);
   appTourWatch = null;
   document.getElementById('app-tour')?.remove();
+  document.body.classList.remove('app-tour-focus');
   if (full) markNewsSeen();
   if (completed && full) {
     if (wasInside) resetTourView('matches');
@@ -24174,8 +24346,23 @@ function enterAppTourStep() {
     return;
   }
   appTourInside = true;
+  if (!appTourEntered.has(appTourStep)) appTourEnteredAt = Date.now();
+  appTourEntered.add(appTourStep);
   target.click();
   renderAppTour();
+  if (step.focus) setTimeout(() => focusTourTarget(step), 350);
+}
+
+/** Krok o czymś w głębi ekranu: przewija tam, nad dymek, i podświetla. */
+function focusTourTarget(step) {
+  if (!appTourInside || getAppTourSteps()[appTourStep]?.title !== step.title) return;
+  const sel = typeof step.focus === 'function' ? step.focus() : step.focus;
+  const el = sel && document.querySelector(sel);
+  if (!el) return;
+  const bar = document.querySelector('.top-bar')?.getBoundingClientRect().bottom || 0;
+  window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - bar - 14), behavior: 'smooth' });
+  el.classList.add('notif-focus');
+  setTimeout(() => el.classList.remove('notif-focus'), 3200);
 }
 
 function getTourInsideText(step) {
@@ -24196,7 +24383,11 @@ function renderAppTour() {
   const target = step.target ? document.querySelector(step.target) : null;
   const visible = !appTourInside && isTourTargetVisible(target);
   const last = appTourStep === steps.length - 1;
-  const dots = steps.map((_, i) => `<span class="app-tour__dot${i === appTourStep ? ' app-tour__dot--on' : ''}"></span>`).join('');
+  document.body.classList.toggle('app-tour-focus', !!(appTourInside && step.focus)); // miejsce na przewinięcie nad dymek
+  // v436: najpierw trzeba wejść w pokazywaną opcję i chwilę na nią popatrzeć; krzyżyk działa zawsze
+  const mustEnter = !!step.inside && visible && !appTourEntered.has(appTourStep);
+  const wait = appTourInside ? Math.max(0, TOUR_LOOK_MS - (Date.now() - appTourEnteredAt)) : 0;
+  const dots = steps.length < 2 ? '' : steps.map((_, i) => `<span class="app-tour__dot${i === appTourStep ? ' app-tour__dot--on' : ''}"></span>`).join('');
   const foot = step.welcome ? `
       <button class="btn btn--primary btn--full" data-tour="next" type="button">Pokaż mi aplikację</button>
       <button class="app-tour__skip app-tour__skip--later" data-tour="skip" type="button">Nie teraz — znajdę to w profilu</button>` : `
@@ -24204,7 +24395,7 @@ function renderAppTour() {
         <div class="app-tour__dots">${dots}</div>
         <div class="app-tour__btns">
           ${appTourStep > 0 || appTourInside ? '<button class="btn btn--outline app-tour__btn" data-tour="back" type="button">Wstecz</button>' : ''}
-          <button class="btn btn--primary app-tour__btn" data-tour="next" type="button">${last ? 'Gotowe' : 'Dalej'}</button>
+          ${mustEnter ? '<span class="app-tour__tap">Dotknij podświetlonego miejsca</span>' : `<button class="btn btn--primary app-tour__btn${wait ? ' app-tour__btn--later' : ''}"${wait ? ` style="animation-delay:${wait}ms"` : ''} data-tour="next" type="button">${last ? 'Gotowe' : 'Dalej'}</button>`}
         </div>
       </div>`;
   const text = appTourInside ? getTourInsideText(step) + (last ? APP_TOUR_END : '') : step.text;
