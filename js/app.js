@@ -10,10 +10,10 @@ function dismissBootCover() {
   setTimeout(() => { el.hidden = true; }, 240);
 }
 
-const STORAGE_KEY = 'badminton-app-state';
+const STORAGE_KEY = window.badmintonModeKey?.('badminton-app-state') || 'badminton-app-state'; // v445: tryb testowy ma osobne miejsce
 const INSTALL_DISMISS_KEY = 'badminton-install-dismissed';
 const BIOMETRIC_STORE_KEY = 'badminton-biometric';
-const UI_STATE_KEY = 'badminton-ui-state';
+const UI_STATE_KEY = window.badmintonModeKey?.('badminton-ui-state') || 'badminton-ui-state';
 const PENDING_CLAIM_KEY = 'badminton-pending-claim';
 const PENDING_JOIN_KEY = 'badminton-pending-join';
 const ROLE_SESSION_KEY = 'badminton-app-role';
@@ -604,7 +604,7 @@ function openSoundPanel(btn) {
 
 function refreshSoundUi() {
   const panel = document.getElementById('sound-panel');
-  if (panel) panel.innerHTML = renderSoundPanelHtml();
+  if (panel) patchContent(panel, renderSoundPanelHtml());
   const st = getSoundLevel();
   document.querySelectorAll('.sound-btn').forEach(b => {
     b.classList.toggle('sound-btn--off', st === 'off');
@@ -1246,7 +1246,33 @@ function mergeLeagueTombstones(local, remote) {
   return out;
 }
 
+/* ===== v445: tryb testowy — wszystko dzieje się na kopii ligi (js/cloud.js); tu blokady, znak wodny i przełącznik ===== */
+const testMode = window.BadmintonTestMode || null;
+
+function isTestMode() {
+  return !!testMode;
+}
+
+/** Istniało przed testem (kind: matches, players, teams, plans). */
+function isFromBeforeTest(kind, id) {
+  return isTestMode() && (testMode.base?.[kind] || []).some(x => String(x) === String(id));
+}
+
+function showTestLocked() {
+  showToast('Funkcja zablokowana w trybie testowym', 'warn');
+}
+
+/** true = nie wolno; bez `kind` funkcja jest zablokowana zawsze. */
+function testLocked(kind, ids) {
+  if (!isTestMode()) return false;
+  if (kind && ![].concat(ids).some(id => isFromBeforeTest(kind, id))) return false;
+  showTestLocked();
+  return true;
+}
+
 function recordLeagueTombstone(kind, id) {
+  // ostatni bezpiecznik: rzeczy sprzed testu nie znikają nawet z kopii
+  if (isFromBeforeTest(kind === 'plannedSessions' ? 'plans' : kind, id)) return;
   if (!leagueTombstones[kind]) leagueTombstones[kind] = {};
   const key = String(id);
   leagueTombstones[kind][key] = Math.max(leagueTombstones[kind][key] || 0, Date.now());
@@ -4599,9 +4625,7 @@ function renderPersonalNotifySection() {
           </button>`;
   const muted = (me.personalMuted || []).map(getPlayer).filter(Boolean);
   const add = chosen.length
-    ? `<button type="button" class="personal-notify__tile personal-notify__tile--add" data-action="personal-open-picker" aria-haspopup="dialog">
-            <span class="personal-notify__icon" aria-hidden="true">${PERSONAL_USER_ICON}</span><span>Zmień</span>
-          </button>`
+    ? `<button type="button" class="personal-notify__plus" data-action="personal-open-picker" aria-haspopup="dialog" aria-label="Dodaj lub zmień osoby"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`
     : `<button type="button" class="personal-notify__tile personal-notify__tile--add personal-notify__tile--empty" data-action="personal-open-picker" aria-haspopup="dialog">
             <span class="personal-notify__icon" aria-hidden="true">+</span><span>Dodaj</span>
           </button>`;
@@ -4625,7 +4649,6 @@ function renderPersonalNotifySection() {
 
 let personalPickerOpen = false;
 
-const PERSONAL_USER_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>';
 
 function mountPersonalPicker() {
   if (!personalPickerOpen) { mountPickDialog(''); return; }
@@ -4687,7 +4710,7 @@ document.addEventListener('click', e => {
 async function sharePersonalAppLink() {
   const token = createSignupInvite({ kin: true });
   const url = getSignupInviteUrl(token);
-  const text = `${getCurrentPlayer()?.displayName || 'Zapraszam'} — chcesz wiedzieć, jak mi idzie w badmintonie? Załóż konto z tego linku, a będziesz dostawać powiadomienia. Link jest tylko dla Ciebie i działa 14 dni.`;
+  const text = `Chcesz wiedzieć, jak mi idzie w badmintonie? Załóż konto z tego linku, a będziesz dostawać powiadomienia. Link jest tylko dla Ciebie i działa 14 dni.`;
   try {
     if (navigator.share) { await navigator.share({ title: 'Badminton App', text, url }); return; }
     await navigator.clipboard.writeText(`${text}\n${url}`);
@@ -5760,12 +5783,18 @@ function renderNotifTool(action, icon, label, { disabled = false, cls = '' } = {
   return `<button type="button" class="notif-tool${cls}" data-action="${action}"${disabled ? ' disabled' : ''}>${icon}<span>${label}</span></button>`;
 }
 
+/** v445: lista z dwoma polami — zaznaczonymi („Zaznacz wszystkie”) albo pustymi („Odznacz wszystkie”). */
+function renderSelectAllIcon(check) {
+  const row = y => `<rect x="3" y="${y}" width="7" height="7" rx="1.8"/>${check ? `<path d="M4.9 ${y + 3.6}l1.3 1.3 2.1-2.6"/>` : ''}<path d="M14 ${y + 3.5}h7"/>`;
+  return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${row(4)}${row(13.5)}</svg>`;
+}
+
 /** v396: bez kółek — zaznaczone mają zieloną obwódkę; „Zaznacz wszystkie” jako zwykły przycisk. */
 function renderSelectAllBar(action, all, count) {
   return `
       <div class="notif-select-bar select-bar--plain" role="toolbar">
         <span class="select-bar__count">${count} ${plCountLabel(count, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}</span>
-        <button type="button" class="select-bar__all" data-action="${action}" aria-pressed="${all ? 'true' : 'false'}">${all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'}</button>
+        <button type="button" class="select-bar__all" data-action="${action}" aria-pressed="${all ? 'true' : 'false'}">${renderSelectAllIcon(!all)}<span>${all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'}</span></button>
       </div>`;
 }
 
@@ -5980,7 +6009,7 @@ function mountNotifCenterPanel() {
   }
   const listScrollTop = existing?.querySelector('.notif-center-panel__list')?.scrollTop ?? 0;
   if (existing) {
-    existing.innerHTML = renderNotifCenterPanel();
+    patchContent(existing, renderNotifCenterPanel());
     const listEl = existing.querySelector('.notif-center-panel__list');
     if (listEl) listEl.scrollTop = listScrollTop;
     return;
@@ -6294,7 +6323,7 @@ function resolvePendingPlanOnBoot() {
 function softUpdatePlanningList() {
   const activeList = document.querySelector('.matches-page .plan-list--active');
   if (!activeList || matchesRosterTab !== 'planning' || openPlannedSessionId) return false;
-  activeList.innerHTML = renderPlanningListHtml();
+  patchContent(activeList, renderPlanningListHtml());
   return true;
 }
 
@@ -6305,7 +6334,7 @@ function softUpdatePlannedSessionDetail(sessionId) {
   if (!session || !el || Number(openPlannedSessionId) !== Number(sessionId)) return false;
   // v365: nie przerywaj wpisywania numeru kortu / informacji
   if (document.activeElement?.dataset?.planField && el.contains(document.activeElement)) return true;
-  el.outerHTML = renderPlannedSessionDetail(session);
+  patchElement(el, renderPlannedSessionDetail(session));
   return true;
 }
 
@@ -6829,6 +6858,7 @@ function getPlanTrashNote() {
 }
 
 function promptDeletePlannedSession(session) {
+  if (session && testLocked('plans', session.id)) return;
   if (!session || !canManagePlannedSession(session)) return;
   void showTapConfirm({ title: 'Na pewno usunąć planowanie?', note: getPlanTrashNote(), confirmLabel: 'Usuń', danger: true }).then(ok => {
     if (!ok) return;
@@ -9558,7 +9588,7 @@ function refreshMatchFormPlayersDOM() {
   if (rosterRotationOpen && rosterRotationDraft) {
     const el = document.getElementById('roster-rotation-players');
     if (el) {
-      el.innerHTML = renderNewMatchPlayersSection(rosterRotationDraft);
+      patchContent(el, renderNewMatchPlayersSection(rosterRotationDraft));
       syncMatchSubmitVisibility();
       syncFormPickerScrollPads(document.getElementById('roster-rotation-glass'));
     } else {
@@ -9934,7 +9964,7 @@ function refreshCalendarDOM(draft) {
   const grid = document.getElementById('new-match-calendar-grid');
   const nextBtn = document.querySelector('[data-action="calendar-next-month"]');
   if (title) title.textContent = calendarMonthLabel(monthKey);
-  if (grid) grid.innerHTML = renderCalendarDays(monthKey, draft.date);
+  if (grid) patchContent(grid, renderCalendarDays(monthKey, draft.date));
   if (nextBtn) nextBtn.classList.toggle('date-calendar__nav--off', !canGoCalendarNext(monthKey));
 }
 
@@ -10275,7 +10305,7 @@ function updateNewMatchTypeUI() {
     btn.classList.toggle('new-match__type-btn--active', btn.dataset.type === draft.type);
   });
   const playersEl = document.getElementById('new-match-players');
-  if (playersEl) playersEl.innerHTML = renderNewMatchPlayersSection(draft);
+  if (playersEl) patchContent(playersEl, renderNewMatchPlayersSection(draft));
   syncMatchSubmitVisibility();
 }
 
@@ -10284,7 +10314,7 @@ function updateNewMatchPlayersDOM() {
   if (playersEl && newMatchDraft) {
     const guestSlot = newMatchDraft.guestSlot;
     const openSlot = newMatchDraft.openPlayerPickerSlot;
-    playersEl.innerHTML = renderNewMatchPlayersSection(newMatchDraft);
+    patchContent(playersEl, renderNewMatchPlayersSection(newMatchDraft));
     syncMatchSubmitVisibility();
     if (guestSlot) {
       const input = playersEl.querySelector(`[data-new-match-guest-slot="${guestSlot}"]`);
@@ -11563,7 +11593,7 @@ function syncSeasonToView() {
 /** Przełączenie sezonu bez przebudowy całej strony — podmieniamy tylko dane zależne od sezonu. */
 function applyStatsSeasonChange() {
   document.querySelectorAll('.season-select').forEach(el => {
-    el.outerHTML = renderSeasonBar({ field: el.classList.contains('season-select--field') });
+    patchElement(el, renderSeasonBar({ field: el.classList.contains('season-select--field') }));
   });
   const scrollTop = content?.scrollTop ?? 0;
   let done = false;
@@ -11572,7 +11602,7 @@ function applyStatsSeasonChange() {
     else softUpdateMatchList();
     done = true;
   } else if (openTeamId && document.getElementById('team-detail-stats')) {
-    document.getElementById('team-detail-stats').outerHTML = renderTeamDetailStatsCard(openTeamId);
+    patchElement(document.getElementById('team-detail-stats'), renderTeamDetailStatsCard(openTeamId));
     restoreStatsPage();
     refreshRankCard();
     done = true;
@@ -13349,7 +13379,7 @@ function updateMatchTeamEditAvatarDOM(m, side) {
   if (matchTeamEditSide !== side) return;
   const row = document.querySelector('.team-edit-sheet__avatar-row');
   if (!row) return;
-  row.outerHTML = renderMatchTeamEditAvatarRow(m, side);
+  patchElement(row, renderMatchTeamEditAvatarRow(m, side));
   refreshMatchFaceAvatars(m);
 }
 
@@ -13908,7 +13938,7 @@ function renderMatchListSelectBar() {
 async function deleteMatchesByIds(ids) {
   const uniqueIds = [...new Set(ids.map(id => Number(id)).filter(Number.isFinite))];
   const ms = uniqueIds.map(id => matches.find(x => x.id === id)).filter(Boolean);
-  if (!ms.length) return;
+  if (!ms.length || testLocked('matches', uniqueIds)) return;
   if (!ms.every(m => canDeleteMatch(m))) {
     showToast('Mecze może usuwać tylko admin albo osoba, która je założyła', 'warn');
     return;
@@ -13936,7 +13966,7 @@ async function deleteMatchesByIds(ids) {
 
 async function deleteMatchSeriesById(seriesId) {
   const members = getMatchSeriesMembers(seriesId);
-  if (!members.length || !canManageMatchSeries(seriesId)) return;
+  if (!members.length || testLocked('matches', members.map(m => m.id)) || !canManageMatchSeries(seriesId)) return;
   const n = members.length;
   const ok = await showAppConfirm({
     title: 'Usunąć serię meczów?',
@@ -14011,6 +14041,7 @@ async function deletePlannedSessionsByIds(ids) {
     return;
   }
   const n = sessions.length;
+  if (testLocked('plans', sessions.map(x => x.id))) return;
   const ok = await showTapConfirm({
     title: n === 1 ? 'Na pewno usunąć planowanie?' : `Na pewno usunąć ${n} planowania?`,
     note: getPlanTrashNote(),
@@ -14560,7 +14591,7 @@ function patchServePickerOverlay(m) {
   if (!page) return false;
   const html = renderServePickerOverlay(m);
   const existing = page.querySelector('.serve-picker-layer');
-  if (existing) existing.outerHTML = html;
+  if (existing) patchElement(existing, html);
   else page.insertAdjacentHTML('beforeend', html);
   syncMatchPageChrome();
   if (servePickerPhase === 'expand') {
@@ -14597,41 +14628,81 @@ function patchAttrs(cur, want, style) {
   if (cur.checked !== want.checked) cur.checked = want.checked;
 }
 
+/* Klucz elementu: karta meczu czy zawodnika to ten sam element tylko z tym samym numerem, a guzik — z tą samą akcją
+   (inaczej podmieniony w trakcie dotknięcia guzik odebrałby je drugi raz, już z nową akcją). */
+function patchKey(n) {
+  if (n.nodeType !== 1) return n.nodeName;
+  const d = n.dataset || {};
+  return `${n.nodeName}|${n.classList[0] || ''}|${n.id || ''}|${d.action || ''}|${d.matchId || d.playerId || d.teamId || d.sessionId || d.notifId || d.historyKey || d.entityHistory || d.setN || d.venueId || ''}`;
+}
+
+/* Usuwany element może być tym, który właśnie dotknięto. Kolejne funkcje obsługi pytają go jeszcze o otoczenie
+   (`e.target.closest(…)`), więc dostaje kopię swoich rodziców — dokładnie tak, jak gdy znikał cały ekran naraz. */
+function patchRemove(node) {
+  const touched = [window.event?.target, lastTapEl].some(t => t instanceof Node && node.contains(t));
+  if (!touched) { node.remove(); return; }
+  const parents = [];
+  for (let a = node.parentElement; a && a !== document.documentElement; a = a.parentElement) parents.push(a.cloneNode(false));
+  node.remove();
+  parents.reduce((child, parent) => { parent.appendChild(child); return parent; }, node);
+}
+
 function patchDom(cur, next, { style = false } = {}) {
-  const key = n => `${n.nodeName}.${n.nodeType === 1 ? n.classList[0] || '' : ''}`;
-  let pos = cur.firstChild;
+  const olds = [...cur.childNodes];
+  const places = new Map(); // klucz → kolejne miejsca wśród starych elementów
+  olds.forEach((n, i) => { const k = patchKey(n); if (places.has(k)) places.get(k).push(i); else places.set(k, [i]); });
+  let p = 0; // pierwszy jeszcze niedopasowany stary element
   [...next.childNodes].forEach(want => {
-    let hit = pos;
+    const spots = places.get(patchKey(want)) || [];
+    while (spots.length && spots[0] < p) spots.shift();
     // odstępy między elementami dopasowujemy tylko w miejscu — inaczej wypadłby element, który stoi przed nimi
-    if (want.nodeType !== 1) { if (hit && key(hit) !== key(want)) hit = null; }
-    else while (hit && key(hit) !== key(want)) hit = hit.nextSibling;
-    if (!hit) { cur.insertBefore(want, pos); return; }
-    while (pos !== hit) { const gone = pos; pos = pos.nextSibling; gone.remove(); }
-    pos = hit.nextSibling;
+    const at = spots.length && (want.nodeType === 1 || spots[0] === p) ? spots.shift() : -1;
+    if (at < 0) { cur.insertBefore(want, olds[p] || null); return; }
+    while (p < at) patchRemove(olds[p++]);
+    p = at + 1;
+    const hit = olds[at];
     if (hit.nodeType !== 1) {
       if (hit.nodeValue !== want.nodeValue) hit.nodeValue = want.nodeValue;
       return;
     }
-    if (hit.isEqualNode(want) && hit.nodeName !== 'INPUT' && !hit.querySelector('input')) return;
     patchAttrs(hit, want, style);
     patchDom(hit, want, { style });
+    if ((hit.nodeName === 'TEXTAREA' || hit.nodeName === 'SELECT') && hit.value !== want.value) hit.value = want.value;
   });
-  while (pos) { const gone = pos; pos = pos.nextSibling; gone.remove(); }
+  while (p < olds.length) patchRemove(olds[p++]);
+}
+
+function htmlToBox(html) {
+  const box = document.createElement('div');
+  box.innerHTML = html;
+  return box;
 }
 
 /** v444: odświeża element z HTML-a — zmienia tylko różnice, więc nic nie miga i animacje pojawiania nie grają od nowa. */
 function patchElement(el, html) {
-  const box = document.createElement('div');
-  box.innerHTML = html;
+  if (!el) return;
+  const box = htmlToBox(html);
   const want = box.firstElementChild;
+  if (box.childElementCount !== 1 || want.nodeName !== el.nodeName) { el.outerHTML = html; return; }
   patchAttrs(el, want, true);
   patchDom(el, want, { style: true });
 }
 
 function patchContent(el, html) {
-  const box = document.createElement('div');
-  box.innerHTML = html;
-  patchDom(el, box, { style: true });
+  if (el) patchDom(el, htmlToBox(html), { style: true });
+}
+
+/** v445: ten sam ekran po zmianie danych dostaje tylko różnice; inny ekran rysuje się od zera. */
+let paintedScreen = '';
+let paintedFirst = null;
+function paintScreen(html) {
+  const key = JSON.stringify([profileOpen, adminArchiveOpen, adminBugsOpen, adminSub, currentTab,
+    currentTab === 'stats' ? [statsSubView, h2hEntityView] : currentTab === 'matches' ? matchesRosterTab : playersRosterTab,
+    openMatchId, openPlayerId, openTeamId, openPlannedSessionId, setDetailN, isSpectatorReadOnly()]);
+  if (key === paintedScreen && paintedFirst && content.firstElementChild === paintedFirst) patchContent(content, html);
+  else content.innerHTML = html;
+  paintedScreen = key;
+  paintedFirst = content.firstElementChild;
 }
 
 function morphServePickerToLiveSetView(m) {
@@ -15117,7 +15188,7 @@ function renderAdminBugsBar(list) {
       <div class="admin-bugs__bar">
         <span class="admin-bugs__count">${sel ? `${sel} ${plCountLabel(sel, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}` : `${list.length} ${plCountLabel(list.length, { one: 'zgłoszenie', few: 'zgłoszenia', many: 'zgłoszeń' })}`}</span>
         <div class="admin-bugs__tools">
-          <button type="button" class="notif-tool" data-action="admin-bugs-all">${all ? 'Odznacz' : 'Zaznacz wszystkie'}</button>
+          <button type="button" class="notif-tool" data-action="admin-bugs-all">${renderSelectAllIcon(!all)}<span>${all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'}</span></button>
           ${sel ? `<button type="button" class="notif-tool" data-action="admin-bugs-reply">${SEND_ICON_SMALL}<span>Odpowiedz</span></button><button type="button" class="notif-tool notif-tool--danger" data-action="admin-bugs-delete">${TRASH_ICON}<span>Usuń</span></button>` : `<button type="button" class="notif-tool" data-action="admin-bugs-clear">${BROOM_ICON}<span>Wyczyść</span></button>`}
         </div>
       </div>`;
@@ -15129,7 +15200,7 @@ function updateAdminBugsSelectionDOM() {
     el.classList.toggle('admin-bugs__item--on', adminBugsSelected.has(Number(el.dataset.bugId)));
   });
   const bar = document.querySelector('.admin-bugs__bar');
-  if (bar) bar.outerHTML = renderAdminBugsBar(getAdminBugReports());
+  if (bar) patchElement(bar, renderAdminBugsBar(getAdminBugReports()));
 }
 
 function markAdminBugsDone(ids) {
@@ -15391,7 +15462,7 @@ function updateMatchDetailLiveBadge(m) {
   if (card) {
     // zmiana fazy (rozgrzewka → set → przerwa → koniec) = nowa karta: status, mały zegar i kolor w jednym miejscu
     if (card.dataset.phase !== getMatchHeroPhase(m)) {
-      card.outerHTML = renderMatchHero(m, { editableTeams: canEditMatch(m) && m.teamA.length > 1, linkPlayers: isSpectatorReadOnly() && openMatchId === m.id });
+      patchElement(card, renderMatchHero(m, { editableTeams: canEditMatch(m) && m.teamA.length > 1, linkPlayers: isSpectatorReadOnly() && openMatchId === m.id }));
     }
     return;
   }
@@ -15400,7 +15471,7 @@ function updateMatchDetailLiveBadge(m) {
   if (finished) {
     const html = `<div class="match-detail__live match-detail__live--finished">${renderFinishedBadge(true)}</div>`;
     if (el) {
-      el.outerHTML = html;
+      patchElement(el, html);
     } else {
       const dateEl = hero.querySelector('.match-detail__date');
       if (dateEl) dateEl.insertAdjacentHTML('afterend', html);
@@ -15485,9 +15556,9 @@ function updateSetListFromModel(m) {
   if (!list) return;
   m = persistScrubbedMatch(m);
   const displaySets = getMatchSetListRows(m);
-  list.innerHTML = displaySets.length
+  patchContent(list, displaySets.length
     ? displaySets.map(s => renderSetRow(m, s)).join('')
-    : renderEmptySetList(m);
+    : renderEmptySetList(m));
 }
 
 function refreshMatchFaceAvatars(m) {
@@ -15497,7 +15568,7 @@ function refreshMatchFaceAvatars(m) {
     const sideEl = board.querySelector(`.match-board__side--${side.toLowerCase()}`);
     if (!sideEl) return;
     const avatars = sideEl.querySelector('.match-card__avatars');
-    if (avatars) avatars.outerHTML = renderSideAvatars(m, side, 'avatar-sm');
+    if (avatars) patchElement(avatars, renderSideAvatars(m, side, 'avatar-sm'));
   });
 }
 
@@ -15508,7 +15579,7 @@ function refreshSetPlayAvatars(m) {
     if (!wrap) return;
     const avatars = wrap.querySelector('.match-card__avatars');
     const avHtml = renderSideAvatars(m, side, 'avatar-sm');
-    if (avatars) avatars.outerHTML = avHtml;
+    if (avatars) patchElement(avatars, avHtml);
   });
 }
 
@@ -15601,9 +15672,9 @@ function softUpdateTeamsTab() {
   const teamWins = computeTeamWins();
   const grid = document.querySelector('.players-page .player-grid');
   if (!grid) return;
-  grid.innerHTML = teams.length
+  patchContent(grid, teams.length
     ? teams.map(t => renderTeamCardButton(t, teamWins)).join('')
-    : '';
+    : '');
 }
 
 function softUpdatePlayersTab() {
@@ -15616,12 +15687,12 @@ function softUpdatePlayersTab() {
   const registeredGrid = document.querySelector('.content > .player-grid');
   if (registeredGrid) {
     const registered = players.filter(p => !p.isGuest);
-    registeredGrid.innerHTML = registered.length ? registered.map(p => renderRegisteredPlayerCard(p, wins)).join('') : '';
+    patchContent(registeredGrid, registered.length ? registered.map(p => renderRegisteredPlayerCard(p, wins)).join('') : '');
   }
   const guestGrid = document.querySelector('.players-guest-section .player-grid');
   if (guestGrid) {
     const guests = players.filter(p => p.isGuest);
-    guestGrid.innerHTML = guests.length ? guests.map(p => renderGuestRosterCard(p, wins)).join('') : '';
+    patchContent(guestGrid, guests.length ? guests.map(p => renderGuestRosterCard(p, wins)).join('') : '');
   }
 }
 
@@ -15911,7 +15982,7 @@ function updateMatchInviteFromModel(m) {
     existing?.remove();
     return;
   }
-  if (existing) existing.outerHTML = html;
+  if (existing) patchElement(existing, html);
   else aside.insertAdjacentHTML('beforeend', html);
 }
 
@@ -15924,7 +15995,7 @@ function updateMatchRefereeChipFromModel(m) {
     existing?.remove();
     return;
   }
-  if (existing) existing.outerHTML = html;
+  if (existing) patchElement(existing, html);
   else {
     const anchor = hero.querySelector('.match-detail__live')
       || hero.querySelector('.match-detail__archive-tag')
@@ -15942,7 +16013,7 @@ function updateMatchResumeBtn(m) {
     existing?.remove();
     return;
   }
-  if (existing) existing.outerHTML = html;
+  if (existing) patchElement(existing, html);
   else {
     const setList = aside.querySelector('.set-list');
     if (setList) setList.insertAdjacentHTML('afterend', html);
@@ -15960,7 +16031,7 @@ function updateMatchActionsFromModel(m) {
     actions?.remove();
     return;
   }
-  if (actions) actions.outerHTML = html;
+  if (actions) patchElement(actions, html);
   else {
     const statsLink = aside.querySelector('.match-detail__stats-link');
     if (statsLink) statsLink.insertAdjacentHTML('beforebegin', html);
@@ -16264,7 +16335,7 @@ document.addEventListener('click', e => {
     if (at >= 0) ids.splice(at, 1); else ids.push(id);
     place.classList.toggle('pick-tile--active', at < 0);
     place.setAttribute('aria-pressed', String(at < 0));
-    document.querySelector('.pick-dialog__foot').outerHTML = renderFilterPickerFooter();
+    patchElement(document.querySelector('.pick-dialog__foot'), renderFilterPickerFooter());
     refreshAfterFilterPick();
     return;
   }
@@ -16276,7 +16347,7 @@ document.addEventListener('click', e => {
   const on = filterPlayerIdSelected(getFilterPickerContext().ids, id);
   tile.classList.toggle('pick-tile--active', on);
   tile.setAttribute('aria-pressed', on ? 'true' : 'false');
-  document.querySelector('.pick-dialog__foot').outerHTML = renderFilterPickerFooter();
+  patchElement(document.querySelector('.pick-dialog__foot'), renderFilterPickerFooter());
   refreshAfterFilterPick();
 });
 
@@ -16543,7 +16614,7 @@ function softUpdateMatchList() {
   const list = getMatchesListForDisplay();
   const listEl = document.querySelector('.match-list');
   if (!listEl) return;
-  listEl.innerHTML = renderMatchListHtml(list);
+  patchContent(listEl, renderMatchListHtml(list));
 }
 
 function applyLeagueStateUiFromCloud() {
@@ -16967,6 +17038,7 @@ function saveArchiveSet(m) {
 }
 
 async function deleteSetFromMatch(m, setN) {
+  if (testLocked('matches', m.id)) return;
   const pickerFlow = openMatchId === m.id && (servePickerPhase || servePickerMatchId === m.id);
   const overlayLive = setPlayOpen && !setDetailN && !editSetN;
   const live = isSetLive(m, setN) || overlayLive || pickerFlow;
@@ -17013,7 +17085,7 @@ async function deleteSetFromMatch(m, setN) {
 
 async function deleteMatchById(id) {
   const m = matches.find(x => x.id === id);
-  if (!m || !requireMatchDelete(m)) return;
+  if (!m || testLocked('matches', id) || !requireMatchDelete(m)) return;
   const orphanGuests = getRemovableCreatedGuests(m);
   let msg = getTrashNote([m]);
   if (m.status === 'active' && orphanGuests.length) {
@@ -17531,7 +17603,7 @@ function renderPlayerDetailStatsBlock(playerId) {
 function refreshPlayerDetailStatsSection(playerId) {
   const block = document.getElementById('player-detail-stats');
   if (!block) return false;
-  block.outerHTML = renderPlayerDetailStatsBlock(playerId);
+  patchElement(block, renderPlayerDetailStatsBlock(playerId));
   restoreStatsPage();
   refreshRankCard();
   return true;
@@ -17816,7 +17888,7 @@ function refreshStatsFormatUi() {
     const panel = document.getElementById('stats-format-content');
     if (panel) {
       syncStatsFormatToggleButtons(statsFormatView);
-      panel.innerHTML = renderStatsGlobalContent();
+      patchContent(panel, renderStatsGlobalContent());
       if (content) content.scrollTop = scrollTop;
       saveUiState();
       return true;
@@ -17826,7 +17898,7 @@ function refreshStatsFormatUi() {
     const panel = document.getElementById('stats-format-content');
     if (panel) {
       syncStatsFormatToggleButtons(statsFormatView);
-      panel.innerHTML = renderStatsPlayersContent();
+      patchContent(panel, renderStatsPlayersContent());
       if (content) content.scrollTop = scrollTop;
       saveUiState();
       return true;
@@ -17838,7 +17910,7 @@ function refreshStatsFormatUi() {
     }
     const comp = document.getElementById('h2h-comparison');
     if (comp) {
-      comp.innerHTML = renderH2HComparisonBlock();
+      patchContent(comp, renderH2HComparisonBlock());
       if (content) content.scrollTop = scrollTop;
       saveUiState();
       return true;
@@ -18249,10 +18321,10 @@ function renderH2HComparisonBlock() {
 function refreshH2HScreenDOM({ refreshComparison = false } = {}) {
   syncH2HEntityToggleButtons();
   const wrap = document.getElementById('h2h-pickers-wrap');
-  if (wrap) wrap.innerHTML = renderH2HPickersBlock();
+  if (wrap) patchContent(wrap, renderH2HPickersBlock());
   if (refreshComparison) {
     const comp = document.getElementById('h2h-comparison');
-    if (comp) comp.innerHTML = renderH2HComparisonBlock();
+    if (comp) patchContent(comp, renderH2HComparisonBlock());
   }
   mountH2HPicker();
   return true;
@@ -18431,9 +18503,9 @@ function renderRankCard(type, id) {
 
 function refreshRankCard() {
   const el = document.getElementById('rank-card');
-  if (el) el.outerHTML = openTeamId ? renderRankCard('team', openTeamId) : renderRankCard('player', openPlayerId);
+  if (el) patchElement(el, openTeamId ? renderRankCard('team', openTeamId) : renderRankCard('player', openPlayerId));
   const duo = document.getElementById('duo-cards');
-  if (duo && openPlayerId != null) duo.outerHTML = renderDuoCards(openPlayerId);
+  if (duo && openPlayerId != null) patchElement(duo, renderDuoCards(openPlayerId));
 }
 
 function sortPlayersForRanking(list, formatView = 'combined') {
@@ -18515,9 +18587,9 @@ document.addEventListener('click', e => {
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     const controls = document.getElementById('stats-controls');
-    if (controls) controls.outerHTML = renderStatsControls({ format: next === 'players' });
+    if (controls) patchElement(controls, renderStatsControls({ format: next === 'players' }));
     const panel = document.getElementById('stats-format-content');
-    if (panel) panel.innerHTML = renderStatsPlayersContent();
+    if (panel) patchContent(panel, renderStatsPlayersContent());
     saveUiState();
     return;
   }
@@ -18590,7 +18662,7 @@ function updateNewTeamFormDOM() {
   if (formEl && newTeamDraft) {
     const guestSlot = newTeamDraft.guestSlot;
     const openSlot = newTeamDraft.openPlayerPickerSlot;
-    formEl.innerHTML = renderNewTeamFormBody(newTeamDraft);
+    patchContent(formEl, renderNewTeamFormBody(newTeamDraft));
     if (guestSlot) {
       const input = formEl.querySelector(`[data-team-guest-slot="${guestSlot}"]`);
       if (input) input.focus();
@@ -19676,6 +19748,11 @@ function renderAuthBackLink() {
 }
 
 function renderAuthEmailBlock({ claimNote = true } = {}) {
+  if (isTestMode()) {
+    return `
+        <p class="auth-screen__notice">W trybie testowym zalogujesz się tylko kontem Google.</p>
+        ${profileAuthError ? `<p class="auth-screen__error">${escAttr(profileAuthError)}</p>` : ''}`;
+  }
   const guestClaimFlow = isGuestClaimFlowActive();
   const isRegister = profileAuthMode === 'register';
   const pwType = profileAuthShowPassword ? 'text' : 'password';
@@ -19762,7 +19839,7 @@ function renderAuthScreen({ showBrand = true } = {}) {
           Zaloguj się z Google
         </button>
 
-        <p class="auth-screen__divider"><span>lub przez e-mail</span></p>
+        ${isTestMode() ? '' : '<p class="auth-screen__divider"><span>lub przez e-mail</span></p>'}
         ${renderInvitePasteBlock()}
 
         ${renderAuthEmailBlock()}
@@ -21583,6 +21660,13 @@ function renderAdminPanel() {
   return `
     <div class="admin-panel admin-panel--open">
       ${head}
+      <div class="admin-group">
+        <h4 class="admin-group__title">Testy</h4>
+        <div class="admin-test${isTestMode() ? ' admin-test--on' : ''}">
+          <span class="admin-test__text"><strong>Tryb testowy</strong><small>${isTestMode() ? `Włączony od ${formatAdminDate(new Date(testMode.startedAt).toISOString())}, ${hhmm(testMode.startedAt)}` : 'Wszyscy pracują na kopii, prawdziwa liga jest bezpieczna'}</small></span>
+          ${renderUiSwitch({ on: isTestMode(), action: 'test-mode-open', label: 'Tryb testowy' })}
+        </div>
+      </div>
       ${renderAdminGroup('Zawodnicy', [
         renderAdminRow('admin-people-open', ADMIN_PEOPLE_ICON, 'Lista kont', players.length),
         renderAdminRow('admin-msg-open', MEGAPHONE_ICON, 'Wiadomość do wszystkich'),
@@ -21695,6 +21779,188 @@ function renderAdminArchive() {
         </div>`;
       }).join('') : '<p class="match-detail__empty">Archiwum jest puste.</p>'}
     </div>`;
+}
+
+/* Sześcioro zmyślonych zawodników z historią gier — zawsze ci sami, żeby w teście było z kim grać i co oglądać.
+   Istnieją tylko w kopii ligi. Udawane konta (`bot-…`) baza odrzuca przy końcu testu. */
+const TEST_BOT_NAMES = ['Ola Test', 'Bartek Test', 'Zuza Test', 'Kamil Test', 'Iga Test', 'Marek Test'];
+const TEST_TEAM_NAMES = ['Testowe Smecze', 'Lotki Próbne', 'Siatka Bez Dna'];
+const TEST_PLAY_DAYS = [1, 4, 6, 9, 12, 15, 18, 22, 25, 29, 33, 38, 45, 52, 60, 75];
+
+function buildTestLeague(now = Date.now()) {
+  let seed = 20261223;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const day0 = new Date(now);
+  const skill = [0.62, 0.45, 0.3, 0.12, -0.05, -0.2];
+  const firstPlayer = nextPlayerId();
+  const firstTeam = nextTeamId();
+  const firstMatch = nextEntityId(matches, 'matches');
+  const madeAt = now - 80 * 864e5;
+  const bots = TEST_BOT_NAMES.map((displayName, i) => ({
+    id: firstPlayer + i, displayName, isGuest: false, authUserId: `bot-${i + 1}`, createdAt: madeAt, updatedAt: madeAt,
+  }));
+  const botTeams = TEST_TEAM_NAMES.map((name, i) => ({
+    id: firstTeam + i, name, playerIds: [bots[i * 2].id, bots[i * 2 + 1].id], createdAt: madeAt, updatedAt: madeAt,
+  }));
+  const places = getPlanVenues().map(v => v.id);
+  const strength = ids => ids.reduce((sum, id) => sum + skill[id - firstPlayer], 0) / ids.length;
+
+  const playSet = (n, edge) => {
+    const cap = getSetPointsCap(DEFAULT_SET_POINTS);
+    let a = 0;
+    let b = 0;
+    let t = 0;
+    let pts = '';
+    const ptt = [];
+    const pA = Math.min(0.72, Math.max(0.28, 0.5 + edge * 0.28));
+    while (!((Math.max(a, b) >= DEFAULT_SET_POINTS && Math.abs(a - b) >= 2) || Math.max(a, b) >= cap)) {
+      const hit = rnd() < pA;
+      if (hit) a++; else b++;
+      pts += hit ? 'A' : 'B';
+      t += 50 + Math.floor(rnd() * 170);
+      ptt.push(t);
+    }
+    return { n, scoreA: a, scoreB: b, status: 'finished', durationSec: Math.round(t / 10), firstServer: rnd() < 0.5 ? 'A' : 'B', pts, ptt };
+  };
+
+  const list = [];
+  const addMatch = (daysAgo, slot, teamA, teamB, meta) => {
+    const start = new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() - daysAgo, 18, slot * 35).getTime();
+    const edge = strength(teamA) - strength(teamB);
+    const m = {
+      id: firstMatch + list.length, date: dateToLocalIso(new Date(start)), teamA, teamB, sets: [], status: 'finished', isArchive: false,
+      setPoints: DEFAULT_SET_POINTS, placeId: places[daysAgo % places.length], createdByPlayerId: teamA[0],
+      createdAt: start, firstSetStartedAt: start + 120000, ...(meta ? { teamMeta: meta } : {}),
+    };
+    while (Math.max(m.sets.filter(x => x.scoreA > x.scoreB).length, m.sets.filter(x => x.scoreB > x.scoreA).length) < 2) {
+      m.sets.push(playSet(m.sets.length + 1, edge + (rnd() - 0.5) * 0.5));
+    }
+    const playSec = m.sets.reduce((sum, x) => sum + x.durationSec, 0);
+    const restSec = 90 * (m.sets.length - 1);
+    m.finishedAt = start + (120 + playSec + restSec) * 1000;
+    m.updatedAt = m.finishedAt;
+    m.matchClock = { elapsedSec: playSec, status: 'idle', lastTickAt: null, startedAt: m.firstSetStartedAt };
+    m.matchTiming = { restSec, breakPeriods: [], phase: 'finished', phaseStartedAt: m.finishedAt };
+    recalcMatchScores(m);
+    m.result = 'win';
+    m.winnerId = getWinningTeamIds(m)[0];
+    list.push(m);
+  };
+  const team = i => botTeams[i % 3];
+  const teamMeta = t => ({ teamId: t.id, name: t.name });
+  TEST_PLAY_DAYS.forEach((daysAgo, d) => {
+    const order = bots.map((_, i) => bots[(i * 5 + d) % 6].id); // inne pary co dzień
+    addMatch(daysAgo, 0, [order[0]], [order[1]]);
+    addMatch(daysAgo, 1, team(d).playerIds, team(d + 1).playerIds, { A: teamMeta(team(d)), B: teamMeta(team(d + 1)) });
+    addMatch(daysAgo, 2, [order[2]], [order[3]]);
+    if (d % 2) addMatch(daysAgo, 3, [order[4]], [order[5]]);
+    else addMatch(daysAgo, 3, [order[0], order[3]], [order[1], order[4]], {});
+  });
+
+  const when = new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + 2, 19, 0);
+  const plan = {
+    id: nextPlannedSessionId(), token: crypto.randomUUID(), createdByPlayerId: bots[0].id, scheduledAt: when.toISOString(),
+    endsAt: new Date(when.getTime() + 2 * 3600000).toISOString(), placeId: places[0], defaultFormat: 'doubles', court: '',
+    notes: 'Gra testowa. Dołącz i sprawdź planowanie.', status: 'open',
+    roster: Object.fromEntries([0, 1, 2].map(i => [bots[i].id, { t: now - 3600000 + i, s: 'in' }])), createdAt: now, updatedAt: now,
+  };
+  return { players: bots, teams: botTeams, matches: list.reverse(), plannedSessions: [normalizePlannedSession(plan) || plan] };
+}
+
+let testSheetOpen = false;
+let testSheetError = '';
+let testSheetBusy = false;
+
+/** Świeży mecz na żywo: po włączeniu trybu jego dalszy ciąg nie trafiłby do prawdziwej ligi. */
+function hasFreshLiveMatch() {
+  return matches.some(m => m.status === 'active' && Date.now() - (m.updatedAt || 0) < 3 * 60 * 60 * 1000);
+}
+
+function renderTestModeSheet() {
+  if (!testSheetOpen || !isAppAdmin()) return '';
+  const on = isTestMode();
+  const bioReady = canUnlockAdminWithBiometric();
+  const text = on
+    ? 'Wszystko, co powstało lub zmieniło się w teście, zniknie na zawsze. Zostaną zgłoszenia błędów z odpowiedziami i nowe konta, bez meczów.'
+    : 'Wszyscy przejdą na kopię ligi, w której będzie też sześcioro zmyślonych zawodników. Mogą robić, co chcą, a prawdziwych danych nikt nie zmieni. Mecze zagrane w teście znikną po jego wyłączeniu, także te prawdziwe.';
+  return `
+    <div class="confirm-sheet confirm-sheet--admin" data-confirm="test-mode">
+      <button class="confirm-sheet__backdrop" data-action="test-mode-close" type="button" aria-label="Anuluj"></button>
+      <div class="confirm-sheet__panel">
+        <h3 class="confirm-sheet__title">${on ? 'Zakończyć test?' : 'Włączyć tryb testowy?'}</h3>
+        <p class="confirm-sheet__hint">${text}</p>
+        ${!on && hasFreshLiveMatch() ? '<p class="confirm-sheet__warn">Trwa mecz. Zakończcie go najpierw, bo jego dalszy ciąg by przepadł.</p>' : ''}
+        ${hasPin() ? `
+        <label class="confirm-sheet__field">
+          <span class="confirm-sheet__label">PIN</span>
+          <input class="profile-card__input pin-input" id="test-mode-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
+        </label>` : '<p class="confirm-sheet__warn">Najpierw ustaw PIN w karcie Bezpieczeństwo.</p>'}
+        ${testSheetError ? `<p class="auth-screen__error">${escAttr(testSheetError)}</p>` : ''}
+        <div class="confirm-sheet__actions">
+          ${hasPin() && bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="test-mode-biometric" type="button"${testSheetBusy ? ' disabled' : ''}>${BIOMETRIC_ICON}<span>Potwierdź biometrią</span></button>` : ''}
+          <button class="btn btn--full btn--admin" data-action="test-mode-confirm" type="button"${hasPin() && !testSheetBusy ? '' : ' disabled'}>${testSheetBusy ? 'Chwila…' : on ? 'Zakończ test' : 'Włącz'}</button>
+          <button class="btn btn--outline btn--full" data-action="test-mode-close" type="button"${testSheetBusy ? ' disabled' : ''}>Anuluj</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function executeTestMode(useBiometric) {
+  if (testSheetBusy) return;
+  testSheetError = '';
+  try {
+    if (!isTestMode() && hasFreshLiveMatch()) throw new Error('Najpierw zakończcie trwający mecz');
+    const wait = adminPinWaitSec();
+    if (wait && !useBiometric) throw new Error(`Za dużo prób. Spróbuj za ${wait} s`);
+    await verifySecurityAction({ pinInputId: 'test-mode-pin', useBiometric });
+    adminPinTries(null);
+    testSheetBusy = true;
+    render();
+    // po udanej zmianie strona sama się przeładuje
+    await (isTestMode() ? BadmintonCloud.endTestMode() : BadmintonCloud.startTestMode(buildTestLeague));
+  } catch (err) {
+    testSheetError = useBiometric && !testSheetBusy ? `${BIOMETRIC_WORDS.fail}. Wpisz PIN albo spróbuj jeszcze raz` : err.message || 'Nie udało się zmienić trybu';
+    if (/Nieprawidłowy PIN/.test(testSheetError)) adminPinTries((adminPinTries() || []).concat(Date.now()));
+    testSheetBusy = false;
+    render();
+  }
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest?.('[data-action^="test-mode-"]');
+  if (!el || el.disabled) return;
+  const act = el.dataset.action;
+  if (act === 'test-mode-open') {
+    if (!isAppAdmin() || !adminPanelUnlocked) return;
+    testSheetOpen = true;
+    testSheetError = '';
+    if (isTestMode()) sfxDangerWindow();
+    render();
+  } else if (act === 'test-mode-close') {
+    if (testSheetBusy) return;
+    testSheetOpen = false;
+    testSheetError = '';
+    render();
+  } else void executeTestMode(act === 'test-mode-biometric');
+});
+
+/** Znak wodny widzą wszyscy, na każdym ekranie; dotyk przechodzi przez niego. */
+function mountTestWatermark() {
+  if (!isTestMode()) return;
+  document.body.classList.add('test-mode');
+  const el = document.createElement('div');
+  el.id = 'test-watermark';
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = '<span><b>TRYB TESTOWY</b><small>te zmiany nie zostaną zapisane</small></span>'.repeat(3);
+  document.body.appendChild(el);
+}
+
+/** Raz na każdy test: krótkie wyjaśnienie dla osoby, która właśnie weszła. */
+function showTestModeIntro() {
+  if (!isTestMode()) return;
+  const key = window.badmintonModeKey('badminton-test-intro');
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (_) { return; }
+  appAlert('Klikaj i dodawaj, co chcesz. Niczego nie zepsujesz. Do gry są też zmyśleni zawodnicy, np. Ola Test.\n\nPo teście wszystkie zmiany znikną. Zostaną tylko nowe konta i zgłoszenia błędów.\n\nCoś nie działa? Wejdź w swój profil i dotknij „Zgłoś błąd”.', 'info', 'Tryb testowy');
 }
 
 function renderAdminUnlockModal() {
@@ -22239,7 +22505,7 @@ function renderNewMatchPlace(draft) {
 
 function updateNewMatchPlaceUI() {
   const el = document.getElementById('new-match-place');
-  if (el && newMatchDraft) el.outerHTML = renderNewMatchPlace(newMatchDraft);
+  if (el && newMatchDraft) patchElement(el, renderNewMatchPlace(newMatchDraft));
 }
 
 /** Pole miejsca w formularzach planowania — ukryte pole trzyma wartość dla dotychczasowego zapisu. */
@@ -22384,7 +22650,7 @@ function applyPlacePick(placeId) {
     draft.placeId = placeId;
     const field = ctx === 'plan-new' ? 'new-plan-place' : 'plan-edit-place';
     const el = document.querySelector(`[data-plan-place="${field}"]`);
-    if (el) el.outerHTML = renderPlanPlaceField(field, placeId, ctx);
+    if (el) patchElement(el, renderPlanPlaceField(field, placeId, ctx));
   } else if (ctx === 'edit') {
     const m = matches.find(x => Number(x.id) === Number(id));
     if (!m || !requireMatchEdit(m)) return;
@@ -22993,7 +23259,7 @@ function renderNewMatchCourt(draft) {
 
 function updateNewMatchCourtUI() {
   const el = document.getElementById('new-match-court');
-  if (el && newMatchDraft) el.outerHTML = renderNewMatchCourt(newMatchDraft);
+  if (el && newMatchDraft) patchElement(el, renderNewMatchCourt(newMatchDraft));
 }
 
 /** Zwraca chwilę końca, 0 = bez budzika, null = błąd pokazany w formularzu. */
@@ -23196,7 +23462,7 @@ document.addEventListener('change', e => {
       if (dur && draft.time) draft.endTime = addMinutes(draft.time, dur);
     } else draft.endTime = e.target.value;
     draft.timeError = '';
-    document.querySelector(`[data-plan-times="${m[1]}"]`).outerHTML = renderPlanTimes(m[1], draft);
+    patchElement(document.querySelector(`[data-plan-times="${m[1]}"]`), renderPlanTimes(m[1], draft));
   } else if (e.target.id === 'new-match-court-time' && newMatchDraft) {
     Object.assign(getDraftCourt(newMatchDraft), { time: e.target.value, error: '' });
     updateNewMatchCourtUI();
@@ -23274,7 +23540,7 @@ document.addEventListener('click', e => {
     if (!draft) return;
     if (!draft.time) draft.time = '18:00';
     draft.endTime = addMinutes(draft.time, Number(el.dataset.hours) * 60);
-    document.querySelector(`[data-plan-times="${el.dataset.prefix}"]`).outerHTML = renderPlanTimes(el.dataset.prefix, draft);
+    patchElement(document.querySelector(`[data-plan-times="${el.dataset.prefix}"]`), renderPlanTimes(el.dataset.prefix, draft));
   } else if (act === 'court-toggle' && newMatchDraft) {
     const c = getDraftCourt(newMatchDraft);
     c.on = !c.on;
@@ -23592,6 +23858,7 @@ document.addEventListener('click', e => {
     const id = Number(el.dataset.playerId);
     void showTapConfirm({ title: 'Na pewno usunąć zdjęcie?', confirmLabel: 'Usuń', danger: true }).then(ok => { if (ok) setPlayerPhotoAsAdmin(id, null); });
   } else if (a === 'admin-guest-pair') {
+    if (testLocked()) return;
     const keep = getPlayer(Number(el.dataset.playerId));
     const drop = getPlayer(Number(el.closest('details')?.querySelector('[data-guest-pair-select]')?.value));
     if (!keep || !drop) { showToast('Wybierz gościa', 'warn'); return; }
@@ -23828,7 +24095,7 @@ function updateAdminPanelDOM() {
   const el = document.querySelector('.admin-panel');
   if (!el || !profileOpen) { render(); return; }
   if (!adminPanelUnlocked) adminMenuOpen = false;
-  el.outerHTML = renderAdminPanel();
+  patchElement(el, renderAdminPanel());
 }
 
 /**
@@ -23888,13 +24155,13 @@ document.addEventListener('click', e => {
   else if (action === 'admin-msg-open') openAdminText('message');
   else if (action === 'admin-bugs-reply') openAdminText('reply');
   else if (action === 'admin-text-send') void sendAdminText();
-  else if (action === 'admin-restore') pickLeagueBackup();
+  else if (action === 'admin-restore') { if (!testLocked()) pickLeagueBackup(); }
   else if (action === 'admin-trash-restore') {
     const id = el.dataset.trashId;
     if (el.dataset.kind === 'team') restoreTeamFromTrash(id);
     else if (el.dataset.kind === 'plan') restorePlanFromTrash(id);
     else restoreFromTrash(id);
-  } else if (action === 'admin-trash-empty') void emptyTrash();
+  } else if (action === 'admin-trash-empty') { if (!testLocked()) void emptyTrash(); }
   else if (action === 'admin-venues-open') { venueEditId = null; openAdminSub('venues'); void ensureVenueCoords().then(() => { if (adminSub === 'venues' && !venueEditId) render(); }); }
   else if (action === 'admin-venue-save') void submitVenue();
   else if (action === 'admin-venue-add') openPlacePicker('admin', null, 'map');
@@ -23903,6 +24170,7 @@ document.addEventListener('click', e => {
   else if (action === 'admin-venue-cancel') { venueEditId = null; render(); }
   else if (action === 'admin-venue-edit') { venueEditId = el.dataset.venueId; void loadVenueNotes(venueEditId).then(() => { if (venueEditId === el.dataset.venueId) render(); }); }
   else if (action === 'admin-venue-delete') {
+    if (testLocked()) return;
     const id = el.dataset.venueId;
     void showTapConfirm({ title: 'Na pewno usunąć miejsce?', note: 'Stare gry zachowają jego nazwę.', confirmLabel: 'Usuń', danger: true }).then(ok => {
       if (!ok || getPlanVenues().length < 2) return;
@@ -23912,6 +24180,7 @@ document.addEventListener('click', e => {
     });
   }
   else if (action === 'admin-trash-delete') {
+    if (testLocked()) return;
     const { trashId: id, kind } = el.dataset;
     void showTapConfirm({ title: 'Na pewno usunąć na zawsze?', confirmLabel: 'Usuń', danger: true }).then(ok => {
       if (!ok) return;
@@ -24029,6 +24298,7 @@ document.addEventListener('click', e => {
     const id = Number(adminDeletePickId);
     const p = getPlayer(id);
     if (!p) { showToast('Wybierz zawodnika', 'warn'); return; }
+    if (testLocked('players', id) || (p.authUserId && testLocked())) return;
     if (getPlayerLiveMatch(id)) { showToast('Zawodnik gra teraz mecz', 'warn'); return; }
     deletePlayerId = id;
     deletePlayerOpen = true;
@@ -24191,7 +24461,7 @@ function updateSecurityCardDOM() {
   const card = document.getElementById('pin-setup-banner');
   if (!card) { render(); return; }
   const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
-  card.outerHTML = renderSecurityCard(cloudUser);
+  patchElement(card, renderSecurityCard(cloudUser));
   updatePinSetupButton();
 }
 
@@ -24605,7 +24875,7 @@ function updateProfileNotificationsCardDOM() {
   const card = document.querySelector('.profile-card--notifications');
   if (!card) return;
   document.querySelector('.personal-notify')?.remove();
-  card.outerHTML = renderProfileNotificationsCard();
+  patchElement(card, renderProfileNotificationsCard());
 }
 
 function renderProfileNotificationsCard() {
@@ -24720,7 +24990,7 @@ function renderProfile() {
       ${renderDeleteAccountModal()}
       ${renderChangeGoogleModal()}
       ${renderPinChangeModal()}
-      ${renderAdminUnlockModal()}
+      ${renderAdminUnlockModal()}${renderTestModeSheet()}
       ${isAppAdmin() && adminPanelUnlocked ? renderDeletePlayerModal() : ''}
     </div>
   `;
@@ -25339,7 +25609,7 @@ function renderInviteLoginStep(ctx) {
       <span class="auth-screen__google-icon">${AUTH_ICON_GOOGLE}</span>
       Zaloguj się z Google
     </button>
-    <p class="auth-screen__divider"><span>lub e-mailem</span></p>
+    ${isTestMode() ? '' : '<p class="auth-screen__divider"><span>lub e-mailem</span></p>'}
     <div class="onboard__email">${renderAuthEmailBlock({ claimNote: false })}</div>`;
 }
 
@@ -25453,6 +25723,7 @@ function render() {
   clearStuckOverlays();
   if (!isAppAdmin()) adminPanelUnlocked = false;
   syncAdminRing();
+  if (!profileOpen || !adminPanelUnlocked) testSheetOpen = false;
   if (!profileOpen) { adminMenuOpen = false; adminUnlockOpen = false; adminReturn = null; }
   if (!adminPanelUnlocked) adminMenuOpen = false;
   if (!adminPanelUnlocked || !profileOpen) { adminArchiveOpen = false; adminBugsOpen = false; adminSub = null; adminDeletePickId = null; }
@@ -25529,7 +25800,7 @@ function render() {
     const profileHtml = renderProfile();
     const profileKey = profileRenderKey(profileHtml);
     if (profileKey !== lastProfileRenderKey || !content.querySelector('.profile-panel')) {
-      content.innerHTML = profileHtml;
+      paintScreen(profileHtml);
       lastProfileRenderKey = profileKey;
     } else {
       updateProfileSyncBadgeDOM();
@@ -25559,53 +25830,53 @@ function render() {
 
   if (currentTab === 'stats') {
     if (statsSubView === 'global') {
-      content.innerHTML = renderStatsGlobal();
+      paintScreen(renderStatsGlobal());
       setSubtitle('stats-global');
     } else if (statsSubView === 'players') {
-      content.innerHTML = renderStatsPlayers();
+      paintScreen(renderStatsPlayers());
       setSubtitle('stats-players');
     } else if (statsSubView === 'h2h') {
-      content.innerHTML = renderStatsH2H();
+      paintScreen(renderStatsH2H());
       setSubtitle('stats-h2h');
     } else if (statsSubView === 'month' && monthSummaryMeta) {
-      content.innerHTML = renderStatsMonthSummary(monthSummaryMeta);
+      paintScreen(renderStatsMonthSummary(monthSummaryMeta));
       setSubtitle('stats-month');
     } else {
-      content.innerHTML = renderStatsMenu();
+      paintScreen(renderStatsMenu());
       setSubtitle('stats');
     }
   } else if (currentTab === 'matches') {
     if (openPlayerId && currentTab === 'matches' && isSpectatorReadOnly()) {
-      content.innerHTML = renderPlayerDetail(openPlayerId, { spectatorBack: true });
+      paintScreen(renderPlayerDetail(openPlayerId, { spectatorBack: true }));
       setSubtitle('player');
     } else if (openMatchId) {
       const m = matches.find(x => x.id === openMatchId);
       if (m) {
-        content.innerHTML = renderMatchDetailPage(m);
+        paintScreen(renderMatchDetailPage(m));
         setSubtitle('match-detail');
       } else if (getWatchTargetMatchId() === openMatchId || getRefereeSession()?.matchId === openMatchId || getRefereeTargetMatchId() === openMatchId) {
-        content.innerHTML = renderFlowMatchLoading({ referee: !!getRefereeSession()?.matchId });
+        paintScreen(renderFlowMatchLoading({ referee: !!getRefereeSession()?.matchId }));
         setSubtitle('match-detail');
       } else {
         closeMatch();
-        content.innerHTML = renderMatches();
+        paintScreen(renderMatches());
         setSubtitle('matches');
       }
     } else if (openPlannedSessionId) {
       const s = getPlannedSession(openPlannedSessionId);
       if (s && (!hasAuthAccount() || isSpectatorReadOnly())) {
-        content.innerHTML = renderPlanningGate(renderMatchesRosterTabs());
+        paintScreen(renderPlanningGate(renderMatchesRosterTabs()));
         setSubtitle('planning');
       } else if (s) {
-        content.innerHTML = renderPlannedSessionDetail(s);
+        paintScreen(renderPlannedSessionDetail(s));
         setSubtitle('planning-detail');
       } else {
         openPlannedSessionId = null;
-        content.innerHTML = renderMatches();
+        paintScreen(renderMatches());
         setSubtitle(matchesRosterTab === 'planning' ? (newPlannedOpen ? 'new-planning' : 'planning') : (newMatchOpen ? 'new-match' : 'matches'));
       }
     } else {
-      content.innerHTML = renderMatches();
+      paintScreen(renderMatches());
       if (matchesRosterTab === 'planning') {
         setSubtitle(newPlannedOpen ? 'new-planning' : 'planning');
       } else {
@@ -25614,13 +25885,13 @@ function render() {
     }
   } else {
     if (openPlayerId) {
-      content.innerHTML = renderPlayerDetail(openPlayerId);
+      paintScreen(renderPlayerDetail(openPlayerId));
       setSubtitle('player');
     } else if (openTeamId) {
-      content.innerHTML = renderTeamDetail(openTeamId);
+      paintScreen(renderTeamDetail(openTeamId));
       setSubtitle('team');
     } else {
-      content.innerHTML = renderPlayers();
+      paintScreen(renderPlayers());
       setSubtitle('players');
     }
   }
@@ -26854,6 +27125,7 @@ content?.addEventListener('click', async e => {
 
   if (e.target.closest('[data-action="open-delete-team"]')) {
     const id = parseInt(e.target.closest('[data-action="open-delete-team"]').dataset.teamId, 10);
+    if (testLocked('teams', id)) return;
     if (!isNaN(id) && canDeleteTeam(getTeam(id))) {
       deleteTeamId = id;
       deleteTeamOpen = true;
@@ -26901,6 +27173,7 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="open-change-google"]')) {
+    if (testLocked()) return;
     changeGoogleOpen = true;
     changeGoogleError = '';
     render();
@@ -26927,6 +27200,7 @@ content?.addEventListener('click', async e => {
     const btn = e.target.closest('[data-action="open-delete-player"]');
     if (btn.disabled) return;
     const id = parseInt(btn.dataset.playerId, 10);
+    if (testLocked('players', id)) return;
     if (!isNaN(id) && canDeletePlayer(getPlayer(id)) && !getPlayerLiveMatch(id)) {
       deletePlayerId = id;
       deletePlayerOpen = true;
@@ -27379,6 +27653,7 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="open-change-google"]')) {
+    if (testLocked()) return;
     changeGoogleOpen = true;
     changeGoogleError = '';
     render();
@@ -27404,6 +27679,7 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="open-delete-account"]')) {
+    if (testLocked()) return;
     deleteAccountOpen = true;
     sfxDangerWindow();
     deleteAccountError = '';
@@ -27412,7 +27688,7 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="open-reset-stats"]')) {
-    if (!isAppAdmin()) return;
+    if (!isAppAdmin() || testLocked()) return;
     resetStatsOpen = true;
     sfxDangerWindow();
     resetStatsError = '';
@@ -28306,6 +28582,8 @@ content?.addEventListener('click', async e => {
     const draft = getPlayerFormDraft();
     if (!draft) return;
     const slot = e.target.closest('[data-action="toggle-player-picker"]').dataset.slot;
+    // to samo dotknięcie zatwierdziło właśnie gościa i samo otworzyło tę listę — nie zamykaj jej
+    if (draft.openPlayerPickerSlot === slot && Date.now() - singlesAutoOpenedAt < 350) return;
     draft.openPlayerPickerSlot = draft.openPlayerPickerSlot === slot ? null : slot;
     const doublesDraft = getDoublesMatchDraft();
     if (doublesDraft) doublesDraft.openTeamPickerSide = null;
@@ -28943,7 +29221,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'test-mode-close', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',
@@ -29070,6 +29348,7 @@ async function bootstrap() {
         getLeagueState: exportLeagueState,
         getRefereeGuestPush: getRefereeGuestPushPayload,
         getUserState: exportUserState,
+        isTestAccount: () => isTestMode() && !!userSession.playerId && !isFromBeforeTest('players', userSession.playerId),
         isReadOnly: () => isSpectatorMode() && !isRefereeLeaguePushActive(),
         applyState: applyPersistedState,
         applyLeagueState,
@@ -29188,6 +29467,7 @@ async function bootstrap() {
   } catch (err) {
     console.error('bootstrap failed', err);
   } finally {
+    setTimeout(showTestModeIntro, 600);
     if (authBootstrapTimeout) clearTimeout(authBootstrapTimeout);
     authBootstrapPending = false;
     ensureSessionRoleForLoggedInUser();
@@ -29349,6 +29629,7 @@ parseWatchFromUrl();
 parseRefereeFromUrl();
 resolvePendingWatchOnBoot();
 resolvePendingRefereeOnBoot();
+mountTestWatermark();
 loadState();
 parseClaimFromUrl();
 parseJoinFromUrl();

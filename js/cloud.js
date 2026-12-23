@@ -3,7 +3,122 @@
  * Wymaga: config.js + biblioteka @supabase/supabase-js (CDN w index.html).
  */
 (function () {
-  const SYNC_META_KEY = 'badminton-sync-meta';
+  /* ===== v445: tryb testowy =====
+     Prawdziwa liga to wiersz „default”. W trybie testowym (wiersz „mode”) wszyscy pracują na kopii „test”,
+     a dane na telefonie mają osobne miejsce (klucze z końcówką „:test-…”), więc prawdziwe czekają nietknięte.
+     Zmiana trybu = przeładowanie strony. Baza (supabase/test_mode.sql) sama pilnuje, żeby nic nie pomylić. */
+  const MODE_KEY = 'badminton-test-mode';
+  const MODE_ROW = 'mode';
+  const MODE_CHECK_MS = 2 * 60 * 1000;
+  function readMode() {
+    try { return JSON.parse(localStorage.getItem(MODE_KEY) || 'null') || {}; } catch (_) { return {}; }
+  }
+  const bootMode = readMode();
+  const testMode = bootMode.on && bootMode.id ? bootMode : null;
+  let modeCheckedAt = 0;
+  let modeSwitching = false;
+
+  /** Klucz pamięci telefonu dla bieżącego trybu. */
+  function modeKey(key, mode = testMode) {
+    return mode?.on ? `${key}:${mode.id}` : key;
+  }
+
+  function dropTestStorage(keepId = null) {
+    try {
+      Object.keys(localStorage)
+        .filter(k => /:test-\d+(:|$)/.test(k) && !(keepId && k.includes(`:${keepId}`)))
+        .forEach(k => localStorage.removeItem(k));
+    } catch (_) {}
+  }
+  dropTestStorage(testMode?.id);
+  window.BadmintonTestMode = testMode;
+  window.badmintonModeKey = modeKey;
+
+  function switchMode(next) {
+    if (modeSwitching) return true;
+    // bezpiecznik: gdyby coś przełączało w kółko, strona nie przeładowuje się bez końca
+    let jumps = [];
+    try { jumps = JSON.parse(sessionStorage.getItem('badminton-mode-jumps') || '[]').filter(t => Date.now() - t < 60000); } catch (_) {}
+    if (jumps.length >= 3) return false;
+    modeSwitching = true;
+    try {
+      sessionStorage.setItem('badminton-mode-jumps', JSON.stringify([...jumps, Date.now()]));
+      dropTestStorage(next.on ? next.id : null);
+      if (next.on) {
+        const real = localStorage.getItem('badminton-app-state');
+        if (real) {
+          try { localStorage.setItem(modeKey('badminton-app-state', next), real); } catch (_) {
+            // pełna pamięć: wystarczy sesja, liga przyjdzie z chmury
+            localStorage.setItem(modeKey('badminton-app-state', next), JSON.stringify({ stateVersion: JSON.parse(real).stateVersion, userSession: JSON.parse(real).userSession }));
+          }
+        }
+      }
+      localStorage.setItem(MODE_KEY, JSON.stringify(next));
+    } catch (_) {}
+    window.location.reload();
+    return true;
+  }
+
+  /** Czy tryb w chmurze jest inny niż na telefonie (wtedy przełącza). Bez zmian kosztuje kilkadziesiąt bajtów. */
+  async function checkMode({ force = false } = {}) {
+    if (modeSwitching) return true;
+    if (!force && Date.now() - modeCheckedAt < MODE_CHECK_MS) return false;
+    if (!isConfigured() || !getClient() || !navigator.onLine) return false;
+    modeCheckedAt = Date.now();
+    try {
+      const head = await getClient().from('league_state').select('updated_at').eq('league_id', MODE_ROW).maybeSingle();
+      if (head.error) return false;
+      if (!head.data) return testMode ? switchMode({ on: false }) : false;
+      if (head.data.updated_at === readMode().updatedAt) return false;
+      const { data, error } = await getClient().from('league_state').select('payload, updated_at').eq('league_id', MODE_ROW).maybeSingle();
+      if (error || !data?.payload) return false;
+      return applyModeRow(data);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function applyModeRow(row) {
+    const p = row?.payload;
+    if (!p || typeof p !== 'object') return false;
+    const next = p.on && p.id ? { on: true, id: p.id, startedAt: p.startedAt, base: p.base || {}, updatedAt: row.updated_at } : { on: false, updatedAt: row.updated_at };
+    if ((next.on ? next.id : null) !== (testMode?.id || null)) return switchMode(next);
+    try { localStorage.setItem(MODE_KEY, JSON.stringify(next)); } catch (_) {}
+    return false;
+  }
+
+  /** Baza odrzuciła zapis, bo tryb się zmienił — sprawdź go od razu. */
+  function noteModeError(err) {
+    if (/TEST_MODE/.test(err?.message || '')) void checkMode({ force: true });
+  }
+
+  /** buildSeed: zmyśleni zawodnicy i ich mecze, policzeni już po wysłaniu ostatnich zmian (numery nie mogą się pokryć). */
+  async function startTestMode(buildSeed) {
+    await setTestMode('test_mode_start', () => ({ p_seed: buildSeed?.() || {} }));
+  }
+
+  async function endTestMode() {
+    await setTestMode('test_mode_end');
+  }
+
+  async function setTestMode(fn, getArgs) {
+    if (!currentUser) throw new Error('Brak sesji');
+    if (!navigator.onLine) throw new Error('Brak internetu');
+    clearTimeout(pushTimer);
+    try { await flushPush(); } catch (_) { throw new Error('Nie udało się zapisać ostatnich zmian. Spróbuj za chwilę'); }
+    if (fn === 'test_mode_start' && hasUnsentChanges()) throw new Error('Zapisuję jeszcze ostatnie zmiany. Spróbuj za chwilę');
+    const { error } = await getClient().rpc(fn, getArgs?.());
+    if (error) {
+      if (/SEED_TAKEN/.test(error.message)) throw new Error('Ktoś właśnie coś dodał. Spróbuj jeszcze raz');
+      if (/Not allowed/i.test(error.message)) throw new Error('Może to zrobić tylko admin');
+      if (error.code === 'PGRST202' || /could not find|does not exist/i.test(error.message)) throw new Error('Brakuje funkcji w Supabase (test_mode.sql)');
+      throw error;
+    }
+    modeCheckedAt = 0;
+    await checkMode({ force: true });
+  }
+
+  const SYNC_META_KEY = modeKey('badminton-sync-meta');
   const PUSH_DEBOUNCE_MS = 1200;
   const DEFAULT_LEAGUE_ID = 'default';
 
@@ -30,8 +145,8 @@
    * - retryTimer: nieudana wysyłka ponawia się sama (5 s → 60 s), także po powrocie zasięgu,
    * - processedUpdatedAtMs: wersja ligi już wczytana na to urządzenie; co POLL_MS sprawdzamy tylko updated_at.
    */
-  const UNSENT_KEY = 'badminton-league-unsent';
-  const BACKUP_KEY = 'badminton-league-backup';
+  const UNSENT_KEY = modeKey('badminton-league-unsent');
+  const BACKUP_KEY = modeKey('badminton-league-backup');
   const RETRY_MIN_MS = 5000;
   const RETRY_MAX_MS = 60000;
   const POLL_MS = 30000;
@@ -119,7 +234,7 @@
   }
 
   function leagueId() {
-    return cfg().leagueId || DEFAULT_LEAGUE_ID;
+    return testMode ? 'test' : cfg().leagueId || DEFAULT_LEAGUE_ID;
   }
 
   function isConfigured() {
@@ -406,6 +521,8 @@
   }
 
   async function pushToCloud(userId, payload) {
+    // ustawienia konta sprzed testu też mają zostać bez zmian; konto założone w teście zapisuje się normalnie
+    if (testMode && !hooks?.isTestAccount?.()) return null;
     const sb = getClient();
     if (payload?.userSession && !payload.userSession.pinHash) {
       if (cloudPin === undefined) await pullFromCloud(userId);
@@ -451,13 +568,14 @@
         return existing.updated_at;
       }
     }
+    if (testMode) payload = { ...payload, testId: testMode.id };
     const updatedAt = new Date().toISOString();
     const { error } = await sb.from('league_state').upsert({
       league_id: leagueId(),
       payload,
       updated_at: updatedAt,
     });
-    if (error) throw error;
+    if (error) { noteModeError(error); throw error; }
     rememberLeagueRow({ payload, updated_at: updatedAt });
     markLeagueSynced(payload);
     processedUpdatedAtMs = parseCloudTime(updatedAt);
@@ -488,9 +606,14 @@
         event: '*',
         schema: 'public',
         table: 'league_state',
-        filter: `league_id=eq.${leagueId()}`,
+        filter: `league_id=in.(${leagueId()},${MODE_ROW})`,
       }, payload => {
         const row = payload.new;
+        if (row?.league_id === MODE_ROW) {
+          applyModeRow(row);
+          return;
+        }
+        if (row?.league_id && row.league_id !== leagueId()) return;
         if (!row?.payload) {
           // zbyt duży wiersz przychodzi bez treści — pobierz go zwykłym zapytaniem
           if (payload.eventType !== 'DELETE') void catchUp();
@@ -591,6 +714,7 @@
     if (!getClient()) return false;
     catchUpRunning = true;
     try {
+      if (await checkMode()) return false;
       subscribeLeagueUpdates();
       if (currentUser && hasUnsentChanges()) {
         await flushPush();
@@ -763,11 +887,25 @@
     }
   }
 
+  /** v445: konto usunięte przez admina, a telefon pamięta jeszcze stare logowanie — bez tego zawodnik wracał do ligi. */
+  function isDeletedAccountError(error) {
+    return !!error && (error.code === 'user_not_found' || /sub claim in jwt does not exist/i.test(error.message || ''));
+  }
+
+  async function forgetDeletedAccount() {
+    currentUser = null;
+    try { await getClient().auth.signOut({ scope: 'local' }); } catch (_) {}
+  }
+
   async function syncAfterLogin() {
     if (!hooks?.getState && !hooks?.getLeagueState) return;
     const sb = getClient();
-    const { data: { user } } = await sb.auth.getUser();
-    if (!user) return;
+    const { data, error } = await sb.auth.getUser();
+    const user = data?.user;
+    if (!user) {
+      if (isDeletedAccountError(error)) await forgetDeletedAccount();
+      return;
+    }
 
     currentUser = user;
     setStatus('syncing');
@@ -798,6 +936,10 @@
       setStatus('error', 'Brak biblioteki Supabase');
       return { configured: false, session: null, error: 'sdk' };
     }
+
+    // zły tryb = zaraz przeładowanie; wolny internet nie może przez to zatrzymać startu
+    const switching = await Promise.race([checkMode({ force: true }), new Promise(r => setTimeout(() => r(false), 2500))]);
+    if (switching) return new Promise(() => {});
 
     const recoveryLanding = isPasswordRecoveryUrl();
     const { data: { session }, error } = await sb.auth.getSession();
@@ -837,6 +979,7 @@
         setStatus('idle');
       } else {
         await syncAfterLogin();
+        if (!currentUser) return { configured: true, session: null };
       }
     }
 
@@ -1001,6 +1144,7 @@
   async function saveVenueNotes(placeId, notes) {
     const sb = getClient();
     if (!sb || !currentUser) throw new Error('Brak sesji');
+    if (testMode) return; // w teście uwagi zostają tylko na telefonie
     const { error } = await sb.from('venue_notes').upsert({ place_id: placeId, notes });
     if (error) throw error;
   }
@@ -1286,6 +1430,9 @@
     updatePassword,
     deleteAccount,
     adminDeleteUser,
+    startTestMode,
+    endTestMode,
+    checkMode,
     getVenueNotes,
     saveVenueNotes,
     uploadAvatarDataUrl,

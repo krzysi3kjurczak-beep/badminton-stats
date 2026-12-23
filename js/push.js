@@ -68,6 +68,7 @@
   }
 
   async function showViaServiceWorker(title, body, data = {}) {
+    if (isPushBlocked(data)) return;
     const notifId = data.notifId;
     if (wasShown(notifId)) return false;
     markShown(notifId);
@@ -126,7 +127,13 @@
     };
   }
 
+  /** v445: w trybie testowym na telefony idą tylko zgłoszenia błędów i odpowiedzi na nie. */
+  function isPushBlocked(data) {
+    return !!window.BadmintonTestMode && !['bug_report', 'bug_reply'].includes(data?.notifType);
+  }
+
   async function sendWebPush(target, { title, body, data = {} }) {
+    if (isPushBlocked(data)) return { sent: 0, error: 'test_mode' };
     const playerIds = Array.isArray(target) ? target : (target?.playerIds || null);
     const subscriptions = Array.isArray(target) ? null : (target?.subscriptions || null);
     const subs = (subscriptions || []).filter(s => s?.endpoint);
@@ -136,7 +143,7 @@
     const bodyJson = {
       playerIds: playerIds || undefined,
       subscriptions: subs.length ? subs : undefined,
-      leagueId: 'default',
+      leagueId: window.BadmintonTestMode ? 'test' : 'default',
       title,
       body,
       data,
