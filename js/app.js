@@ -85,16 +85,19 @@ const APP_ADMIN_EMAILS = ['krzysi3k.jurczak@gmail.com'];
 const PLAN_VENUES = [
   {
     id: 'csr-gdansk',
+    geoQuery: 'Kazimierza Górskiego 1, Gdańsk', // v437: położenie i adres dociąga ensureVenueCoords
     name: 'Centrum Sportów Rakietowych Gdańsk',
     mapsQuery: 'Centrum Sportów Rakietowych Gdańsk',
   },
   {
     id: 'kbwg',
+    geoQuery: 'Juliusza Słowackiego 7a, Gdańsk', // v437: położenie i adres dociąga ensureVenueCoords
     name: 'Klub Badmintona w Garnizonie',
     mapsQuery: 'Klub Badmintona w Garnizonie',
   },
   {
     id: 'sport-park-przymorze',
+    geoQuery: 'Prezydenta Lecha Kaczyńskiego 13, Gdańsk', // v437: położenie i adres dociąga ensureVenueCoords
     name: 'Sport Park Przymorze',
     mapsQuery: 'Sport Park Przymorze',
   },
@@ -759,6 +762,7 @@ const DEFAULT_MATCH_FILTERS = {
   result: 'all', // all | won | lost | draw (historia zawodnika)
   partnerIds: [],
   opponentIds: [],
+  placeIds: [], // v437: id miejsc albo 'none'
 };
 let matchFilters = normalizeMatchFilters(); // własne tablice — kopia płytka psuła wartości domyślne
 
@@ -788,6 +792,7 @@ function normalizeMatchFilters(raw = {}) {
     result: ['won', 'lost', 'draw'].includes(f.result) ? f.result : 'all',
     partnerIds: normalizeFilterPlayerIds(f.partnerIds),
     opponentIds: normalizeFilterPlayerIds(f.opponentIds),
+    placeIds: [...new Set((Array.isArray(f.placeIds) ? f.placeIds : []).map(String))],
   };
 }
 
@@ -3193,7 +3198,7 @@ function findPlannedSessionByToken(token) {
 /** v434: miejsca wpisane w aplikacji + dodane przez admina. Wpis admina o tym samym id zmienia albo chowa miejsce. */
 function getAllPlanVenues() {
   const map = new Map(PLAN_VENUES.map(v => [v.id, v]));
-  venues.forEach(v => map.set(v.id, { ...map.get(v.id), ...v }));
+  venues.forEach(v => { if (!v.id.startsWith('_')) map.set(v.id, { ...map.get(v.id), ...v }); });
   return [...map.values()];
 }
 
@@ -3235,10 +3240,15 @@ function parseMapsLink(text) {
 
 function getPlanVenueMapsUrl(placeId) {
   const venue = getPlanVenue(placeId);
-  if (!venue) return null;
+  return venue ? getVenueMapsUrl(venue) : null;
+}
+
+/** Miejsce z mapy: nazwa i adres (Google znajdzie wizytówkę klubu); zapisane z telefonu: dokładny punkt. */
+function getVenueMapsUrl(venue) {
   if (parseMapsLink(venue.mapsUrl)) return venue.mapsUrl;
-  const query = encodeURIComponent(venue.mapsQuery || venue.name);
-  return `https://www.google.com/maps/search/?api=1&query=${query}`;
+  const query = venue.gps && hasCoords(venue) ? `${venue.lat},${venue.lng}`
+    : [venue.name, venue.address || (venue.mapsQuery !== venue.name ? venue.mapsQuery : '')].filter(Boolean).join(', ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
 async function openPlanVenueMaps(placeId) {
@@ -3409,6 +3419,7 @@ async function startMatchFromPlan(session) {
   }
   const draft = newMatchDefault();
   draft.fromPlanId = session.id;
+  if (getPlanVenue(session.placeId)) draft.placeId = session.placeId;
   draft.type = session.defaultFormat;
   draft.presentIds = [...session.pool];
   if (draft.type === 'doubles') {
@@ -3472,7 +3483,7 @@ function newPlannedSessionDefault() {
   return {
     date: dateToLocalIso(tomorrow),
     time: '18:00',
-    placeId: getPlanVenues()[0].id,
+    placeId: getUsualPlaceId(),
     format: 'doubles',
     notes: '',
     dateError: '',
@@ -6350,16 +6361,6 @@ document.addEventListener('click', e => {
   syncPlanEditDraftFromDom();
 });
 
-function renderPlanSelectField({ id, label, value, optionsHtml, icon = null }) {
-  const iconHtml = icon ? `<span class="plan-field__icon" aria-hidden="true">${icon}</span>` : '';
-  return `
-    <label class="profile-card__label" for="${id}">${label}</label>
-    <div class="plan-field plan-field--select${icon ? '' : ' plan-field--select-plain'}">
-      ${iconHtml}
-      <select class="plan-field__input plan-field__input--select" id="${id}">${optionsHtml}</select>
-    </div>`;
-}
-
 function renderPlanNotesField(id, value) {
   return `
     <label class="profile-card__label" for="${id}">Dodatkowe informacje <span class="plan-optional">(opcjonalnie)</span></label>
@@ -6377,14 +6378,6 @@ function renderPlanFormatToggle(draft, actionName) {
       <button class="new-match__type-btn${!isDoubles ? ' new-match__type-btn--active' : ''}" data-action="${actionName}" data-format="singles" type="button">Singiel</button>
       <button class="new-match__type-btn${isDoubles ? ' new-match__type-btn--active' : ''}" data-action="${actionName}" data-format="doubles" type="button">Debel</button>
     </div>`;
-}
-
-function renderPlanVenueOptions(selectedId) {
-  const list = getPlanVenues();
-  const old = selectedId && !list.some(v => v.id === selectedId) ? getPlanVenue(selectedId) : null;
-  return [...list, ...(old ? [old] : [])].map(v =>
-    `<option value="${escAttr(v.id)}"${selectedId === v.id ? ' selected' : ''}>${escAttr(v.name)}</option>`
-  ).join('');
 }
 
 function closePlanOverlays() {
@@ -6522,22 +6515,6 @@ function ensurePlanOverlayHost() {
     document.body.appendChild(root);
   }
   return root;
-}
-
-function renderMatchPlanMeta(m) {
-  const meta = m.planMeta;
-  if (!meta?.scheduledAt || !meta?.placeId) return '';
-  const when = formatPlanWhen({ scheduledAt: meta.scheduledAt });
-  const venue = getPlanVenueName(meta.placeId);
-  if (!venue) return '';
-  return `
-    <div class="match-detail__plan-meta">
-      <p class="match-detail__plan-when">${escAttr(when)}</p>
-      <button type="button" class="match-detail__plan-place" data-action="match-open-plan-maps" data-place-id="${escAttr(meta.placeId)}">
-        <span class="match-detail__plan-place-icon" aria-hidden="true">${PLACE_ICON}</span>
-        <span>${escAttr(venue)}${meta.court ? ` · kort&nbsp;${escAttr(meta.court)}` : ''}</span>
-      </button>
-    </div>`;
 }
 
 function renderPlanAssignPicker(session) {
@@ -6897,6 +6874,7 @@ function renderPlanInfoRows(session) {
         <span class="plan-row__icon">${PLACE_ICON}</span><span class="plan-row__text">${venueName}</span><span class="plan-row__go">Mapa</span>
       </button>`
     : `<div class="plan-row"><span class="plan-row__icon">${PLACE_ICON}</span><span class="plan-row__text">${venueName}</span></div>`;
+  const venueNotes = renderVenueNotes(session.placeId);
   const court = canManage
     ? `<label class="plan-row"><span class="plan-row__icon">${COURT_ICON}</span><span>Kort</span><input class="plan-row__input" type="text" data-plan-field="court" data-session-id="${session.id}" value="${escAttr(session.court || '')}" maxlength="${MAX_PLAN_COURT_LEN}" placeholder="Wpisz numer po rezerwacji" aria-label="Numer kortu" autocomplete="off" enterkeyhint="done"></label>`
     : `<div class="plan-row"><span class="plan-row__icon">${COURT_ICON}</span><span class="plan-row__text${session.court ? '' : ' plan-row__text--muted'}">${session.court ? `Kort ${escAttr(session.court)}` : 'Numer kortu jeszcze nieznany'}</span></div>`;
@@ -6904,7 +6882,7 @@ function renderPlanInfoRows(session) {
     ? `<label class="plan-row plan-row--area"><span class="plan-row__icon">${NOTE_ICON}</span><textarea class="plan-row__input" rows="2" data-plan-field="notes" data-session-id="${session.id}" maxlength="${MAX_PLAN_NOTES_LEN}" placeholder="Dodatkowe informacje, np. wejście od podwórka" aria-label="Dodatkowe informacje">${escAttr(session.notes || '')}</textarea></label>`
     : session.notes && hasAuthAccount()
       ? `<div class="plan-row plan-row--area"><span class="plan-row__icon">${NOTE_ICON}</span><span class="plan-row__text plan-row__text--notes">${escAttr(session.notes)}</span></div>` : '';
-  return place + court + notes;
+  return place + (venueNotes ? `<div class="plan-row__venue-notes">${venueNotes}</div>` : '') + court + notes;
 }
 
 function renderPlannedSessionDetail(session) {
@@ -6988,7 +6966,7 @@ function renderNewPlannedForm() {
 
           ${renderPlanDateField({ id: 'new-plan-date', label: 'Data', value: draft.date, error: draft.dateError })}
           ${renderPlanField({ id: 'new-plan-time', label: 'Godzina', type: 'time', value: draft.time, icon: CLOCK_ICON, error: draft.timeError })}
-          ${renderPlanSelectField({ id: 'new-plan-place', label: 'Miejsce', value: draft.placeId, optionsHtml: renderPlanVenueOptions(draft.placeId), icon: PLACE_ICON })}
+          ${renderPlanPlaceField('new-plan-place', draft.placeId, 'plan-new')}
           ${renderPlanFormatToggle(draft, 'set-plan-format')}
           ${renderPlanNotesField('new-plan-notes', draft.notes)}
 
@@ -7012,7 +6990,7 @@ function renderPlanEditForm(session) {
 
           ${renderPlanDateField({ id: 'plan-edit-date', label: 'Data', value: draft.date, error: draft.dateError })}
           ${renderPlanField({ id: 'plan-edit-time', label: 'Godzina', type: 'time', value: draft.time, icon: CLOCK_ICON, error: draft.timeError })}
-          ${renderPlanSelectField({ id: 'plan-edit-place', label: 'Miejsce', value: draft.placeId, optionsHtml: renderPlanVenueOptions(draft.placeId), icon: PLACE_ICON })}
+          ${renderPlanPlaceField('plan-edit-place', draft.placeId, 'plan-edit')}
           ${renderPlanFormatToggle(draft, 'set-plan-edit-format')}
 
           <button class="btn btn--primary btn--full new-match__submit" data-action="save-plan-edit" data-session-id="${session.id}" type="button">Zapisz</button>
@@ -9686,6 +9664,7 @@ function createMatchFromRotationDraft() {
     createdAt: Date.now(),
     rotationFromMatchId: source.id,
     rotationSessionId: seriesId,
+    ...(getMatchPlaceId(source) ? { placeId: getMatchPlaceId(source) } : {}),
     createdByPlayerId: userSession.playerId ?? null,
     matchClock: { elapsedSec: 0, status: 'idle', lastTickAt: null, startedAt: null },
     warmupStartedAt: Date.now(),
@@ -9891,6 +9870,7 @@ function updateNewMatchDateUI() {
   if (submitBtn) {
     submitBtn.textContent = date < todayIso() ? 'Dodaj mecz archiwalny' : 'Rozpocznij mecz';
   }
+  updateNewMatchPlaceUI();
   if (toggleBtn) toggleBtn.setAttribute('aria-expanded', draft.calendarOpen ? 'true' : 'false');
   if (calendar) calendar.classList.toggle('date-calendar--hidden', !draft.calendarOpen);
   if (draft.calendarOpen) refreshCalendarDOM(draft);
@@ -14085,6 +14065,7 @@ function renderMatchCard(m, { compact = false, hideDate = false } = {}) {
       ${compact || hideDate ? '' : `<div class="match-card__date">${formatDate(m.date)}</div>`}
       ${renderMatchFace(m, { card: true })}
       ${renderMatchResult(m)}
+      ${renderMatchCardPlace(m)}
     </div>
   `;
 }
@@ -15981,6 +15962,7 @@ function countActiveMatchFilters() {
   if (matchFilters.drawsOnly) n++;
   else if (matchFilters.winnerIds.length) n++;
   if (matchFilters.format !== 'all') n++;
+  if (matchFilters.placeIds.length) n++;
   return n;
 }
 
@@ -15998,6 +15980,7 @@ function matchPassesFilters(m) {
   if (f.dateTo && m.date > f.dateTo) return false;
   if (f.participantIds.length && !filterPlayerIdsOverlap(f.participantIds, getMatchPlayerIds(m))) return false;
   if (!matchPassesFormatFilter(m, f.format)) return false;
+  if (!matchPassesPlaceFilter(m, f.placeIds)) return false;
   if (f.drawsOnly) {
     const em = ensureMatchResultFields(m);
     return em.status === 'finished' && em.result === 'draw';
@@ -16049,7 +16032,7 @@ function getFilterPickerContext() {
   const { historyKey, role } = filterPicker;
   const meta = historyKey ? entityHistoryMeta[historyKey] : null;
   const filters = historyKey ? getEntityHistoryState(historyKey).filters : matchFilters;
-  const ids = filters[{ participant: 'participantIds', winner: 'winnerIds', partner: 'partnerIds', opponent: 'opponentIds' }[role]];
+  const ids = filters[{ participant: 'participantIds', winner: 'winnerIds', partner: 'partnerIds', opponent: 'opponentIds', place: 'placeIds' }[role]];
   // uczestnik w historii drużyny i konfrontacji: ich własny skład jest zawsze zaznaczony
   const locked = role === 'participant' ? normalizeFilterPlayerIds(resolveEntityHistoryLockedIds(meta)).map(Number) : [];
   const self = role === 'partner' || role === 'opponent' ? Number(meta?.playerId) : null;
@@ -16067,6 +16050,7 @@ function renderFilterPickerFooter() {
 function mountFilterPicker() {
   if (!filterPicker) { mountPickDialog(''); return; }
   const { ids, locked, self } = getFilterPickerContext();
+  if (filterPicker.role === 'place') { mountPickDialog(renderPlaceFilterDialog(ids)); return; }
   mountPickDialog(renderPickDialog({
     title: filterPicker.label,
     sections: splitPlayersForTiles(players.filter(p => Number(p.id) !== self)).map(s => ({
@@ -16107,6 +16091,18 @@ document.addEventListener('click', e => {
   if (e.target.closest?.('[data-action="filter-clear-picker"]')) {
     getFilterPickerContext().ids.length = 0;
     mountFilterPicker();
+    refreshAfterFilterPick();
+    return;
+  }
+  const place = e.target.closest?.('[data-filter-place]');
+  if (place) {
+    const { ids } = getFilterPickerContext();
+    const id = place.dataset.filterPlace;
+    const at = ids.indexOf(id);
+    if (at >= 0) ids.splice(at, 1); else ids.push(id);
+    place.classList.toggle('pick-tile--active', at < 0);
+    place.setAttribute('aria-pressed', String(at < 0));
+    document.querySelector('.pick-dialog__foot').outerHTML = renderFilterPickerFooter();
     refreshAfterFilterPick();
     return;
   }
@@ -16166,6 +16162,7 @@ function renderMatchFiltersPanel() {
     <div class="match-filters match-filters--open" id="match-filters-panel">
       ${renderFilterDates('matches')}
       ${renderFilterSegment('Rodzaj', FILTER_FORMAT_OPTIONS, matchFilters.format, 'data-action="match-filter-format"')}
+      ${renderFilterPlaceField({ selectedIds: matchFilters.placeIds })}
       ${renderFilterPlayerField({ role: 'participant', label: 'Uczestnik', selectedIds: matchFilters.participantIds })}
       ${renderFilterPlayerField({ role: 'winner', label: 'Zwycięzca', selectedIds: matchFilters.winnerIds, disabled: winnerDisabled })}
       <label class="match-filters__draws">
@@ -16202,6 +16199,7 @@ function countEntityHistoryActiveFilters(filters, lockedParticipantIds = []) {
   if (filters.result !== 'all') n++;
   if (filters.partnerIds.length) n++;
   if (filters.opponentIds.length) n++;
+  if (filters.placeIds.length) n++;
   return n;
 }
 
@@ -16211,6 +16209,7 @@ function filterEntityHistoryMatches(matchList, filters, lockedParticipantIds = [
     const f = filters;
     if (f.dateFrom && m.date < f.dateFrom) return false;
     if (f.dateTo && m.date > f.dateTo) return false;
+    if (!matchPassesPlaceFilter(m, f.placeIds)) return false;
     if (meta?.type !== 'player' && !matchPassesFormatFilter(m, f.format)) return false;
     if (meta?.type === 'player' && !matchPassesPlayerFilters(m, meta.playerId, f)) return false;
     const matchIds = getMatchPlayerIds(m);
@@ -16293,6 +16292,7 @@ function renderEntityHistoryFiltersPanel(historyKey, lockedParticipantIds) {
     <div class="match-filters match-filters--open entity-history__filters" id="entity-history-filters-${historyKey.replace(/[^a-z0-9-]/gi, '-')}">
       ${isH2HHistoryMeta(meta) ? renderFilterSeasonField() : ''}
       ${renderFilterDates(historyKey)}
+      ${renderFilterPlaceField({ historyKey, selectedIds: state.filters.placeIds })}
       ${extra}
       <button type="button" class="btn btn--secondary btn--full match-filters__clear" data-action="clear-entity-history-filters" data-history-key="${historyKey}"${active ? '' : ' disabled'}>Wyczyść filtry</button>
     </div>`;
@@ -16932,7 +16932,7 @@ function renderMatchDetailPage(rawM) {
   const finishedSets = getMatchSetListRows(m);
   // v351: w serii data stoi na samej górze, nad paskiem gier (cała seria to jeden dzień)
   const seriesStrip = renderMatchSeriesStrip(m);
-  const dateHtml = m.planMeta?.scheduledAt && m.planMeta?.placeId ? renderMatchPlanMeta(m) : `<div class="match-detail__date">${formatDateLong(m.date)}</div>`;
+  const dateHtml = renderMatchWhere(m); // v437: data i miejsce
   const adminFrame = editable && (editing || active) && isAdminOnlyMatchEdit(m);
 
   return `
@@ -18696,6 +18696,8 @@ function renderNewMatchForm() {
             ${renderDatePickerSection(draft)}
           </div>
 
+          ${renderNewMatchPlace(draft)}
+
           <p class="profile-card__label">Typ meczu</p>
           <div class="new-match__type-toggle" id="new-match-type-toggle">
             <button class="new-match__type-btn${!isDoubles ? ' new-match__type-btn--active' : ''}" data-action="set-match-type" data-type="singles" type="button">Singiel</button>
@@ -18751,6 +18753,11 @@ function createMatchFromDraft() {
     return;
   }
   draft.dateError = '';
+  if (!draft.placeId) { // v437: każdy nowy mecz ma miejsce
+    openPlacePicker('match');
+    showToast('Wybierz miejsce gry', 'info');
+    return;
+  }
   const isDoubles = draft.type === 'doubles';
   const teamA = isDoubles ? [draft.slots.a1, draft.slots.a2] : [draft.slots.a1];
   const teamB = isDoubles ? [draft.slots.b1, draft.slots.b2] : [draft.slots.b1];
@@ -18814,6 +18821,7 @@ function createMatchFromDraft() {
     isArchive,
     createdAt: Date.now(),
     createdByPlayerId: userSession.playerId ?? null,
+    placeId: draft.placeId,
   };
   if (draft.type === 'doubles' && draft.presentIds?.length) {
     match.presentIds = normalizePresentIds(draft.presentIds, [...teamA, ...teamB]);
@@ -18862,6 +18870,7 @@ function createMatchFromDraft() {
   if (match.status === 'active') {
     if (matchFilters.drawsOnly) matchFilters.drawsOnly = false;
     if (matchFilters.winnerIds.length) matchFilters.winnerIds = [];
+    if (!matchPassesPlaceFilter(match, matchFilters.placeIds)) matchFilters.placeIds = [];
   }
   newMatchOpen = false;
   newMatchDraft = null;
@@ -18871,7 +18880,7 @@ function createMatchFromDraft() {
 function renderMatches() {
   const tabs = renderMatchesRosterTabs();
   if (matchesRosterTab === 'planning') {
-    return renderPlanningPage(tabs);
+    return hasAuthAccount() && !isSpectatorReadOnly() ? renderPlanningPage(tabs) : renderPlanningGate(tabs);
   }
   const list = getMatchesListForDisplay();
   return `
@@ -21795,6 +21804,603 @@ function renderAdminTrash() {
     </div>`;
 }
 
+/* ===== v437: miejsce każdego meczu =====
+   Mecz ma `placeId` (z planu też `planMeta.placeId`). Miejsca: `venues` w danych ligi.
+   Nazwy, adresy i położenie: OpenStreetMap przez Photon — bez Supabase, tylko przy dodawaniu miejsca.
+   Położenie telefonu zostaje w telefonie (do wyszukiwania idzie zaokrąglone do ok. 1 km). */
+const GEO_API = 'https://photon.komoot.io';
+const GEO_HOME = { lat: 54.38, lng: 18.6 };
+const GEO_NEAR_M = 500;
+const GEO_SAME_M = 120;
+const GEO_FRESH_MS = 3 * 60 * 1000;
+const GEO_ASKED_KEY = 'badminton-geo-asked';
+const VENUE_COORDS_KEY = 'badminton-venue-coords-try';
+const VENUE_NOTES_KEY = 'badminton-venue-notes';
+const VENUE_NOTES_FLAG = '_notes';
+const MAX_VENUE_NOTES_LEN = 300;
+const LOCATE_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></svg>';
+
+let geoPos = null; // { lat, lng, acc, at }
+let placePicker = null; // { ctx, id, view: 'list' | 'search' | 'confirm', q, results, busy, error, chosen, notes }
+let placeSearchTimer = null;
+let placeSearchSeq = 0;
+const placeSearchCache = new Map();
+
+function getMatchPlaceId(m) {
+  return m?.placeId || m?.planMeta?.placeId || null;
+}
+
+function distanceM(a, b) {
+  const rad = x => x * Math.PI / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 12742000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function formatDistance(m) {
+  return m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0).replace('.', ',')} km`;
+}
+
+function hasCoords(v) {
+  return Number.isFinite(v?.lat) && Number.isFinite(v?.lng);
+}
+
+async function fetchJson(url, ms = 8000) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctl.signal });
+    if (!res.ok) throw new Error(`geo ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+function geoFeatureToPlace(f) {
+  const p = f?.properties || {};
+  const [lng, lat] = f?.geometry?.coordinates || [];
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const street = [p.street || (p.osm_key === 'highway' ? p.name : ''), p.housenumber].filter(Boolean).join(' ');
+  const city = [p.postcode, p.city || p.town || p.village || p.county].filter(Boolean).join(' ');
+  const name = cleanVenueText(p.name || street, 60);
+  if (!name) return null;
+  return { key: `${p.osm_type || ''}${p.osm_id || ''}`, name, address: cleanVenueText([street, city].filter(Boolean).join(', '), 120), lat, lng };
+}
+
+async function searchPlaces(q, limit = 7) {
+  const near = geoPos || GEO_HOME;
+  const key = normalizeSearchText(q);
+  if (placeSearchCache.has(key)) return placeSearchCache.get(key);
+  const data = await fetchJson(`${GEO_API}/api/?q=${encodeURIComponent(q)}&limit=${limit}&lat=${near.lat.toFixed(2)}&lon=${near.lng.toFixed(2)}`);
+  const seen = new Set();
+  const list = (data?.features || []).map(geoFeatureToPlace).filter(p => {
+    if (!p) return false;
+    const k = `${p.name}|${p.address}`.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  placeSearchCache.set(key, list);
+  return list;
+}
+
+function detectPosition({ force = false } = {}) {
+  if (!force && geoPos && Date.now() - geoPos.at < GEO_FRESH_MS) return Promise.resolve(geoPos);
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise(resolve => {
+    navigator.geolocation.getCurrentPosition(p => {
+      geoPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy || 0, at: Date.now() };
+      resolve(geoPos);
+    }, () => resolve(null), { enableHighAccuracy: force, timeout: 10000, maximumAge: force ? 0 : 120000 });
+  });
+}
+
+/** Miejsca bez położenia (np. wpisane na stałe) dostają je z mapy — raz dla całej ligi, jednym zapisem. */
+async function ensureVenueCoords() {
+  const todo = getPlanVenues().filter(v => !hasCoords(v));
+  if (!todo.length || !hasAuthAccount()) return;
+  let tried = {};
+  try { tried = JSON.parse(localStorage.getItem(VENUE_COORDS_KEY) || '{}'); } catch (_) {}
+  const day = todayIso();
+  const found = [];
+  for (const v of todo) {
+    if (tried[v.id] === day) continue;
+    try {
+      const hit = (await searchPlaces(v.geoQuery || (v.mapsQuery !== v.name ? v.mapsQuery : '') || v.name, 3))[0];
+      tried[v.id] = day;
+      if (hit && distanceM(hit, GEO_HOME) < 60000) found.push({ id: v.id, lat: hit.lat, lng: hit.lng, address: v.address || hit.address });
+    } catch (_) { break; } // brak sieci — spróbujemy następnym razem
+  }
+  try { localStorage.setItem(VENUE_COORDS_KEY, JSON.stringify(tried)); } catch (_) {}
+  const fresh = found.filter(f => !hasCoords(getPlanVenue(f.id)));
+  if (fresh.length) saveVenues(fresh);
+}
+
+function findNearestVenue(pos) {
+  const best = getPlanVenues().filter(hasCoords).map(v => ({ v, d: distanceM(pos, v) })).sort((a, b) => a.d - b.d)[0];
+  return best && best.d <= Math.max(GEO_NEAR_M, Math.min(pos.acc, 1000)) ? best : null;
+}
+
+/** Otwarcie nowego meczu: wykrywa miejsce samo, jeśli telefon już na to pozwala (albo jeszcze nie pytał). */
+async function startPlaceDetection({ force = false } = {}) {
+  const draft = newMatchDraft;
+  if (!draft || (draft.placeId && !force) || (!force && draft.date < todayIso())) return;
+  if (!force) {
+    let asked = false;
+    try { asked = !!localStorage.getItem(GEO_ASKED_KEY); } catch (_) {}
+    let state = 'prompt';
+    try { state = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch (_) {}
+    if (state === 'denied' || (state === 'prompt' && (asked || appTourStep >= 0))) {
+      if (draft === newMatchDraft && !draft.placeId) { draft.placeState = state === 'denied' ? 'off' : 'ask'; updateNewMatchPlaceUI(); }
+      return;
+    }
+  }
+  if (draft !== newMatchDraft) return;
+  try { localStorage.setItem(GEO_ASKED_KEY, '1'); } catch (_) {}
+  const manual = draft.placeState === 'manual' && draft.placeId;
+  draft.placeState = 'busy';
+  updateNewMatchPlaceUI();
+  const [pos] = await Promise.all([detectPosition({ force }), ensureVenueCoords().catch(() => {}), sleepMs(700)]); // chwila na animację
+  if (draft !== newMatchDraft || draft.placeState !== 'busy') return; // w tym czasie ktoś wybrał ręcznie albo zamknął formularz
+  const hit = pos && findNearestVenue(pos);
+  if (hit) { draft.placeId = hit.v.id; draft.placeDist = hit.d; draft.placeState = 'found'; }
+  else if (manual) { // wybrane ręcznie zostaje
+    draft.placeState = 'manual';
+    showToast(pos ? 'W pobliżu nie ma zapisanego miejsca' : 'Włącz lokalizację w telefonie', 'info');
+  } else {
+    draft.placeId = null;
+    draft.placeState = pos ? 'far' : 'off';
+  }
+  updateNewMatchPlaceUI();
+}
+
+function sleepMs(ms) {
+  return new Promise(r => setTimeout(r, ms));
+}
+
+function renderNewMatchPlace(draft) {
+  const v = draft.placeId ? getPlanVenue(draft.placeId) : null;
+  const st = draft.placeState || 'none';
+  const busy = st === 'busy';
+  const today = !draft.date || draft.date >= todayIso();
+  const sub = busy ? 'Sprawdzam, gdzie jesteś…'
+    : v ? (st === 'found' ? `Wykryto w pobliżu · ${formatDistance(draft.placeDist || 0)}` : v.address || '')
+      : st === 'far' ? 'W pobliżu nie ma zapisanego miejsca'
+        : st === 'off' ? 'Nie mam dostępu do lokalizacji telefonu'
+          : '';
+  return `
+    <div class="place-box" id="new-match-place">
+      <p class="profile-card__label">Miejsce</p>
+      <div class="place-field${busy ? ' place-field--busy' : ''}${v ? ' place-field--set' : ''}">
+        <button type="button" class="place-field__main" data-action="place-open" data-place-ctx="match" aria-haspopup="dialog">
+          <span class="place-field__icon">${PLACE_ICON}</span>
+          <span class="place-field__text"><strong>${v ? escAttr(v.name) : busy ? 'Szukam miejsca' : 'Wybierz miejsce'}</strong>${sub ? `<small>${escAttr(sub)}</small>` : ''}</span>
+          <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
+        </button>
+        ${today ? `<button type="button" class="place-field__locate" data-action="place-locate" aria-label="Wykryj miejsce"${busy ? ' disabled' : ''}>${LOCATE_ICON}</button>` : ''}
+      </div>
+    </div>`;
+}
+
+function updateNewMatchPlaceUI() {
+  const el = document.getElementById('new-match-place');
+  if (el && newMatchDraft) el.outerHTML = renderNewMatchPlace(newMatchDraft);
+}
+
+/** Pole miejsca w formularzach planowania — ukryte pole trzyma wartość dla dotychczasowego zapisu. */
+function renderPlanPlaceField(id, placeId, ctx) {
+  const v = getPlanVenue(placeId);
+  return `
+    <div class="place-box" data-plan-place="${id}">
+      <p class="profile-card__label">Miejsce</p>
+      <input type="hidden" id="${id}" value="${escAttr(placeId || '')}">
+      <div class="place-field${v ? ' place-field--set' : ''}">
+        <button type="button" class="place-field__main" data-action="place-open" data-place-ctx="${ctx}" aria-haspopup="dialog">
+          <span class="place-field__icon">${PLACE_ICON}</span>
+          <span class="place-field__text"><strong>${v ? escAttr(v.name) : 'Wybierz miejsce'}</strong>${v?.address ? `<small>${escAttr(v.address)}</small>` : ''}</span>
+          <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
+        </button>
+      </div>
+    </div>`;
+}
+
+/** Ostatnie miejsce, w którym grałem — podpowiedź w planowaniu. */
+function getUsualPlaceId() {
+  const me = Number(userSession.playerId);
+  const ok = id => id && getPlanVenues().some(v => v.id === id);
+  const m = [...matches].filter(x => getMatchPlayerIds(x).map(Number).includes(me) && ok(getMatchPlaceId(x))).sort(compareMatchesNewestFirst)[0];
+  if (m) return getMatchPlaceId(m);
+  const p = [...plannedSessions].filter(s => Number(s.createdByPlayerId) === me && ok(s.placeId)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+  return p?.placeId || getPlanVenues()[0].id;
+}
+
+/* ---------- wybór i dodawanie miejsca ---------- */
+
+function openPlacePicker(ctx, id = null, view = 'list') {
+  placePicker = { ctx, id, view, q: '', results: [], busy: false, error: '', chosen: null };
+  mountPlacePicker();
+  if (view === 'search') focusPlaceSearch();
+}
+
+function closePlacePicker() {
+  clearTimeout(placeSearchTimer);
+  placePicker = null;
+  mountPickDialog('');
+}
+
+function focusPlaceSearch() {
+  setTimeout(() => document.getElementById('place-search')?.focus(), 60);
+}
+
+function getPickedPlaceId() {
+  const { ctx, id } = placePicker;
+  if (ctx === 'match') return newMatchDraft?.placeId || null;
+  if (ctx === 'plan-new') return newPlannedDraft?.placeId || null;
+  if (ctx === 'plan-edit') return planEditDraft?.placeId || null;
+  if (ctx === 'edit') return getMatchPlaceId(matches.find(m => Number(m.id) === Number(id)));
+  return null;
+}
+
+function renderPlaceIconTile() {
+  return `<span class="place-tile__icon" aria-hidden="true">${PLACE_ICON}</span>`;
+}
+
+function renderPlaceList() {
+  const uses = new Map();
+  matches.forEach(m => { const p = getMatchPlaceId(m); if (p) uses.set(p, (uses.get(p) || 0) + 1); });
+  const cur = getPickedPlaceId();
+  const list = getPlanVenues().map(v => ({ v, d: geoPos && hasCoords(v) ? distanceM(geoPos, v) : null, n: uses.get(v.id) || 0 }))
+    .sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9) || b.n - a.n || a.v.name.localeCompare(b.v.name, 'pl'));
+  return renderPickDialog({
+    title: 'Gdzie gracie?',
+    sections: [{ title: '', tiles: list.map(({ v, d }) => renderPickTile({
+      id: escAttr(v.id), attr: 'data-place-pick', avatar: renderPlaceIconTile(), name: v.name, meta: d != null ? formatDistance(d) : '', active: v.id === cur,
+    })) }],
+    closeAction: 'place-close',
+    emptyText: 'Brak miejsc.',
+    cls: ' pick-dialog--places',
+    footer: hasAuthAccount() ? '<button type="button" class="btn btn--outline btn--full place-new" data-action="place-new">+ Nowe miejsce</button>' : '',
+  });
+}
+
+function placeDialogShell(title, body, back) {
+  const admin = placePicker.ctx.startsWith('admin') ? ' pick-dialog--admin' : '';
+  return `
+    <div class="plan-picker plan-picker--center pick-dialog pick-dialog--places${admin}" role="dialog" aria-label="${title}">
+      <button type="button" class="plan-picker__backdrop" data-action="place-close" aria-label="Zamknij"></button>
+      <div class="plan-picker__panel plan-picker__panel--dialog plan-overlay-glass">
+        <button class="match-info-glass__close" data-action="place-close" type="button" aria-label="Zamknij">${PLAN_OVERLAY_CLOSE}</button>
+        <div class="plan-picker__head"><strong>${title}</strong></div>
+        ${body}
+        ${back ? `<button type="button" class="btn btn--outline btn--full place-back" data-action="place-back">Wstecz</button>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderPlaceResults() {
+  const p = placePicker;
+  const q = p.q.trim();
+  if (p.error) return `<p class="match-detail__empty">${escAttr(p.error)}</p>`;
+  if (q.length < 3) return '<p class="place-hint">Zacznij pisać nazwę klubu, hali albo ulicę.</p>';
+  if (p.busy) return '<p class="place-hint">Szukam na mapie…</p>';
+  const rows = p.results.map((r, i) => `
+      <button type="button" class="place-result" data-place-result="${i}">
+        <span class="place-field__icon">${PLACE_ICON}</span>
+        <span class="place-field__text"><strong>${escAttr(r.name)}</strong>${r.address ? `<small>${escAttr(r.address)}</small>` : ''}</span>
+      </button>`).join('');
+  return `${rows || '<p class="place-hint">Nie znalazłem takiego miejsca.</p>'}
+      <button type="button" class="place-here" data-action="place-here">${LOCATE_ICON}<span>Nie ma na liście? Zapisz „${escAttr(cleanVenueText(q, 60))}” tam, gdzie teraz stoisz</span></button>`;
+}
+
+function renderPlaceSearch() {
+  return placeDialogShell(placePicker.ctx === 'admin-move' ? 'Położenie na mapie' : 'Nowe miejsce', `
+        <input class="profile-card__input" id="place-search" type="search" maxlength="60" autocomplete="off" enterkeyhint="search" placeholder="Nazwa klubu lub hali" aria-label="Szukaj miejsca na mapie" value="${escAttr(placePicker.q)}">
+        <div class="place-results" id="place-results">${renderPlaceResults()}</div>
+        <p class="place-credit">Dane mapy © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>`, !placePicker.ctx.startsWith('admin'));
+}
+
+function renderPlaceConfirm() {
+  const c = placePicker.chosen;
+  return placeDialogShell('Dodać to miejsce?', `
+        <div class="place-card">
+          <span class="place-field__icon">${PLACE_ICON}</span>
+          <span class="place-field__text"><strong>${escAttr(c.name)}</strong><small>${escAttr(c.address || 'Położenie z telefonu')}</small></span>
+        </div>
+        <a class="place-map-link" href="${escAttr(getVenueMapsUrl(c))}" target="_blank" rel="noopener">Sprawdź w Mapach Google</a>
+        ${areVenueNotesOn() ? `
+        <label class="profile-card__label" for="place-notes">Uwagi, np. kod do wejścia</label>
+        <textarea class="profile-card__input place-notes" id="place-notes" rows="2" maxlength="${MAX_VENUE_NOTES_LEN}" placeholder="Możesz pominąć. Widzą je tylko zalogowani."></textarea>` : ''}
+        <p class="place-hint">Po zapisaniu zmieni je tylko administrator.</p>
+        <button type="button" class="btn btn--primary btn--full" data-action="place-save">Zapisz miejsce</button>`, true);
+}
+
+function mountPlacePicker() {
+  if (!placePicker) { mountPickDialog(''); return; }
+  mountPickDialog(placePicker.view === 'search' ? renderPlaceSearch() : placePicker.view === 'confirm' ? renderPlaceConfirm() : renderPlaceList());
+}
+
+function updatePlaceResults() {
+  const el = document.getElementById('place-results');
+  if (el && placePicker) el.innerHTML = renderPlaceResults();
+}
+
+function applyPlacePick(placeId) {
+  const { ctx, id } = placePicker;
+  closePlacePicker();
+  if (ctx === 'match' && newMatchDraft) {
+    newMatchDraft.placeId = placeId;
+    newMatchDraft.placeState = 'manual';
+    updateNewMatchPlaceUI();
+  } else if (ctx === 'plan-new' || ctx === 'plan-edit') {
+    const draft = ctx === 'plan-new' ? newPlannedDraft : planEditDraft;
+    if (!draft) return;
+    draft.placeId = placeId;
+    const field = ctx === 'plan-new' ? 'new-plan-place' : 'plan-edit-place';
+    const el = document.querySelector(`[data-plan-place="${field}"]`);
+    if (el) el.outerHTML = renderPlanPlaceField(field, placeId, ctx);
+  } else if (ctx === 'edit') {
+    const m = matches.find(x => Number(x.id) === Number(id));
+    if (!m || !requireMatchEdit(m)) return;
+    m.placeId = placeId;
+    if (m.planMeta) m.planMeta = { ...m.planMeta, placeId };
+    touchMatchUpdated(m);
+    saveState({ immediatePush: true });
+    render();
+    showToast('Zapisano miejsce', 'success');
+  } else render();
+}
+
+function choosePlaceCandidate(c) {
+  const p = placePicker;
+  if (p.ctx === 'admin-move') {
+    saveVenue({ id: p.id, lat: c.lat, lng: c.lng, address: c.address, gps: !!c.gps, mapsUrl: null, mapsQuery: null });
+    closePlacePicker();
+    render();
+    showToast('Zmieniono położenie', 'success');
+    return;
+  }
+  const same = getPlanVenues().find(v => (hasCoords(v) && distanceM(v, c) <= GEO_SAME_M) || v.name.toLowerCase() === c.name.toLowerCase());
+  if (same) {
+    showToast(`„${same.name}” już jest na liście`, 'info');
+    if (p.ctx === 'admin') { closePlacePicker(); render(); } else applyPlacePick(same.id);
+    return;
+  }
+  p.chosen = c;
+  p.view = 'confirm';
+  mountPlacePicker();
+}
+
+async function savePlaceFromHere(btn) {
+  const p = placePicker;
+  const name = cleanVenueText(p.q, 60);
+  if (name.length < 3) return;
+  btn.disabled = true;
+  btn.classList.add('place-here--busy');
+  const pos = await detectPosition({ force: true });
+  if (placePicker !== p) return;
+  btn.disabled = false;
+  btn.classList.remove('place-here--busy');
+  if (!pos) { showToast('Włącz lokalizację w telefonie i spróbuj jeszcze raz', 'warn'); return; }
+  if (pos.acc > 250) { showToast(`Położenie jest zbyt niedokładne (ok. ${formatDistance(pos.acc)}). Podejdź do okna lub wyjścia`, 'warn'); return; }
+  let address = '';
+  try {
+    const data = await fetchJson(`${GEO_API}/reverse?lat=${pos.lat}&lon=${pos.lng}&limit=1`, 5000);
+    address = geoFeatureToPlace(data?.features?.[0])?.address || '';
+  } catch (_) {}
+  if (placePicker !== p) return;
+  choosePlaceCandidate({ key: '', name, address, lat: pos.lat, lng: pos.lng, gps: true });
+}
+
+function saveNewPlace() {
+  const p = placePicker;
+  const c = p?.chosen;
+  if (!c || !hasAuthAccount()) return;
+  const id = `v-${crypto.randomUUID().slice(0, 8)}`;
+  const notes = cleanVenueNotes(document.getElementById('place-notes')?.value);
+  saveVenue({ id, name: c.name, address: c.address, lat: c.lat, lng: c.lng, osm: c.key || null, gps: !!c.gps, createdBy: userSession.playerId ?? null, createdAt: Date.now(), ...(notes ? { notesAt: Date.now() } : {}) });
+  if (notes) void pushVenueNotes(id, notes);
+  if (p.ctx === 'admin') { closePlacePicker(); render(); } else applyPlacePick(id);
+  showToast('Dodano miejsce', 'success');
+}
+
+document.addEventListener('input', e => {
+  if (e.target.id !== 'place-search' || !placePicker) return;
+  const p = placePicker;
+  p.q = e.target.value;
+  p.error = '';
+  p.results = [];
+  clearTimeout(placeSearchTimer);
+  const seq = ++placeSearchSeq;
+  const q = p.q.trim();
+  p.busy = q.length >= 3;
+  updatePlaceResults();
+  if (!p.busy) return;
+  placeSearchTimer = setTimeout(async () => {
+    try {
+      const list = await searchPlaces(q);
+      if (seq !== placeSearchSeq || placePicker !== p) return;
+      p.results = list;
+    } catch (_) {
+      if (seq !== placeSearchSeq || placePicker !== p) return;
+      p.error = navigator.onLine ? 'Mapa teraz nie odpowiada. Spróbuj za chwilę.' : 'Brak internetu. Wybierz miejsce z listy.';
+    }
+    p.busy = false;
+    updatePlaceResults();
+  }, 450);
+});
+
+document.addEventListener('click', e => {
+  const open = e.target.closest?.('[data-action="place-open"]');
+  if (open) {
+    const ctx = open.dataset.placeCtx;
+    if (ctx === 'edit') {
+      const m = matches.find(x => Number(x.id) === Number(open.dataset.matchId));
+      if (!m || !requireMatchEdit(m)) return;
+      openPlacePicker('edit', m.id);
+      return;
+    }
+    if (ctx === 'match') syncNewMatchDraftFromDom();
+    openPlacePicker(ctx);
+    return;
+  }
+  if (e.target.closest?.('[data-action="place-locate"]')) { void startPlaceDetection({ force: true }); return; }
+  if (!placePicker) return;
+  const pick = e.target.closest?.('[data-place-pick]');
+  if (pick) { applyPlacePick(pick.dataset.placePick); return; }
+  const res = e.target.closest?.('[data-place-result]');
+  if (res) { const c = placePicker.results[Number(res.dataset.placeResult)]; if (c) choosePlaceCandidate(c); return; }
+  const a = e.target.closest?.('[data-action^="place-"]');
+  if (!a || a.disabled) return;
+  const act = a.dataset.action;
+  if (act === 'place-close') closePlacePicker();
+  else if (act === 'place-new') { placePicker.view = 'search'; mountPlacePicker(); focusPlaceSearch(); }
+  else if (act === 'place-back') { placePicker.view = placePicker.view === 'confirm' ? 'search' : 'list'; mountPlacePicker(); }
+  else if (act === 'place-here') void savePlaceFromHere(a);
+  else if (act === 'place-save') saveNewPlace();
+});
+
+/* ---------- uwagi (kody) tylko dla zalogowanych: osobna tabela `venue_notes`, w danych ligi jest sam znacznik `notesAt` ---------- */
+
+function areVenueNotesOn() {
+  return venues.some(v => v.id === VENUE_NOTES_FLAG && v.on);
+}
+
+function cleanVenueNotes(v) {
+  return String(v || '').replace(/[<>]/g, '').trim().slice(0, MAX_VENUE_NOTES_LEN);
+}
+
+function readVenueNotesCache() {
+  try { return JSON.parse(localStorage.getItem(VENUE_NOTES_KEY) || '{}'); } catch (_) { return {}; }
+}
+
+function cacheVenueNotes(id, at, text) {
+  const c = readVenueNotesCache();
+  c[id] = { at, text };
+  try { localStorage.setItem(VENUE_NOTES_KEY, JSON.stringify(c)); } catch (_) {}
+}
+
+async function pushVenueNotes(id, text) {
+  try {
+    await BadmintonCloud.saveVenueNotes(id, text);
+    cacheVenueNotes(id, getPlanVenue(id)?.notesAt || 0, text);
+    return true;
+  } catch (err) {
+    console.warn('venue notes', err);
+    showToast('Miejsce zapisane, ale uwag nie udało się zapisać', 'warn');
+    return false;
+  }
+}
+
+/** Jedno zapytanie na miejsce, dopiero gdy ktoś na nie patrzy; potem z pamięci telefonu, aż uwagi się zmienią. */
+const venueNotesLoading = new Set();
+async function loadVenueNotes(id) {
+  const v = getPlanVenue(id);
+  if (!v?.notesAt || !hasAuthAccount()) return '';
+  const hit = readVenueNotesCache()[id];
+  if (hit && hit.at === v.notesAt) return hit.text;
+  if (venueNotesLoading.has(id)) return hit?.text || '';
+  venueNotesLoading.add(id);
+  try {
+    const text = cleanVenueNotes(await BadmintonCloud.getVenueNotes(id));
+    cacheVenueNotes(id, v.notesAt, text);
+    return text;
+  } catch (_) {
+    return hit?.text || '';
+  } finally {
+    setTimeout(() => venueNotesLoading.delete(id), 30000); // po błędzie nie pytamy w kółko
+  }
+}
+
+function renderVenueNotes(id) {
+  const v = getPlanVenue(id);
+  if (!v?.notesAt || !hasAuthAccount()) return '';
+  const hit = readVenueNotesCache()[id];
+  if (!hit || hit.at !== v.notesAt) {
+    void loadVenueNotes(id).then(text => {
+      if (text) document.querySelectorAll('[data-venue-notes]').forEach(el => { if (el.dataset.venueNotes === id) { el.textContent = text; el.hidden = false; } });
+    });
+  }
+  const text = hit?.text || '';
+  return `<span class="venue-notes" data-venue-notes="${escAttr(id)}"${text ? '' : ' hidden'}>${escAttr(text)}</span>`;
+}
+
+/* ---------- data i miejsce w widoku meczu, na kartach i w filtrach ---------- */
+
+function renderMatchWhere(m) {
+  const placeId = getMatchPlaceId(m);
+  const meta = m.planMeta;
+  const when = meta?.scheduledAt ? formatPlanWhen({ scheduledAt: meta.scheduledAt }) : formatDateLong(m.date);
+  const canChange = canEditMatch(m) && !isRefereeUiLocked(m);
+  const admin = isAdminOnlyMatchEdit(m) ? ' admin-only' : '';
+  const place = placeId ? `
+      <button type="button" class="match-where__row match-where__place" data-action="match-open-plan-maps" data-place-id="${escAttr(placeId)}" aria-label="Otwórz w Mapach Google: ${escAttr(getPlanVenueName(placeId))}">
+        ${PLACE_ICON}<span>${escAttr(getPlanVenueName(placeId))}${meta?.court ? ` · kort&nbsp;${escAttr(meta.court)}` : ''}</span>
+      </button>
+      ${canChange && isMatchEditMode(m) ? `<button type="button" class="match-where__change${admin}" data-action="place-open" data-place-ctx="edit" data-match-id="${m.id}">Zmień miejsce</button>` : ''}
+      ${renderVenueNotes(placeId)}`
+    : canChange ? `
+      <button type="button" class="match-where__change${admin}" data-action="place-open" data-place-ctx="edit" data-match-id="${m.id}">+ Dodaj miejsce</button>` : '';
+  return `
+    <div class="match-detail__date match-where">
+      <span class="match-where__row">${CALENDAR_ICON}<span>${escAttr(when)}</span></span>${place}
+    </div>`;
+}
+
+function renderMatchCardPlace(m) {
+  const id = getMatchPlaceId(m);
+  return id ? `<div class="match-card__place">${PLACE_ICON}<span>${escAttr(getPlanVenueName(id))}</span></div>` : '';
+}
+
+function matchPassesPlaceFilter(m, placeIds) {
+  return !placeIds?.length || placeIds.includes(getMatchPlaceId(m) || 'none');
+}
+
+function renderFilterPlaceField({ historyKey = '', selectedIds }) {
+  const names = selectedIds.map(id => (id === 'none' ? 'Bez miejsca' : getPlanVenueName(id)));
+  return `
+    <div class="match-filters__field">
+      <span class="match-filters__label">Miejsce</span>
+      <button type="button" class="dropdown-picker__trigger match-filters__people" data-action="filter-open-picker" data-history-key="${historyKey}" data-filter-role="place" data-filter-label="Miejsce" aria-haspopup="dialog">
+        <span class="dropdown-picker__value"><span class="dropdown-picker__label match-filters__places">${names.length ? escAttr(names.join(', ')) : 'Wszystkie'}</span></span>
+        <span class="dropdown-picker__chevron">${PICKER_CHEVRON}</span>
+      </button>
+    </div>`;
+}
+
+function renderPlaceFilterDialog(ids) {
+  const uses = new Map();
+  matches.forEach(m => { const p = getMatchPlaceId(m) || 'none'; uses.set(p, (uses.get(p) || 0) + 1); });
+  const count = id => { const n = uses.get(id) || 0; return `${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczów' })}`; };
+  const all = [...new Set([...getPlanVenues().map(v => v.id), ...uses.keys(), ...ids])].filter(id => id !== 'none')
+    .sort((a, b) => (uses.get(b) || 0) - (uses.get(a) || 0) || getPlanVenueName(a).localeCompare(getPlanVenueName(b), 'pl'));
+  const tile = (id, name) => renderPickTile({ id: escAttr(id), attr: 'data-filter-place', avatar: renderPlaceIconTile(), name, meta: count(id), active: ids.includes(id), check: true });
+  return renderPickDialog({
+    title: 'Miejsce',
+    sections: [{ title: '', tiles: all.map(id => tile(id, getPlanVenueName(id))) }, { title: 'Starsze mecze', tiles: uses.get('none') || ids.includes('none') ? [tile('none', 'Bez miejsca')] : [] }],
+    closeAction: 'filter-close-picker',
+    emptyText: 'Brak miejsc.',
+    cls: ' pick-dialog--places',
+    footer: renderFilterPickerFooter(),
+  });
+}
+
+/** Planowanie jest dla graczy z kontem; kibic i niezalogowany widzą tylko zachętę ze wskazaniem ikony konta. */
+function renderPlanningGate(tabs) {
+  return `
+    <div class="matches-page">
+      ${tabs}
+      <div class="plan-gate">
+        <svg class="plan-gate__arrow" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 56C14 34 28 18 52 12"/><path d="M36 8l17 4-7 16"/></svg>
+        <p class="plan-gate__title">Aby zagrać, utwórz konto</p>
+        <p class="plan-gate__text">Dotknij ikony w prawym górnym rogu.</p>
+      </div>
+    </div>`;
+}
+
+function syncPlanGateHint() {
+  profileBtn?.classList.toggle('top-bar__avatar-btn--hint', !!document.querySelector('.plan-gate'));
+}
+
 /* ===== v434: miejsca gry (tylko admin) ===== */
 let venueEditId = null; // null = formularz nowego miejsca
 
@@ -21804,56 +22410,88 @@ function cleanVenueText(v, max) {
 
 function renderAdminVenues() {
   const list = getPlanVenues();
-  const ed = venueEditId ? list.find(v => v.id === venueEditId) : null;
+  const uses = new Map();
+  matches.forEach(m => { const p = getMatchPlaceId(m); if (p) uses.set(p, (uses.get(p) || 0) + 1); });
+  const none = matches.filter(m => !getMatchPlaceId(m)).length;
+  const row = v => {
+    const n = uses.get(v.id) || 0;
+    const by = getPlayer(v.createdBy)?.displayName;
+    if (venueEditId === v.id) {
+      return `
+        <div class="admin-archive__item">
+          <strong>Zmień miejsce</strong>
+          <input class="profile-card__input" id="venue-name" type="text" maxlength="60" autocomplete="off" aria-label="Nazwa miejsca" value="${escAttr(v.name)}">
+          ${areVenueNotesOn() ? `<textarea class="profile-card__input place-notes" id="venue-notes" rows="2" maxlength="${MAX_VENUE_NOTES_LEN}" placeholder="Uwagi, np. kod do wejścia. Widzą je tylko zalogowani." aria-label="Uwagi">${escAttr(readVenueNotesCache()[v.id]?.text || '')}</textarea>` : ''}
+          <div class="admin-archive__btns"><button class="admin-action" data-action="admin-venue-move" data-venue-id="${escAttr(v.id)}" type="button">Wskaż inne miejsce na mapie</button></div>
+          <div class="admin-archive__btns">
+            <button class="admin-action" data-action="admin-venue-cancel" type="button">Anuluj</button>
+            <button class="admin-action admin-action--danger" data-action="admin-venue-save" type="button">Zapisz</button>
+          </div>
+        </div>`;
+    }
+    return `
+        <div class="admin-archive__item">
+          <strong>${escAttr(v.name)}</strong>
+          <span>${escAttr(v.address || 'Adres dociągnie się z mapy')}</span>
+          ${renderVenueNotes(v.id)}
+          <span class="admin-archive__by">${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczów' })}${by ? ` · dodał(a): ${escAttr(by)}` : ''}</span>
+          <div class="admin-archive__btns">
+            <button class="admin-action" data-action="admin-venue-map" data-venue-id="${escAttr(v.id)}" type="button">Mapa</button>
+            <button class="admin-action" data-action="admin-venue-edit" data-venue-id="${escAttr(v.id)}" type="button">Zmień</button>
+            ${list.length > 1 ? `<button class="admin-action admin-action--danger" data-action="admin-venue-delete" data-venue-id="${escAttr(v.id)}" type="button">${ADMIN_TRASH_ICON}Usuń</button>` : ''}
+          </div>
+        </div>`;
+  };
   return `
     <div class="profile-panel sub-screen admin-archive admin-venues">
       <div class="back-bar"><button class="back-btn" data-action="admin-sub-back" type="button">${ADMIN_BACK_ICON}Profil</button></div>
       <h2 class="admin-archive__title">${PLACE_ICON}<span>Miejsca gry</span></h2>
-      <p class="admin-bugs__hint">Te miejsca można wybrać, planując grę.</p>
-      <div class="admin-archive__item">
-        <strong>${ed ? 'Zmień miejsce' : 'Nowe miejsce'}</strong>
-        <input class="profile-card__input" id="venue-name" type="text" maxlength="60" autocomplete="off" placeholder="Nazwa, np. Hala Oliwa" aria-label="Nazwa miejsca" value="${escAttr(ed?.name || '')}">
-        <input class="profile-card__input" id="venue-address" type="text" maxlength="600" autocomplete="off" placeholder="Link z Map Google albo adres" aria-label="Link z Map Google albo adres" value="${escAttr(ed ? ed.mapsUrl || (ed.mapsQuery !== ed.name ? ed.mapsQuery || '' : '') : '')}">
-        <span class="admin-archive__by">W Mapach Google otwórz miejsce, wybierz „Udostępnij” i „Kopiuj link”, a potem wklej go tutaj. Bez linku i adresu mapa poszuka miejsca po nazwie.</span>
-        <div class="admin-archive__btns">
-          ${ed ? '<button class="admin-action" data-action="admin-venue-cancel" type="button">Anuluj</button>' : ''}
-          <button class="admin-action admin-action--danger" data-action="admin-venue-save" type="button">${ed ? 'Zapisz' : 'Dodaj miejsce'}</button>
-        </div>
-      </div>
-      ${list.map(v => `
-        <div class="admin-archive__item">
-          <strong>${escAttr(v.name)}</strong>
-          <span>${v.mapsUrl ? 'Dokładne miejsce z Map Google' : v.mapsQuery && v.mapsQuery !== v.name ? escAttr(v.mapsQuery) : 'Mapa szuka po nazwie'}</span>
-          <div class="admin-archive__btns">
-            <button class="admin-action" data-action="admin-venue-map" data-venue-id="${escAttr(v.id)}" type="button">Sprawdź na mapie</button>
-          </div>
-          <div class="admin-archive__btns">
-            <button class="admin-action" data-action="admin-venue-edit" data-venue-id="${escAttr(v.id)}" type="button">Zmień</button>
-            ${list.length > 1 ? `<button class="admin-action admin-action--danger" data-action="admin-venue-delete" data-venue-id="${escAttr(v.id)}" type="button">${ADMIN_TRASH_ICON}Usuń</button>` : ''}
-          </div>
-        </div>`).join('')}
+      <p class="admin-bugs__hint">Nowe miejsca mogą dodawać wszyscy z kontem. Zmieniasz i usuwasz tylko Ty.${none ? ` Bez miejsca: ${none} ${plCountLabel(none, { one: 'mecz', few: 'mecze', many: 'meczów' })}.` : ''}</p>
+      <button class="admin-action admin-action--danger" data-action="admin-venue-add" type="button">${PLACE_ICON}<span class="admin-action__label">Dodaj miejsce</span></button>
+      ${areVenueNotesOn() ? '' : `<button class="admin-action" data-action="admin-notes-on" type="button">${NOTE_ICON}<span class="admin-action__label">Włącz uwagi dla zalogowanych</span></button>`}
+      ${list.map(row).join('')}
     </div>`;
 }
 
 function saveVenue(patch) {
-  const prev = getPlanVenue(patch.id) || {};
-  venues = [...venues.filter(v => v.id !== patch.id), { id: patch.id, name: prev.name, mapsQuery: prev.mapsQuery, mapsUrl: prev.mapsUrl || null, ...patch, updatedAt: Date.now() }];
+  saveVenues([patch]);
+}
+
+/** Kilka zmian = jeden zapis do chmury. */
+function saveVenues(list) {
+  list.forEach(patch => {
+    const { geoQuery, ...prev } = getPlanVenue(patch.id) || {};
+    venues = [...venues.filter(v => v.id !== patch.id), { ...prev, ...patch, updatedAt: Date.now() }];
+  });
   saveState({ immediatePush: true });
 }
 
-function submitVenue() {
+async function submitVenue() {
+  const id = venueEditId;
+  const v = id && getPlanVenue(id);
   const name = cleanVenueText(document.getElementById('venue-name')?.value, 60);
-  const typed = document.getElementById('venue-address')?.value || '';
-  const mapsUrl = parseMapsLink(typed);
-  if (!mapsUrl && /https?:|www\./i.test(typed)) { showToast('To nie jest link z Map Google', 'warn'); return; }
-  const address = mapsUrl ? '' : cleanVenueText(typed, 120);
+  if (!v) return;
   if (!name) { showToast('Wpisz nazwę miejsca', 'warn'); return; }
-  if (getPlanVenues().some(v => v.id !== venueEditId && v.name.toLowerCase() === name.toLowerCase())) { showToast('To miejsce już jest na liście', 'warn'); return; }
-  const edit = venueEditId;
-  saveVenue({ id: edit || `v-${crypto.randomUUID().slice(0, 8)}`, name, mapsQuery: address || name, mapsUrl: mapsUrl || null, deletedAt: null });
+  if (getPlanVenues().some(x => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) { showToast('Taka nazwa już jest na liście', 'warn'); return; }
+  const box = document.getElementById('venue-notes');
+  const notes = box ? cleanVenueNotes(box.value) : null;
+  const changed = notes != null && notes !== (readVenueNotesCache()[id]?.text || '');
+  saveVenue({ id, name, deletedAt: null, ...(changed ? { notesAt: notes ? Date.now() : null } : {}) });
   venueEditId = null;
+  if (!changed || await pushVenueNotes(id, notes)) showToast('Zapisano miejsce', 'success');
   render();
-  showToast(edit ? 'Zapisano miejsce' : 'Dodano miejsce', 'success');
+}
+
+/** Sprawdza, czy w Supabase jest tabela na uwagi (supabase/venue_notes.sql), i włącza pole u wszystkich. */
+async function enableVenueNotes() {
+  try {
+    await BadmintonCloud.getVenueNotes('_test');
+    saveVenue({ id: VENUE_NOTES_FLAG, on: true });
+    render();
+    showToast('Uwagi włączone', 'success');
+  } catch (_) {
+    appAlert('Najpierw wklej w Supabase polecenie z pliku venue_notes.sql, a potem dotknij jeszcze raz.', 'warn', 'Brakuje tabeli na uwagi');
+  }
 }
 
 /* ===== v434: łączenie dwóch gości ===== */
@@ -22040,6 +22678,8 @@ function getBackupMissing(data) {
 function applyLeagueBackup(data) {
   const { missMatches, missTeams } = getBackupMissing(data);
   const stats = { players: 0, teams: 0, matches: 0 };
+  const known = new Set(venues.map(v => v.id));
+  venues = [...venues, ...(Array.isArray(data.venues) ? data.venues : []).filter(v => v?.id && !known.has(v.id))];
   const playerMap = new Map(data.players.filter(p => p?.id).map(p => [Number(p.id), reviveLeaguePlayer(p, stats)]));
   const teamMap = new Map();
   missTeams.forEach(t => {
@@ -22274,11 +22914,14 @@ document.addEventListener('click', e => {
     else if (el.dataset.kind === 'plan') restorePlanFromTrash(id);
     else restoreFromTrash(id);
   } else if (action === 'admin-trash-empty') void emptyTrash();
-  else if (action === 'admin-venues-open') { venueEditId = null; openAdminSub('venues'); }
-  else if (action === 'admin-venue-save') submitVenue();
+  else if (action === 'admin-venues-open') { venueEditId = null; openAdminSub('venues'); void ensureVenueCoords().then(() => { if (adminSub === 'venues' && !venueEditId) render(); }); }
+  else if (action === 'admin-venue-save') void submitVenue();
+  else if (action === 'admin-venue-add') openPlacePicker('admin', null, 'search');
+  else if (action === 'admin-venue-move') openPlacePicker('admin-move', el.dataset.venueId, 'search');
+  else if (action === 'admin-notes-on') void enableVenueNotes();
   else if (action === 'admin-venue-map') void openPlanVenueMaps(el.dataset.venueId);
   else if (action === 'admin-venue-cancel') { venueEditId = null; render(); }
-  else if (action === 'admin-venue-edit') { venueEditId = el.dataset.venueId; render(); window.scrollTo(0, 0); }
+  else if (action === 'admin-venue-edit') { venueEditId = el.dataset.venueId; void loadVenueNotes(venueEditId).then(() => { if (venueEditId === el.dataset.venueId) render(); }); }
   else if (action === 'admin-venue-delete') {
     const id = el.dataset.venueId;
     void showTapConfirm({ title: 'Na pewno usunąć miejsce?', note: 'Stare gry zachowają jego nazwę.', confirmLabel: 'Usuń', danger: true }).then(ok => {
@@ -23968,7 +24611,10 @@ function render() {
       }
     } else if (openPlannedSessionId) {
       const s = getPlannedSession(openPlannedSessionId);
-      if (s) {
+      if (s && (!hasAuthAccount() || isSpectatorReadOnly())) {
+        content.innerHTML = renderPlanningGate(renderMatchesRosterTabs());
+        setSubtitle('planning');
+      } else if (s) {
         content.innerHTML = renderPlannedSessionDetail(s);
         setSubtitle('planning-detail');
       } else {
@@ -23999,6 +24645,7 @@ function render() {
 
   updateAppChrome();
   updateHeaderAvatar();
+  syncPlanGateHint();
   updateHeaderNotifBtn();
   ensureLiveMatchTickers();
   syncBottomNav();
@@ -24145,7 +24792,7 @@ const APP_TOUR_STEPS = [
     tab: 'matches',
     title: 'Nowy mecz',
     text: 'Plusem zakładasz mecz. Dotknij, żeby zobaczyć formularz — w samouczku nic się nie zapisze.',
-    inside: () => (newMatchOpen ? 'Wybierz singiel albo debel i zawodników. Przed setem aplikacja może wylosować serwis. Punkty liczysz plusami na żywo, a pomyłkę cofniesz guzikiem „Cofnij punkt”. W trakcie meczu ekran nie gaśnie.'
+    inside: () => (newMatchOpen ? 'Miejsce gry wykryjemy po lokalizacji telefonu albo wybierzesz je z listy. Potem singiel lub debel i zawodnicy. Przed setem aplikacja może wylosować serwis. Punkty liczysz plusami na żywo, a pomyłkę cofniesz guzikiem „Cofnij punkt”. W trakcie meczu ekran nie gaśnie.'
       : 'Formularz zamknięty. Plus czeka na dole, gdy będziecie gotowi do gry.'),
   },
   {
@@ -24153,7 +24800,7 @@ const APP_TOUR_STEPS = [
     title: 'Zawodnicy i drużyny',
     text: 'Gracze, goście i pary deblowe. Dotknij, żeby zajrzeć.',
     inside: () => (getPlayer(openPlayerId)?.isGuest && Number(getPlayer(openPlayerId).createdByPlayerId) === Number(userSession.playerId) && !isAppAdmin() ? 'To gość dodany przez Ciebie. Tu poprosisz administratora o zmianę jego nazwy albo usunięcie.'
-      : openPlayerId != null ? 'Profil zawodnika: miejsce w rankingu, forma z 5 ostatnich meczów, osiągnięcia i historia. U rywala karta „Ty kontra …” pokaże Wasz bilans.'
+      : openPlayerId != null ? 'Profil zawodnika: miejsce w rankingu, forma z 5 ostatnich meczów, osiągnięcia i historia. Zobaczysz też Wasz bilans: przeciwko sobie i w parze.'
       : openTeamId != null ? 'Profil drużyny: forma, statystyki i wspólne mecze.'
       : playersRosterTab === 'teams' ? 'Pary deblowe z własną nazwą i zdjęciem. Dotknij pary, żeby zobaczyć jej wyniki.'
       : 'Dotknij zawodnika, żeby zobaczyć jego profil. Plusem zaprosisz znajomego albo dodasz gościa bez konta.'),
@@ -24201,10 +24848,21 @@ let appTourOnly = null;
 
 /* v434: po aktualizacji wracający użytkownik widzi krótki samouczek samych nowości (raz na urządzenie).
    Przy następnych nowościach: zmień NEWS_ID i kroki. */
-const NEWS_ID = '434';
+const NEWS_ID = '437';
 const NEWS_KEY = 'badminton-news-seen';
 const NEWS_STEPS = [
   {
+    since: 437,
+    target: '#fab',
+    tab: 'matches',
+    title: 'Nowość: miejsce gry',
+    text: 'Każdy nowy mecz ma teraz miejsce. Dotknij plusa, żeby zobaczyć gdzie.',
+    focus: '#new-match-place',
+    inside: () => (newMatchOpen ? 'Aplikacja sama podpowie klub, w którym jesteś. Celownik szuka jeszcze raz, a dotknięcie nazwy otwiera listę miejsc. Nowe miejsce dodasz z mapy.'
+      : 'Formularz zamknięty. Plus czeka na dole.'),
+  },
+  {
+    since: 434,
     target: '#profile-btn',
     title: 'Nowość: link dla bliskiej osoby',
     text: 'Ktoś bliski nie ma jeszcze konta? Wyślij mu link z profilu. Dotknij, żeby zobaczyć gdzie.',
@@ -24213,6 +24871,7 @@ const NEWS_STEPS = [
       : 'To ta różowa karta. Włącz ją przełącznikiem, a na dole pojawi się link do wysłania. Gdy ta osoba założy konto, zapytamy Cię, czy ją dodać.'),
   },
   {
+    since: 434,
     target: '.bottom-nav__item[data-tab="players"]',
     onlyIf: () => !isAppAdmin() && players.some(p => p.isGuest && Number(p.createdByPlayerId) === Number(userSession.playerId)),
     title: 'Nowość: prośby o gości',
@@ -24235,14 +24894,16 @@ function canShowTourHint() {
 /** Nie w trakcie gry: mecz na żywo ważniejszy niż nowości — pokażą się przy następnym spokojnym ekranie. */
 function scheduleNewsTour() {
   if (newsTimer || appTourStep >= 0) return;
-  try { if (localStorage.getItem(NEWS_KEY) === NEWS_ID) return; } catch (_) { return; }
+  let newsSeen = 0; // v437: pokazujemy tylko kroki nowsze od ostatnio widzianych
+  try { newsSeen = Number(localStorage.getItem(NEWS_KEY)) || 0; } catch (_) { return; }
+  if (newsSeen >= Number(NEWS_ID)) return;
   if (!userSession.loggedIn || !hasAuthAccount() || userSession.playerId == null || getSessionRole() !== 'player') return;
   if (!userSession.tourDoneAt) return; // nowy użytkownik dostanie cały samouczek; finishAppTour oznacza nowości jako znane
   newsTimer = setTimeout(() => {
     newsTimer = null;
     if (!canShowTourHint() || getPlayerLiveMatch(userSession.playerId)) return;
     markNewsSeen();
-    appTourOnly = NEWS_STEPS.filter(s => !s.onlyIf || s.onlyIf());
+    appTourOnly = NEWS_STEPS.filter(s => s.since > newsSeen && (!s.onlyIf || s.onlyIf()));
     appTourInside = false;
     appTourEntered = new Set();
     appTourStep = 0;
@@ -26927,6 +27588,7 @@ fab?.addEventListener('click', () => {
     newMatchDraft = newMatchDefault();
     newMatchOpen = true;
     render();
+    void startPlaceDetection();
   } else if (currentTab === 'players' && playersRosterTab === 'players') {
     playersFabMenuOpen = !playersFabMenuOpen;
     openPlayerId = null;
@@ -27280,7 +27942,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',

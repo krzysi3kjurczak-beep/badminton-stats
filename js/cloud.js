@@ -989,6 +989,22 @@
   }
 
   /** Admin: usuwa konto logowania innego użytkownika (RPC admin_delete_user, v316). */
+  /** v437: uwagi do miejsca (kody) — osobna tabela czytana tylko po zalogowaniu; jedno zapytanie na miejsce. */
+  async function getVenueNotes(placeId) {
+    const sb = getClient();
+    if (!sb || !currentUser) return '';
+    const { data, error } = await sb.from('venue_notes').select('notes').eq('place_id', placeId).maybeSingle();
+    if (error) throw error;
+    return data?.notes || '';
+  }
+
+  async function saveVenueNotes(placeId, notes) {
+    const sb = getClient();
+    if (!sb || !currentUser) throw new Error('Brak sesji');
+    const { error } = await sb.from('venue_notes').upsert({ place_id: placeId, notes });
+    if (error) throw error;
+  }
+
   async function adminDeleteUser(targetUserId) {
     const sb = getClient();
     if (!sb) throw new Error('Synchronizacja nie jest skonfigurowana');
@@ -1270,6 +1286,8 @@
     updatePassword,
     deleteAccount,
     adminDeleteUser,
+    getVenueNotes,
+    saveVenueNotes,
     uploadAvatarDataUrl,
     getAuthProvider,
     manualSync,
