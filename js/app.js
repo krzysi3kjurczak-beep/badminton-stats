@@ -152,6 +152,7 @@ function canDeleteMatch(m) {
 }
 
 function requireMatchDelete(m) {
+  if (m && !isMatchCreator(m) && matchPermissionsActive() && adminGate()) return false;
   if (!canDeleteMatch(m)) {
     showToast('Mecz może usunąć tylko admin albo osoba, która go założyła', 'warn');
     return false;
@@ -345,6 +346,7 @@ function canScoreMatch(m) {
 }
 
 function requireMatchScore(m) {
+  if (isAdminOnlyMatchEdit(m) && !canRefereeScore(m) && adminGate()) return false;
   if (!canScoreMatch(m)) {
     showToast('Brak uprawnień do wpisywania punktów', 'warn');
     return false;
@@ -368,6 +370,7 @@ function shouldShowArchiveSetOverlay(m) {
 }
 
 function requireMatchEdit(m) {
+  if (isAdminOnlyMatchEdit(m) && adminGate()) return false;
   if (!canEditMatch(m)) {
     showToast('Tylko uczestnicy meczu mogą to zmieniać', 'warn');
     return false;
@@ -380,6 +383,7 @@ function canControlLiveMatch(m) {
 }
 
 function requireLiveMatchControl(m) {
+  if (isAdminOnlyMatchEdit(m) && !canRefereeScore(m) && adminGate()) return false;
   if (!canControlLiveMatch(m)) {
     showToast('Brak uprawnień do tej akcji', 'warn');
     return false;
@@ -411,7 +415,7 @@ function sfx(name, opts) {
 
 // dźwięki konkretnych akcji; reszta guzików dostaje zwykły „pop”
 const SFX_BY_ACTION = {
-  'notif-list-clear': 'sweep', 'admin-bugs-clear': 'sweep', 'live-clear-score': 'sweep', 'score-pick-clear': 'sweep',
+  'notif-list-clear': 'sweep', 'admin-bugs-clear': 'sweep', 'score-pick-clear': 'sweep',
   'clear-match-filters': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep',
   'notif-list-select-delete': 'crumple', 'admin-bugs-delete': 'crumple',
   'score-a-plus': 'point', 'score-b-plus': 'point', 'live-undo-point': 'undo', 'score-undo': 'undo',
@@ -432,6 +436,99 @@ document.addEventListener('click', e => {
   // pop po obsłudze kliknięcia — jeśli akcja zagrała własny dźwięk, pop się nie dubluje
   setTimeout(() => sfx('pop'), 0);
 }, true);
+
+/* v434: potwierdzenie w dymku — drugie dotknięcie tego samego przycisku. Dla rzeczy mniejszej wagi;
+   mecze, serie, zakończone sety, konta i zakończenie meczu dalej pytają dużym oknem (showAppConfirm). */
+const TAP_CONFIRM_MS = 4500;
+const TAP_CONFIRM_GUARD_MS = 350; // przypadkowe podwójne dotknięcie nie potwierdza
+let tapConfirm = null;
+let lastTapEl = null;
+let lastTapAt = 0;
+
+function tapConfirmSelector(el) {
+  return [...el.attributes].filter(a => a.name.startsWith('data-'))
+    .map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+}
+
+function findTapConfirmAnchor(selector) {
+  return [...document.querySelectorAll(selector)].find(el => el.getBoundingClientRect().width > 0) || null;
+}
+
+function positionTapConfirm() {
+  if (!tapConfirm) return;
+  const btn = findTapConfirmAnchor(tapConfirm.selector);
+  if (!btn) { closeTapConfirm(false); return; }
+  const el = tapConfirm.el;
+  const r = btn.getBoundingClientRect();
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const mid = r.left + r.width / 2;
+  const left = Math.max(12, Math.min(window.innerWidth - w - 12, mid - w / 2));
+  const above = r.top - h - 12 > 8;
+  el.classList.toggle('tap-confirm--below', !above);
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(above ? r.top - h - 11 : r.bottom + 11)}px`;
+  el.style.setProperty('--tip-x', `${Math.round(Math.max(18, Math.min(w - 18, mid - left)))}px`);
+}
+
+function closeTapConfirm(result) {
+  const t = tapConfirm;
+  if (!t) return;
+  tapConfirm = null;
+  clearTimeout(t.timer);
+  clearInterval(t.follow);
+  t.el.classList.remove('tap-confirm--in');
+  setTimeout(() => t.el.remove(), 200);
+  t.resolve(result);
+}
+
+/** Zwraca Promise<boolean> jak showAppConfirm. Bez widocznego przycisku pyta zwykłym oknem. */
+/** Potwierdzenie czynności admina jest fioletowe — jak przycisk, który ją zaczął. */
+function adminToneFromTap() {
+  return isAppAdmin() && lastTapEl?.closest?.('.admin-panel, .admin-archive, .admin-only, .admin-card, .guest-rename, .bug-report--admin, .confirm-sheet--admin, .app-confirm--admin') ? 'admin' : '';
+}
+
+function showTapConfirm({ title, note = '', tone = adminToneFromTap(), danger = false, confirmLabel = 'Tak', sound = '' }) {
+  closeTapConfirm(false);
+  const selector = lastTapEl?.isConnected ? tapConfirmSelector(lastTapEl) : '';
+  if (!selector || !findTapConfirmAnchor(selector)) return showAppConfirm({ title, message: note, confirmLabel, danger, tone });
+  const el = document.createElement('div');
+  el.className = `tap-confirm${danger ? ' tap-confirm--danger' : ''}${tone ? ` tap-confirm--${tone}` : ''}`;
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<p class="tap-confirm__title">${escAttr(title)}</p>${note ? `<p class="tap-confirm__note">${escAttr(note)}</p>` : ''}<p class="tap-confirm__again">Kliknij jeszcze raz</p>`;
+  document.body.appendChild(el);
+  return new Promise(resolve => {
+    tapConfirm = {
+      el, selector, resolve, sound: sound || (danger ? 'crumple' : ''), at: performance.now(),
+      timer: setTimeout(() => closeTapConfirm(false), TAP_CONFIRM_MS + (note ? 1500 : 0)),
+      follow: setInterval(positionTapConfirm, 120), // przycisk mógł się przerysować albo przesunąć
+    };
+    positionTapConfirm();
+    requestAnimationFrame(() => el.classList.add('tap-confirm--in'));
+  });
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest?.('[data-action]') || null;
+  if (tapConfirm) {
+    if (e.target.closest?.('.tap-confirm')) return;
+    if (el?.matches(tapConfirm.selector)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (performance.now() - tapConfirm.at < TAP_CONFIRM_GUARD_MS) return;
+      if (tapConfirm.sound) sfx(tapConfirm.sound);
+      closeTapConfirm(true);
+      return;
+    }
+    closeTapConfirm(false);
+  }
+  lastTapEl = el;
+  lastTapAt = Date.now();
+}, true);
+window.addEventListener('popstate', () => {
+  if (navPopSuppress > 0) return; // aplikacja sama porządkuje historię — to nie jest „wstecz” użytkownika
+  closeTapConfirm(false);
+});
 
 const SOUND_ON_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/></svg>';
 // v428: jedna fala = włączona tylko część dźwięków
@@ -524,8 +621,8 @@ document.addEventListener('click', e => {
     if (key === 'vib') {
       S.setSettings({ vib: !cur.vib });
       if (!cur.vib) {
-        const ok = S.vibrate([300, 120, 300]);
-        showToast(ok ? 'Czujesz wibrację? Jeśli nie, wyłącz tryb cichy i sprawdź wibracje w ustawieniach telefonu' : 'Przeglądarka zablokowała wibracje', 'info');
+        const ok = S.vibrate(1200); // v434: Android 13+ potrafi pominąć drgania do 1 s, gdy „wibracje przy dotyku” są wyłączone
+        showToast(ok ? 'Telefon powinien drgać ponad sekundę. Nic nie czujesz? Wyłącz „Nie przeszkadzać” i tryb cichy, a potem spróbuj jeszcze raz' : 'Przeglądarka zablokowała wibracje', 'info');
       }
     } else if (key === 'on') {
       const next = !cur.on;
@@ -551,6 +648,8 @@ let plannedSessions = [];
 let planNotifications = [];
 let pushSubscriptions = {};
 let signupInvites = [];
+let matchTrash = []; // v434: usunięte mecze i drużyny, 30 dni
+let venues = []; // v434: miejsca gry dodane przez admina
 let leagueTombstones = { matches: {}, players: {}, teams: {} };
 let leagueResetAt = 0;
 let userSession = { playerId: null, avatarUrl: null, notifications: false, loggedIn: false, authEmail: null, pinHash: null, pinKey: null, notificationPrefs: null };
@@ -1549,6 +1648,8 @@ function mergePlanNotifications(local, remote) {
     // v375: przeczytane / nieprzeczytane / usunięte — wygrywa późniejszy znacznik z obu stron
     const latest = k => Math.max(n[k] || 0, prev[k] || 0) || null;
     const marks = { readAt: latest('readAt'), unreadAt: latest('unreadAt'), deletedAt: latest('deletedAt'), heartAt: latest('heartAt'), reactedAt: latest('reactedAt'), reactClosedAt: latest('reactClosedAt') };
+    // v434: załatwione i odpowiedziane zgłoszenia też nie mogą zniknąć przy scalaniu
+    ['bugDoneAt', 'bugReplyAt'].forEach(k => { if (latest(k)) marks[k] = latest(k); });
     // v382: reakcja (serduszko / oklaski) z tej strony, która zareagowała
     const reaction = (n.reactedAt || 0) >= (prev.reactedAt || 0) ? (n.reaction || prev.reaction) : (prev.reaction || n.reaction);
     if (reaction) marks.reaction = reaction;
@@ -1599,6 +1700,8 @@ function applyLeagueState(data, opts = {}) {
       remoteMatches,
     );
     signupInvites = mergeSignupInvites(signupInvites, data.signupInvites || []);
+    matchTrash = mergeMatchTrash(matchTrash, data.matchTrash);
+    venues = mergeVenues(venues, data.venues);
     planNotifications = mergePlanNotifications(planNotifications || [], Array.isArray(data.planNotifications) ? data.planNotifications : []);
     pushSubscriptions = mergePushSubscriptions(pushSubscriptions || {}, data.pushSubscriptions || {});
     plannedSessions = mergePlannedSessions(plannedSessions || [], Array.isArray(data.plannedSessions) ? data.plannedSessions : []);
@@ -1610,6 +1713,8 @@ function applyLeagueState(data, opts = {}) {
     matches = filterEntitiesByTombstones(data.matches || [], 'matches')
       .map(m => repairStaleLiveMatchState(normalizeMatch(m)));
     signupInvites = Array.isArray(data.signupInvites) ? data.signupInvites : [];
+    matchTrash = mergeMatchTrash([], data.matchTrash);
+    venues = mergeVenues([], data.venues);
     planNotifications = Array.isArray(data.planNotifications) ? data.planNotifications : [];
     pushSubscriptions = data.pushSubscriptions && typeof data.pushSubscriptions === 'object' ? data.pushSubscriptions : {};
     plannedSessions = Array.isArray(data.plannedSessions) ? data.plannedSessions : [];
@@ -1745,7 +1850,7 @@ function applyLeagueState(data, opts = {}) {
 function migrateLegacySessionAvatar(session) {
   if (!session?.playerId || !session.avatarUrl) return;
   const p = getPlayer(session.playerId);
-  if (p && !p.avatarUrl) setPlayerAvatarUrl(session.playerId, session.avatarUrl);
+  if (p && !p.avatarUrl && !p.avatarOff) setPlayerAvatarUrl(session.playerId, session.avatarUrl);
 }
 
 function applyUserState(data) {
@@ -1812,6 +1917,8 @@ function exportLeagueState() {
     pushSubscriptions,
     tombstones: leagueTombstones,
     signupInvites,
+    matchTrash,
+    venues,
   };
 }
 
@@ -1859,6 +1966,8 @@ function exportPersistedState() {
     planNotifications,
     pushSubscriptions,
     signupInvites,
+    matchTrash,
+    venues,
     tombstones: leagueTombstones,
     userSession: {
       playerId: userSession.playerId,
@@ -3063,17 +3172,53 @@ function findPlannedSessionByToken(token) {
   return plannedSessions.find(s => s.token === token) || null;
 }
 
+/** v434: miejsca wpisane w aplikacji + dodane przez admina. Wpis admina o tym samym id zmienia albo chowa miejsce. */
+function getAllPlanVenues() {
+  const map = new Map(PLAN_VENUES.map(v => [v.id, v]));
+  venues.forEach(v => map.set(v.id, { ...map.get(v.id), ...v }));
+  return [...map.values()];
+}
+
+function getPlanVenues() {
+  const list = getAllPlanVenues().filter(v => !v.deletedAt);
+  return list.length ? list : PLAN_VENUES;
+}
+
 function getPlanVenue(placeId) {
-  return PLAN_VENUES.find(v => v.id === placeId) || null;
+  return getAllPlanVenues().find(v => v.id === placeId) || null; // także usunięte — stare gry nadal mają nazwę
+}
+
+function mergeVenues(local, remote) {
+  const map = new Map();
+  [...(local || []), ...(Array.isArray(remote) ? remote : [])].forEach(v => {
+    if (!v?.id) return;
+    const prev = map.get(v.id);
+    if (!prev || (v.updatedAt || 0) > (prev.updatedAt || 0)) map.set(v.id, v);
+  });
+  return [...map.values()];
 }
 
 function getPlanVenueName(placeId) {
   return getPlanVenue(placeId)?.name || 'Miejsce';
 }
 
+/** Tylko prawdziwe linki Map Google — inne adresy nie mogą się tu dostać. */
+function parseMapsLink(text) {
+  const raw = String(text || '').match(/https:\/\/\S+/)?.[0];
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    const h = u.hostname.toLowerCase();
+    const ok = h === 'maps.app.goo.gl' || (h === 'goo.gl' && u.pathname.startsWith('/maps'))
+      || /^maps\.google\.[a-z.]{2,6}$/.test(h) || (/^(www\.)?google\.[a-z.]{2,6}$/.test(h) && u.pathname.startsWith('/maps'));
+    return ok ? u.href : null;
+  } catch (_) { return null; }
+}
+
 function getPlanVenueMapsUrl(placeId) {
   const venue = getPlanVenue(placeId);
   if (!venue) return null;
+  if (parseMapsLink(venue.mapsUrl)) return venue.mapsUrl;
   const query = encodeURIComponent(venue.mapsQuery || venue.name);
   return `https://www.google.com/maps/search/?api=1&query=${query}`;
 }
@@ -3138,10 +3283,13 @@ function mergePlannedSessions(local, remote) {
       if (!roster[id] || (x?.t || 0) >= (roster[id].t || 0)) roster[id] = x;
     });
     const merged = { ...newer, roster };
-    if (l.status === 'deleted' || r.status === 'deleted') merged.status = 'deleted';
+    if (l.status === 'deleted' || r.status === 'deleted') {
+      merged.status = 'deleted';
+      ['deletedAt', 'deletedBy', 'trashGone'].forEach(k => { const v = l[k] ?? r[k]; if (merged[k] == null && v != null) merged[k] = v; });
+    }
     map.set(r.id, merged);
   });
-  return [...map.values()];
+  return [...map.values()].map(compactDeletedPlan);
 }
 
 function setPlanRoster(session, playerId, status) {
@@ -3234,9 +3382,9 @@ async function startMatchFromPlan(session) {
   const need = planNeededCount(session);
   const have = session.pool.length;
   if (have < need) {
-    const ok = await showAppConfirm({
+    const ok = await showTapConfirm({
       title: 'Rozpocząć z niepełnym składem?',
-      message: `Zapisanych: ${have} z ${need}. Brakujące osoby, także gości, dodasz w następnym kroku.`,
+      note: `Zapisanych: ${have} z ${need}. Resztę dodasz w następnym kroku.`,
       confirmLabel: 'Dalej',
     });
     if (!ok) return;
@@ -3306,7 +3454,7 @@ function newPlannedSessionDefault() {
   return {
     date: dateToLocalIso(tomorrow),
     time: '18:00',
-    placeId: PLAN_VENUES[0].id,
+    placeId: getPlanVenues()[0].id,
     format: 'doubles',
     notes: '',
     dateError: '',
@@ -3363,7 +3511,7 @@ function createPlannedSessionFromDraft() {
     token: crypto.randomUUID(),
     createdByPlayerId: userSession.playerId,
     scheduledAt: scheduledAt.toISOString(),
-    placeId: draft.placeId || PLAN_VENUES[0].id,
+    placeId: draft.placeId || getPlanVenues()[0].id,
     defaultFormat: format,
     court: '',
     notes: String(draft.notes || '').trim().slice(0, MAX_PLAN_NOTES_LEN),
@@ -3397,6 +3545,8 @@ function deletePlannedSession(session) {
   // odwołanie ma sens tylko dla gry, która dopiero miała się odbyć
   if (session.status === 'open' && Date.parse(session.scheduledAt) > Date.now()) notifyPlanCancelled(session, userSession.playerId);
   session.status = 'deleted';
+  session.deletedAt = Date.now();
+  session.deletedBy = userSession.playerId ?? null;
   touchPlannedSessionUpdated(session);
   saveState();
   return true;
@@ -3426,7 +3576,7 @@ function plannedSessionEditDefault(session) {
   return {
     date: Number.isNaN(d.getTime()) ? todayIso() : dateToLocalIso(d),
     time: Number.isNaN(d.getTime()) ? '18:00' : `${pad(d.getHours())}:${pad(d.getMinutes())}`,
-    placeId: session.placeId || PLAN_VENUES[0].id,
+    placeId: session.placeId || getPlanVenues()[0].id,
     format: session.defaultFormat === 'doubles' ? 'doubles' : 'singles',
     dateError: '',
     timeError: '',
@@ -3470,7 +3620,7 @@ function savePlannedSessionEdit(sessionId) {
   draft.timeError = '';
   const format = draft.format === 'doubles' ? 'doubles' : 'singles';
   session.scheduledAt = scheduledAt.toISOString();
-  session.placeId = draft.placeId || PLAN_VENUES[0].id;
+  session.placeId = draft.placeId || getPlanVenues()[0].id;
   session.defaultFormat = format;
   touchPlannedSessionUpdated(session);
   planEditOpen = false;
@@ -3561,6 +3711,10 @@ const NOTIFICATION_TYPE_CATEGORIES = {
   monthly_summary: 'progress',
   yearly_summary: 'progress',
   bug_report: 'referee',
+  bug_reply: 'referee',
+  guest_request: 'referee',
+  guest_reply: 'referee',
+  admin_message: 'referee',
   achievement: 'progress',
   rank_up: 'progress',
   referee_request: 'referee',
@@ -4295,7 +4449,7 @@ async function maybeCompleteKinJoin() {
   if (!token) return;
   const me = getCurrentPlayer();
   // konto w pełni gotowe: PIN i zamknięty samouczek (albo aplikacja otwarta ponownie z ustawionym PIN-em)
-  if (!me || needsPinSetup() || appTourStep >= 0 || !(userSession.tourDoneAt || kinReadyAtBoot)) return;
+  if (!me || needsPinSetup() || (appTourStep >= 0 && !appTourOnly) || !(userSession.tourDoneAt || kinReadyAtBoot)) return;
   if (!navigator.onLine) return;
   kinJoinBusy = true;
   try {
@@ -5026,6 +5180,22 @@ function getPlanNotificationCopy(n) {
     const text = String(n.meta?.text || '');
     return { title: `🐞 Zgłoszenie błędu od ${fromName}`, body: text, bannerHtml: `<strong>${escAttr(fromName)}</strong>: ${escAttr(text)}` };
   }
+  if (n.type === 'bug_reply') {
+    const text = String(n.meta?.text || '');
+    return { title: '🐞 Odpowiedź na Twoje zgłoszenie', body: text, bannerHtml: escAttr(text) };
+  }
+  if (n.type === 'guest_request') {
+    const text = guestRequestText(n);
+    return { title: `✏️ Prośba od ${fromName}`, body: text, bannerHtml: escAttr(text) };
+  }
+  if (n.type === 'guest_reply') {
+    const text = String(n.meta?.text || '');
+    return { title: '✏️ Odpowiedź na Twoją prośbę', body: text, bannerHtml: escAttr(text) };
+  }
+  if (n.type === 'admin_message') {
+    const text = String(n.meta?.text || '');
+    return { title: `📣 Wiadomość od ${fromName}`, body: text, bannerHtml: escAttr(text) };
+  }
   if (n.type === 'monthly_summary') {
     const s = n.meta || {};
     const name = monthSummaryName(s.month);
@@ -5307,7 +5477,9 @@ function getPlanNotificationIcon(type) {
   if (type === 'rank_up') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>';
   }
-  if (type === 'bug_report') return BUG_ICON;
+  if (type === 'bug_report' || type === 'bug_reply') return BUG_ICON;
+  if (type === 'admin_message') return MEGAPHONE_ICON;
+  if (type === 'guest_request' || type === 'guest_reply') return EDIT_ICON;
   if (type === 'yearly_summary') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg>';
   }
@@ -5576,7 +5748,7 @@ function renderNotifCenterPanel() {
       const selected = notifListSelectMode && notifListSelectedIds.has(Number(n.id));
       const personal = isPersonalNotifType(n.type);
       const gold = GOLD_NOTIF_TYPES.includes(n.type);
-      const tone = n.type === 'bug_report' ? ' notif-center__item--admin' : SUMMARY_NOTIF_TYPES.includes(n.type) ? ' notif-center__item--summary' : '';
+      const tone = ['bug_report', 'bug_reply', 'admin_message', 'guest_request', 'guest_reply'].includes(n.type) ? ' notif-center__item--admin' : SUMMARY_NOTIF_TYPES.includes(n.type) ? ' notif-center__item--summary' : '';
       return `<button type="button" class="notif-center__item${tone}${read ? ' notif-center__item--read' : ''}${personal ? ' notif-center__item--personal' : ''}${gold ? ' notif-center__item--gold' : ''}${selected ? ' notif-center__item--selected' : ''}${notifListSelectMode ? ' notif-center__item--selectable' : ''}" data-action="${notifListSelectMode ? 'toggle-notif-select' : 'open-plan-notification'}" data-notif-id="${n.id}">
         <span class="notif-center__item-icon notif-center__item-icon--${escAttr(n.type)}">${n.type === 'personal_kin_ask' && getPlayer(n.fromPlayerId) ? renderAvatarHtml(getPlayerName(n.fromPlayerId), getPlayerAvatarUrl(n.fromPlayerId), 'avatar-sm') : getPlanNotificationIcon(n.type)}</span>
         <span class="notif-center__item-body">
@@ -5911,6 +6083,29 @@ function openPlanNotification(notifId) {
   } else if (n.type === 'bug_report') {
     openBugReportView(n);
     return;
+  } else if (n.type === 'guest_reply') {
+    saveState();
+    render();
+    appAlert(String(n.meta?.text || ''), 'info', 'Odpowiedź na Twoją prośbę');
+    return;
+  } else if (n.type === 'guest_request') {
+    // prośba → profil gościa; tam są fioletowe narzędzia (za kłódką)
+    if (!getPlayer(n.meta?.guestId)) showToast('Tego gościa już nie ma', 'info');
+    else {
+      currentTab = 'players';
+      playersRosterTab = 'players';
+      openMatchId = null;
+      openPlannedSessionId = null;
+      openTeamId = null;
+      openPlayerId = Number(n.meta.guestId);
+    }
+  } else if (n.type === 'bug_reply' || n.type === 'admin_message') {
+    saveState();
+    render();
+    const mine = n.type === 'bug_reply' && n.meta?.re ? `\n\nTwoje zgłoszenie: „${n.meta.re}”` : '';
+    if (n.type === 'bug_reply') appAlert(`${n.meta?.text || ''}${mine}`, 'bug', 'Odpowiedź na zgłoszenie');
+    else appAlert(String(n.meta?.text || ''), 'admin', `Wiadomość od ${escAttr(getPlayerName(n.fromPlayerId))}`);
+    return;
   } else if (n.type === 'monthly_summary' || n.type === 'yearly_summary') {
     currentTab = 'stats';
     openMatchId = null;
@@ -6154,7 +6349,9 @@ function renderPlanFormatToggle(draft, actionName) {
 }
 
 function renderPlanVenueOptions(selectedId) {
-  return PLAN_VENUES.map(v =>
+  const list = getPlanVenues();
+  const old = selectedId && !list.some(v => v.id === selectedId) ? getPlanVenue(selectedId) : null;
+  return [...list, ...(old ? [old] : [])].map(v =>
     `<option value="${escAttr(v.id)}"${selectedId === v.id ? ' selected' : ''}>${escAttr(v.name)}</option>`
   ).join('');
 }
@@ -6587,10 +6784,10 @@ function renderPlanCtxActions(sessionId) {
   const session = getPlannedSession(sessionId);
   if (!session || !canManagePlannedSession(session)) return '';
   const editBtn = isPlanOpen(session)
-    ? `<button class="ctx-actions__btn" data-action="ctx-plan-edit" data-session-id="${sessionId}" type="button" aria-label="Edytuj">${EDIT_ICON}</button>`
+    ? `<button class="ctx-actions__btn${adminOnlyClass(isPlannedSessionOrganizer(session))}" data-action="ctx-plan-edit" data-session-id="${sessionId}" type="button" aria-label="Edytuj">${EDIT_ICON}</button>`
     : '';
   const archiveBtn = session.status !== 'archived'
-    ? `<button class="ctx-actions__btn" data-action="ctx-plan-archive" data-session-id="${sessionId}" type="button" aria-label="Archiwizuj">${ARCHIVE_ICON}</button>`
+    ? `<button class="ctx-actions__btn${adminOnlyClass(isPlannedSessionOrganizer(session))}" data-action="ctx-plan-archive" data-session-id="${sessionId}" type="button" aria-label="Archiwizuj">${ARCHIVE_ICON}</button>`
     : '';
   return `
     <div class="ctx-actions ctx-actions--plan">
@@ -6606,26 +6803,20 @@ function findPlannedSessionRaw(id) {
 
 function promptDeletePlannedSession(session) {
   if (!session || !canManagePlannedSession(session)) return;
-  pendingConfirm = {
-    title: 'Usunąć planowanie?',
-    message: 'Plan zniknie z listy. Rozpoczęte mecze pozostaną w historii.',
-    confirmLabel: 'Usuń',
-    danger: true,
-    resolve: ok => {
-      if (ok && deletePlannedSession(session)) {
-        if (Number(openPlannedSessionId) === Number(session.id)) {
-          openPlannedSessionId = null;
-          planEditOpen = false;
-          planEditDraft = null;
-          planAssignPicker = null;
-        }
-        ctxTarget = null;
-        showToast('Usunięto planowanie', 'info');
+  void showTapConfirm({ title: 'Na pewno usunąć planowanie?', confirmLabel: 'Usuń', danger: true }).then(ok => {
+    if (!ok) return;
+    if (deletePlannedSession(session)) {
+      if (Number(openPlannedSessionId) === Number(session.id)) {
+        openPlannedSessionId = null;
+        planEditOpen = false;
+        planEditDraft = null;
+        planAssignPicker = null;
       }
-      render();
-    },
-  };
-  mountAppConfirmOverlay();
+      ctxTarget = null;
+      showToast('Usunięto planowanie', 'info');
+    }
+    render();
+  });
 }
 
 function planDateParts(session) {
@@ -6940,11 +7131,14 @@ function reassignPlayerIdEverywhere(fromId, toId) {
     if (Number(m.refereeRequestPlayerId) === from) next.refereeRequestPlayerId = to;
     if (Number(m.createdByPlayerId) === from) next.createdByPlayerId = to;
     if (Array.isArray(m.presentIds)) next.presentIds = [...new Set(m.presentIds.map(id => Number(id) === from ? to : id))];
+    // v434: bez nowej daty inne telefony zostawały przy starym numerze zawodnika
+    if (next.status === 'finished' && [...m.teamA || [], ...m.teamB || [], m.createdByPlayerId].some(id => Number(id) === from)) touchMatchUpdated(next);
     return next;
   }).filter(m => m.teamA.length > 0 && m.teamB.length > 0);
   teams = teams.map(t => ({
     ...t,
     playerIds: (t.playerIds || []).map(id => Number(id) === from ? to : id),
+    ...((t.playerIds || []).some(id => Number(id) === from) ? { updatedAt: Date.now() } : {}),
   })).filter(t => new Set(t.playerIds).size >= 2);
   // v339: po scaleniu konta z gościem ta sama para może mieć dwie drużyny — scal w jedną (więcej meczów wygrywa)
   const byPair = new Map();
@@ -6959,6 +7153,7 @@ function reassignPlayerIdEverywhere(fromId, toId) {
     if (session.roster?.[from]) {
       if (session.roster[to]?.s !== 'in') session.roster[to] = session.roster[from];
       session.roster[from] = { t: Date.now(), s: 'out' };
+      touchPlannedSessionUpdated(session);
       normalizePlannedSession(session);
     }
     if (Number(session.createdByPlayerId) === from) session.createdByPlayerId = to;
@@ -7042,8 +7237,8 @@ function setPlayerAvatarUrl(playerId, avatarUrl) {
   if (!p) return false;
   const next = avatarUrl || null;
   if ((p.avatarUrl || null) === next) return false;
-  if (next) p.avatarUrl = next;
-  else delete p.avatarUrl;
+  // v434: świadomie usunięte zdjęcie nie wraca z konta Google przy następnym logowaniu
+  if (next) { p.avatarUrl = next; delete p.avatarOff; } else { delete p.avatarUrl; p.avatarOff = true; }
   touchPlayerUpdated(p);
   if (playerId === userSession.playerId) syncUserSessionAvatarFromPlayer();
   return true;
@@ -7073,7 +7268,7 @@ function restoreCloudProfileAvatar(avatarUrl) {
   migrateLegacySessionAvatar({ playerId: userSession.playerId, avatarUrl });
   if (userSession.playerId) {
     const p = getPlayer(userSession.playerId);
-    if (p && !p.avatarUrl) setPlayerAvatarUrl(userSession.playerId, avatarUrl);
+    if (p && !p.avatarUrl && !p.avatarOff) setPlayerAvatarUrl(userSession.playerId, avatarUrl);
   }
   syncUserSessionAvatarFromPlayer();
 }
@@ -7134,6 +7329,8 @@ function saveState(opts = {}) {
     planNotifications,
     pushSubscriptions,
     signupInvites,
+    matchTrash,
+    venues,
     tombstones: leagueTombstones,
     userSession,
   }));
@@ -8370,6 +8567,8 @@ function updateLiveScoresDOM(m) {
   const b = root?.querySelector('#set-score-b') ?? document.getElementById('set-score-b');
   if (a && document.activeElement !== a) a.value = ls.scoreA ?? 0;
   if (b && document.activeElement !== b) b.value = ls.scoreB ?? 0;
+  // v434: Cofnij punkt / Wyczyść dopiero, gdy jest co cofać
+  document.querySelectorAll('.set-play__tools').forEach(t => t.classList.toggle('set-play__tools--off', !(ls.scoreA || ls.scoreB)));
   document.querySelectorAll('[data-hero-pts]').forEach(el => {
     el.textContent = (el.dataset.heroPts === 'A' ? ls.scoreA : ls.scoreB) ?? 0;
     el.classList.remove('match-hero__pts--off');
@@ -8494,6 +8693,7 @@ function canEditMatchTeamSide(m, side) {
 }
 
 function requireMatchTeamEdit(m, side) {
+  if (isAdminOnlyMatchTeamEdit(m, side) && adminGate()) return false;
   if (canEditMatchTeamSide(m, side)) return true;
   showToast('Tylko członkowie drużyny lub admin mogą edytować drużynę', 'warn');
   return false;
@@ -8502,9 +8702,7 @@ function requireMatchTeamEdit(m, side) {
 function canDeletePlayer(player) {
   if (!player || isSpectatorReadOnly()) return false;
   if (player.id === userSession.playerId) return false;
-  if (isAppAdmin()) return true;
-  if (player.isGuest && userSession.playerId && player.createdByPlayerId === userSession.playerId) return true;
-  return false;
+  return isAppAdmin(); // v434: twórca gościa prosi admina (renderGuestRequestCard)
 }
 
 /** v359: akcja dostępna tylko dzięki uprawnieniom admina → fioletowa klasa. */
@@ -8574,6 +8772,7 @@ function renderGuestClaimAdminCard(player) {
       <button class="btn btn--primary btn--full" data-action="share-guest-invite" data-player-id="${player.id}" type="button">Wyślij link do przejęcia konta</button>
       <button class="btn btn--secondary btn--full" data-action="copy-guest-claim-link" data-player-id="${player.id}" type="button">Kopiuj link</button>
       ${repairBlock}
+      ${renderGuestMergeBlock(player)}
     </div>`;
 }
 
@@ -8875,7 +9074,7 @@ function renderCtxActions(type, matchId, setN = null) {
     : (m.status === 'active' || reopenMatchEdit);
   return `
     <div class="ctx-actions">
-      ${canEdit ? `<button class="ctx-actions__btn" data-action="ctx-edit" data-ctx-type="${type}" data-match-id="${matchId}"${setN ? ` data-set-n="${setN}"` : ''} type="button" aria-label="Edytuj">${EDIT_ICON}</button>` : ''}
+      ${canEdit ? `<button class="ctx-actions__btn${isAdminOnlyMatchEdit(m) ? ' admin-only' : ''}" data-action="ctx-edit" data-ctx-type="${type}" data-match-id="${matchId}"${setN ? ` data-set-n="${setN}"` : ''} type="button" aria-label="Edytuj">${EDIT_ICON}</button>` : ''}
       ${canDelete ? `<button class="ctx-actions__btn ctx-actions__btn--danger${type === 'match' ? adminOnlyClass(!matchPermissionsActive() || isMatchCreator(m)) : ''}" data-action="ctx-delete" data-ctx-type="${type}" data-match-id="${matchId}"${setN ? ` data-set-n="${setN}"` : ''} type="button" aria-label="Usuń">${TRASH_ICON}</button>` : ''}
     </div>`;
 }
@@ -8884,7 +9083,8 @@ function renderSeriesCtxActions(seriesId) {
   if (!canManageMatchSeries(seriesId)) return '';
   return `
     <div class="ctx-actions ctx-actions--series">
-      <button class="ctx-actions__btn ctx-actions__btn--danger" data-action="ctx-delete-series" data-series-id="${seriesId}" type="button" aria-label="Usuń serię">${TRASH_ICON}</button>
+      <button class="ctx-actions__btn${isAdminOnlySeries(seriesId) ? ' admin-only' : ''}" data-action="ctx-unlink-series" data-series-id="${seriesId}" type="button" aria-label="Rozłącz serię">${SERIES_UNLINK_ICON}</button>
+      <button class="ctx-actions__btn ctx-actions__btn--danger${isAdminOnlySeries(seriesId) ? ' admin-only' : ''}" data-action="ctx-delete-series" data-series-id="${seriesId}" type="button" aria-label="Usuń serię">${TRASH_ICON}</button>
     </div>`;
 }
 
@@ -10272,6 +10472,8 @@ function dedupePlayers() {
 }
 
 function removePlayerFromData(playerId) {
+  // mecze, które znikną razem z zawodnikiem, też trafiają do kosza (zanim stracą skład)
+  trashMatches(matches.filter(m => ['teamA', 'teamB'].some(k => (m[k] || []).length > 0 && (m[k] || []).every(id => id === playerId))));
   recordLeagueTombstone('players', playerId);
   players = players.filter(p => p.id !== playerId);
   matches.forEach(m => {
@@ -10310,6 +10512,7 @@ function deletePlayerById(playerId) {
 function deleteTeamById(teamId) {
   const team = getTeam(teamId);
   if (!team) return { ok: false, error: 'Nie znaleziono drużyny' };
+  trashTeam(team);
   recordLeagueTombstone('teams', teamId);
   teams = teams.filter(t => t.id !== teamId);
   matches.forEach(m => {
@@ -10400,7 +10603,7 @@ function ensurePlayerForAuthUser(user, { allowGuestClaim = false } = {}) {
   if (user.email) syncPlayerAuthEmail(player, user.email);
   reconcilePinKey(user.id);
   const avatar = user.user_metadata?.avatar_url || user.user_metadata?.picture;
-  if (!player.avatarUrl && avatar) setPlayerAvatarUrl(player.id, avatar);
+  if (!player.avatarUrl && !player.avatarOff && avatar) setPlayerAvatarUrl(player.id, avatar);
   syncUserSessionAvatarFromPlayer();
   return { player, isNew, claimApplied, claimPending: false };
 }
@@ -10776,14 +10979,16 @@ function renamePlayer(id, newName) {
 let guestRenameId = null;
 
 function renderGuestRenameAdmin(player) {
-  if (!player?.isGuest || !isAppAdmin() || isSpectatorReadOnly()) return '';
+  if (!player || !isAppAdmin() || isSpectatorReadOnly()) return '';
   if (Number(guestRenameId) !== Number(player.id)) return '';
   return `
       <div class="guest-rename">
-        <input class="profile-card__input guest-rename__input" id="guest-rename-input" type="text" maxlength="40" value="${escAttr(player.displayName)}" aria-label="Nowa nazwa gościa" autocomplete="off">
+        <input class="profile-card__input guest-rename__input" id="guest-rename-input" type="text" maxlength="40" value="${escAttr(player.displayName)}" aria-label="Nowe imię" autocomplete="off">
         <div class="guest-rename__btns">
           <button class="btn btn--outline" data-action="guest-rename-cancel" type="button">Anuluj</button>
           <button class="btn btn--admin" data-action="guest-rename-save" data-player-id="${player.id}" type="button">Zapisz</button>
+          <button class="btn btn--outline" data-action="admin-photo-set" data-player-id="${player.id}" type="button">${getPlayerAvatarUrl(player.id) ? 'Zmień zdjęcie' : 'Dodaj zdjęcie'}</button>
+          ${getPlayerAvatarUrl(player.id) ? `<button class="btn btn--outline" data-action="admin-photo-remove" data-player-id="${player.id}" type="button">Usuń zdjęcie</button>` : ''}
         </div>
       </div>`;
 }
@@ -10802,11 +11007,13 @@ document.addEventListener('click', e => {
   } else {
     const id = Number(b.dataset.playerId);
     const p = getPlayer(id);
-    if (!p?.isGuest) return;
+    if (!p) return;
+    const before = p.displayName;
     const res = renamePlayer(id, document.getElementById('guest-rename-input')?.value || '');
     if (!res.ok) { showToast(res.error || 'Nie udało się zmienić nazwy', 'error'); return; }
     guestRenameId = null;
-    showToast('Zmieniono nazwę gościa', 'success');
+    if (before !== p.displayName) tellPlayerAboutAdminChange(id, `Administrator zmienił Twoje imię z „${before}” na „${p.displayName}”.`);
+    showToast(p.isGuest ? 'Zmieniono nazwę gościa' : 'Zmieniono imię', 'success');
     render();
   }
 });
@@ -13035,6 +13242,7 @@ const BACK_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" s
 const EDIT_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`;
 
 const FINISH_FLAG_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 21V3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 4h14v10H5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path fill="currentColor" d="M5 4h3.5v2.5H5zM12 4h3.5v2.5H12zM8.5 6.5H12V9H8.5zM15.5 6.5H19V9h-3.5zM5 9h3.5v2.5H5zM12 9h3.5v2.5H12zM8.5 11.5H12V14H8.5zM15.5 11.5H19V14h-3.5z"/></svg>`;
+const MEGAPHONE_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v5a1 1 0 001 1h3l9 4.5v-16L8 8H5a1 1 0 00-1 1z"/><path d="M8 15l1.2 5h2.6l-1-3.6"/><path d="M20.5 9.5a3.5 3.5 0 010 4"/></svg>';
 const BUG_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="8" width="10" height="12" rx="5"/><path d="M9 8V7a3 3 0 016 0v1M12 12v8M7 13H3M21 13h-4M7.5 17.5L4 20M16.5 17.5L20 20M7.5 9.5L4 7M16.5 9.5L20 7"/></svg>';
 const TOUR_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M15.8 8.2l-2.2 5.4-5.4 2.2 2.2-5.4z"/></svg>';
 // v411: miotełka — trzonek, opaska i zamaszysta szczotka (jak pozostałe ikony: obrys 2 px)
@@ -13482,19 +13690,22 @@ function linkSelectedMatchesIntoSeries() {
 
 // v428: te same ikony z podpisem co w galerii zrzutów i w powiadomieniach
 const SERIES_LINK_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 006.4 0l3-3A4.5 4.5 0 0013 4.6l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 00-6.4 0l-3 3A4.5 4.5 0 0011 19.4l1.2-1.2"/></svg>';
+const SERIES_UNLINK_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 13.9l3.9-2.9A4.5 4.5 0 0013 4.6l-1.6 1.6"/><path d="M8.5 10.1L4.6 13A4.5 4.5 0 0011 19.4l1.6-1.6"/><path d="M4 4l16 16"/></svg>';
 const SELECT_TRASH_ICON = TRASH_ICON.replace('width="18" height="18"', 'width="22" height="22"');
 
 function renderMatchListSelectBar() {
   const n = matchListSelectedIds.size;
   const canDelete = canDeleteSelectedMatches();
   const canLink = canLinkSelectedMatchesIntoSeries();
+  const adminDelete = canDelete && matchPermissionsActive() && isAppAdmin() && getSelectedMatches().some(m => !isMatchCreator(m));
   return `
     <div class="match-list-select-bar" role="toolbar" aria-label="Zaznaczone mecze">
       <p class="match-list-select-bar__count">${n} ${plCountLabel(n, { one: 'zaznaczony', few: 'zaznaczone', many: 'zaznaczonych' })}</p>
       <div class="shot-tools">
         ${renderNotifTool('match-list-select-cancel', SELECT_CANCEL_ICON, 'Anuluj', { cls: ' notif-tool--muted' })}
-        ${renderNotifTool('match-list-select-link', SERIES_LINK_ICON, 'Połącz w serię', { disabled: !canLink })}
-        ${renderNotifTool('match-list-select-delete', SELECT_TRASH_ICON, 'Usuń', { disabled: !canDelete, cls: ' notif-tool--danger' })}
+        ${getSelectedMatches().some(m => resolveMatchSeriesId(m) != null) ? renderNotifTool('match-list-select-unlink', SERIES_UNLINK_ICON, 'Rozłącz', { disabled: !getSelectedMatches().every(m => canEditMatch(m)), cls: getSelectedMatches().some(isAdminOnlyMatchEdit) ? ' admin-only' : '' }) : ''}
+        ${renderNotifTool('match-list-select-link', SERIES_LINK_ICON, 'Połącz w serię', { disabled: !canLink, cls: canLink && getSelectedMatches().some(isAdminOnlyMatchEdit) ? ' admin-only' : '' })}
+        ${renderNotifTool('match-list-select-delete', SELECT_TRASH_ICON, 'Usuń', { disabled: !canDelete, cls: ` notif-tool--danger${adminDelete ? ' admin-only' : ''}` })}
       </div>
     </div>`;
 }
@@ -13510,11 +13721,12 @@ async function deleteMatchesByIds(ids) {
   const title = ms.length === 1 ? 'Usunąć mecz?' : `Usunąć ${ms.length} mecze?`;
   const ok = await showAppConfirm({
     title,
-    message: 'Tej operacji nie można cofnąć.',
+    message: MATCH_TRASH_NOTE,
     confirmLabel: 'Usuń',
     danger: true,
   });
   if (!ok) return;
+  trashMatches(ms);
   ms.forEach(m => cleanupGuestsForMatch(m));
   skipPersonalAutoForDeleted(ms);
   uniqueIds.forEach(id => recordLeagueTombstone('matches', id));
@@ -13532,11 +13744,12 @@ async function deleteMatchSeriesById(seriesId) {
   const n = members.length;
   const ok = await showAppConfirm({
     title: 'Usunąć serię meczów?',
-    message: `Usunąć ${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczy' })} z serii? Tej operacji nie można cofnąć.`,
+    message: `Usunąć ${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczy' })} z serii? ${MATCH_TRASH_NOTE}`,
     confirmLabel: 'Usuń serię',
     danger: true,
   });
   if (!ok) return;
+  trashMatches(members);
   members.forEach(m => cleanupGuestsForMatch(m));
   skipPersonalAutoForDeleted(members);
   members.forEach(m => recordLeagueTombstone('matches', m.id));
@@ -13587,7 +13800,7 @@ function renderPlanListSelectBar() {
       <p class="match-list-select-bar__count">${n} ${plCountLabel(n, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}</p>
       <div class="shot-tools">
         ${renderNotifTool('plan-list-select-cancel', SELECT_CANCEL_ICON, 'Anuluj', { cls: ' notif-tool--muted' })}
-        ${renderNotifTool('plan-list-select-delete', SELECT_TRASH_ICON, 'Usuń', { disabled: !canDelete, cls: ' notif-tool--danger' })}
+        ${renderNotifTool('plan-list-select-delete', SELECT_TRASH_ICON, 'Usuń', { disabled: !canDelete, cls: ` notif-tool--danger${canDelete && getSelectedPlans().some(isAdminOnlyPlanEdit) ? ' admin-only' : ''}` })}
       </div>
     </div>`;
 }
@@ -13601,9 +13814,8 @@ async function deletePlannedSessionsByIds(ids) {
     return;
   }
   const n = sessions.length;
-  const ok = await showAppConfirm({
-    title: n === 1 ? 'Usunąć planowanie?' : `Usunąć ${n} planowania?`,
-    message: 'Plan zniknie z listy. Rozpoczęte mecze pozostaną w historii.',
+  const ok = await showTapConfirm({
+    title: n === 1 ? 'Na pewno usunąć planowanie?' : `Na pewno usunąć ${n} planowania?`,
     confirmLabel: 'Usuń',
     danger: true,
   });
@@ -14531,8 +14743,7 @@ document.addEventListener('click', e => {
   if (act === 'score-pick-cancel-set') {
     const { matchId, setN } = scorePick;
     const m = matches.find(x => x.id === matchId);
-    closeScorePick();
-    if (m?.liveSet && requireMatchEdit(m)) void deleteSetFromMatch(m, setN);
+    if (m?.liveSet && requireMatchEdit(m)) void deleteSetFromMatch(m, setN); // okno wyniku zamyka się po potwierdzeniu
     return;
   }
   if (act === 'score-pick-num') {
@@ -14637,13 +14848,14 @@ function renderAdminBugs() {
       <h2 class="admin-archive__title">${BUG_ICON}<span>Zgłoszone błędy</span></h2>
       ${list.length ? `
       ${renderAdminBugsBar(list)}
-      <p class="admin-bugs__hint">Dotknij zgłoszenia, aby je zaznaczyć. Usuń te, które są już zrobione.</p>
+      <p class="admin-bugs__hint">Dotknij zgłoszenia, aby je zaznaczyć. Potem możesz odpowiedzieć albo usunąć.</p>
       ${list.map(n => {
         const on = adminBugsSelected.has(Number(n.id));
         return `
         <button type="button" class="admin-bugs__item${on ? ' admin-bugs__item--on' : ''}" data-action="admin-bugs-toggle" data-bug-id="${n.id}">
           <span class="admin-bugs__head"><strong>${escAttr(getPlayerName(n.fromPlayerId) || 'Zawodnik')}</strong><small>${escAttr(formatNotifRelativeTime(n.createdAt))}</small></span>
           <span class="admin-bugs__text">${escAttr(String(n.meta?.text || ''))}</span>
+          ${n.bugReplyAt ? '<span class="admin-bugs__replied">✓ Odpowiedziano</span>' : ''}
         </button>`;
       }).join('')}` : '<p class="match-detail__empty">Brak zgłoszeń. Wszystko zrobione!</p>'}
     </div>`;
@@ -14657,7 +14869,7 @@ function renderAdminBugsBar(list) {
         <span class="admin-bugs__count">${sel ? `${sel} ${plCountLabel(sel, { one: 'zaznaczone', few: 'zaznaczone', many: 'zaznaczonych' })}` : `${list.length} ${plCountLabel(list.length, { one: 'zgłoszenie', few: 'zgłoszenia', many: 'zgłoszeń' })}`}</span>
         <div class="admin-bugs__tools">
           <button type="button" class="notif-tool" data-action="admin-bugs-all">${all ? 'Odznacz' : 'Zaznacz wszystkie'}</button>
-          ${sel ? `<button type="button" class="notif-tool notif-tool--danger" data-action="admin-bugs-delete">${TRASH_ICON}<span>Usuń</span></button>` : `<button type="button" class="notif-tool" data-action="admin-bugs-clear">${BROOM_ICON}<span>Wyczyść</span></button>`}
+          ${sel ? `<button type="button" class="notif-tool" data-action="admin-bugs-reply">${SEND_ICON_SMALL}<span>Odpowiedz</span></button><button type="button" class="notif-tool notif-tool--danger" data-action="admin-bugs-delete">${TRASH_ICON}<span>Usuń</span></button>` : `<button type="button" class="notif-tool" data-action="admin-bugs-clear">${BROOM_ICON}<span>Wyczyść</span></button>`}
         </div>
       </div>`;
 }
@@ -14705,7 +14917,7 @@ function closeBugReport() {
 function openBugReportView(n) {
   saveState();
   render();
-  appAlert(String(n.meta?.text || ''), 'bug', `Zgłoszenie: ${getPlayerName(n.fromPlayerId)}`);
+  appAlert(String(n.meta?.text || ''), 'bug', `Zgłoszenie: ${escAttr(getPlayerName(n.fromPlayerId))}`);
 }
 
 document.addEventListener('click', e => {
@@ -14743,7 +14955,7 @@ function undoLiveSetPoint(m) {
 async function clearLiveSetScore(m) {
   const ls = m?.liveSet;
   if (!ls || (!(ls.scoreA || 0) && !(ls.scoreB || 0))) return;
-  const ok = await showAppConfirm({ title: 'Wyczyścić wynik seta?', message: 'Punkty wrócą do 0:0. Czas seta biegnie dalej.', confirmLabel: 'Wyczyść', danger: true });
+  const ok = await showTapConfirm({ title: 'Na pewno wyczyścić wynik?', confirmLabel: 'Wyczyść', danger: true, sound: 'sweep' });
   if (!ok) return;
   const live = matches.find(x => x.id === m.id);
   if (!live?.liveSet) return;
@@ -15279,7 +15491,7 @@ function renderMatchRefereeChip(m) {
   const name = getRefereeDisplayName(m);
   if (!name) return '';
   const canRevoke = canEditMatch(m) && isMatchActive(m) && (isMatchParticipant(m) || isAppAdmin());
-  return `<p class="match-referee-chip">Sędzia: <strong>${escAttr(name)}</strong>${canRevoke ? ' <button class="match-referee-chip__revoke" data-action="revoke-referee" type="button">Usuń</button>' : ''}</p>`;
+  return `<p class="match-referee-chip">Sędzia: <strong>${escAttr(name)}</strong>${canRevoke ? ` <button class="match-referee-chip__revoke${isAdminOnlyMatchEdit(m) ? ' admin-only' : ''}" data-action="revoke-referee" type="button">Usuń</button>` : ''}</p>`;
 }
 
 /** v334: grający (twórca, admin) mogą odebrać sędziowanie — telefon sędziego wychodzi z trybu sędziego. */
@@ -16281,7 +16493,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
         </div>
 
         ${readonly ? '' : `
-        <div class="set-play__tools">
+        <div class="set-play__tools${ls.scoreA || ls.scoreB ? '' : ' set-play__tools--off'}">
           <button class="set-play__tool" data-action="live-undo-point" type="button">${LIVE_UNDO_ICON}<span>Cofnij punkt</span></button>
           <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść</span></button>
         </div>`}`;
@@ -16486,17 +16698,12 @@ async function deleteSetFromMatch(m, setN) {
   const pickerFlow = openMatchId === m.id && (servePickerPhase || servePickerMatchId === m.id);
   const overlayLive = setPlayOpen && !setDetailN && !editSetN;
   const live = isSetLive(m, setN) || overlayLive || pickerFlow;
-  const msg = live
-    ? 'Anulować ten set? Rozpoczęty set zostanie odrzucony.'
-    : 'Usunąć ten set? Tej operacji nie można cofnąć.';
-  const ok = await showAppConfirm({
-    title: live ? 'Anulować set?' : 'Usunąć set?',
-    message: msg,
-    confirmLabel: live ? 'Anuluj set' : 'Usuń',
-    cancelLabel: live ? 'Wróć' : undefined,
-    danger: !live,
-  });
+  // trwający set: dymek; zakończony (wynik w historii): duże okno
+  const ok = live
+    ? await showTapConfirm({ title: 'Na pewno anulować set?', confirmLabel: 'Anuluj set', danger: true })
+    : await showAppConfirm({ title: 'Usunąć set?', message: 'Usunąć ten set? Tej operacji nie można cofnąć.', confirmLabel: 'Usuń', danger: true });
   if (!ok) return;
+  if (scorePick) closeScorePick();
 
   // v411: czas anulowanego seta nie wlicza się do czasu meczu (ani do gry, ani do przerw)
   const voidSec = live && m.liveSet ? getLiveSetElapsed(m) : 0;
@@ -16536,7 +16743,7 @@ async function deleteMatchById(id) {
   const m = matches.find(x => x.id === id);
   if (!m || !requireMatchDelete(m)) return;
   const orphanGuests = getRemovableCreatedGuests(m);
-  let msg = 'Usunąć ten mecz? Tej operacji nie można cofnąć.';
+  let msg = MATCH_TRASH_NOTE;
   if (m.status === 'active' && orphanGuests.length) {
     const label = orphanGuests.length === 1
       ? 'Zawodnik-gość utworzony w formularzu zostanie usunięty z listy zawodników'
@@ -16550,6 +16757,7 @@ async function deleteMatchById(id) {
     danger: true,
   });
   if (!ok) return;
+  trashMatches([m]);
   cleanupGuestsForMatch(m);
   skipPersonalAutoForDeleted([m]);
   recordLeagueTombstone('matches', id);
@@ -18785,11 +18993,12 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
 
       <div class="player-detail__hero">
         ${renderAvatarHtml(player.displayName, avatarUrl, 'avatar-lg')}
-        <h2 class="player-detail__name">${escAttr(player.displayName)}${player.isGuest && isAppAdmin() && !isSpectatorReadOnly() && Number(guestRenameId) !== Number(player.id) ? `<button class="guest-rename__pen" data-action="guest-rename-open" data-player-id="${player.id}" type="button" aria-label="Edytuj nazwę gościa">${EDIT_ICON}</button>` : ''}</h2>
+        <h2 class="player-detail__name">${escAttr(player.displayName)}${!isMe && isAppAdmin() && !isSpectatorReadOnly() && Number(guestRenameId) !== Number(player.id) ? `<button class="guest-rename__pen" data-action="guest-rename-open" data-player-id="${player.id}" type="button" aria-label="Zmień imię lub zdjęcie">${EDIT_ICON}</button>` : ''}</h2>
         ${player.isGuest ? '<span class="player-detail__badge">Gość · bez konta</span>' : ''}
         ${renderEntityLiveLink(liveMatch, { profile: true })}
       </div>
       ${renderGuestRenameAdmin(player)}
+      ${renderGuestRequestCard(player)}
 
       ${isMe ? `
         <button class="btn btn--primary btn--full" data-action="player-edit-profile" type="button">
@@ -18816,7 +19025,7 @@ function renderPlayerDetail(playerId, { spectatorBack = false } = {}) {
       ${canDeletePlayer(player) ? (() => {
         const inLive = !!getPlayerLiveMatch(player.id);
         return `
-        <button class="profile-danger-action${inLive ? ' profile-danger-action--disabled' : ''}${adminOnlyClass(player.isGuest && player.createdByPlayerId === userSession.playerId)}" data-action="open-delete-player" data-player-id="${player.id}" type="button"${inLive ? ' disabled title="Zawodnik bierze udział w trwającym meczu"' : ''}>
+        <button class="profile-danger-action${inLive ? ' profile-danger-action--disabled' : ''}${adminOnlyClass(false)}" data-action="open-delete-player" data-player-id="${player.id}" type="button"${inLive ? ' disabled title="Zawodnik bierze udział w trwającym meczu"' : ''}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
           ${player.isGuest ? 'Usuń gościa' : 'Usuń zawodnika'}
         </button>`;
@@ -19306,7 +19515,7 @@ function updateShotBtn() {
   shotBtn.hidden = !show;
   const gal = document.getElementById('shots-btn');
   if (gal) gal.hidden = !show;
-  if (show) scheduleShotHint();
+  if (show) { scheduleShotHint(); scheduleNewsTour(); }
 }
 
 /** Kto przeszedł samouczek przed v387, dostaje raz podpowiedź o aparacie. */
@@ -19318,7 +19527,7 @@ function scheduleShotHint() {
     return; // pełny samouczek i tak pokaże ten krok
   }
   shotHintTimer = setTimeout(() => {
-    if (appTourStep >= 0 || shotBtn?.hidden || notifCenterOpen || document.querySelector('.pick-dialog, #app-confirm')) { shotHintTimer = null; return; }
+    if (!canShowTourHint() || getPlayerLiveMatch(userSession.playerId)) { shotHintTimer = null; return; }
     try { localStorage.setItem(SHOT_HINT_KEY, '1'); } catch (_) {}
     appTourOnly = [
       { ...APP_TOUR_STEPS.find(s => s.target === '#shot-btn'), title: 'Nowość: zrzut ekranu' },
@@ -19840,11 +20049,9 @@ function openShotGallery() {
 
 function shotDeleteConfirm(count) {
   const many = count > 1;
-  return showAppConfirm({
-    title: many ? `Usunąć ${count} ${plCountLabel(count, { one: 'zrzut', few: 'zrzuty', many: 'zrzutów' })}?` : 'Usunąć zrzut?',
-    message: many
-      ? 'Znikną z aplikacji. Te, które zapisano w galerii telefonu, tam zostaną.'
-      : 'Zniknie z aplikacji. Jeśli zapisano go w galerii telefonu, tam zostanie.',
+  return showTapConfirm({
+    title: many ? `Na pewno usunąć ${count} ${plCountLabel(count, { one: 'zrzut', few: 'zrzuty', many: 'zrzutów' })}?` : 'Na pewno usunąć zrzut?',
+    note: many ? 'Te z galerii telefonu zostaną.' : 'Zapisany w galerii telefonu zostanie.',
     confirmLabel: 'Usuń',
     danger: true,
   });
@@ -19984,7 +20191,9 @@ function showToast(message, type = 'info') {
     el.setAttribute('aria-live', 'polite');
     document.body.appendChild(el);
   }
-  el.className = `toast toast--${type} toast--visible`;
+  // v434: komunikat po czynności admina jest fioletowy (świeże dotknięcie fioletowego przycisku)
+  const admin = (type === 'success' || type === 'info') && Date.now() - lastTapAt < 60000 && adminToneFromTap();
+  el.className = `toast toast--${type}${admin ? ' toast--admin' : ''} toast--visible`;
   el.textContent = message;
   // v427: dźwięk do komunikatu — usunięcie (zgniecenie) albo błąd
   if (type === 'success' && /^usunięt|^usunięto|wyczyszczon/i.test(String(message))) sfx(/wyczyszczon/i.test(String(message)) ? 'sweep' : 'crumple');
@@ -20073,6 +20282,7 @@ function healFabBlockingState() {
 const APP_ALERT_META = {
   error: { title: 'Błąd', icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>' },
   warn: { title: 'Uwaga', icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' },
+  admin: { title: 'Wiadomość', icon: MEGAPHONE_ICON.replace('width="18" height="18"', 'width="22" height="22"') },
   bug: { title: 'Zgłoszenie błędu', icon: BUG_ICON.replace('width="18" height="18"', 'width="22" height="22"') },
   info: { title: 'Informacja', icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>' },
 };
@@ -20118,8 +20328,8 @@ function mountAppConfirmOverlay() {
       <button class="app-confirm__backdrop" data-action="app-confirm-cancel" type="button" aria-label="Anuluj"></button>
       <div class="app-confirm__panel" role="alertdialog" aria-modal="true" aria-labelledby="app-confirm-title">
         ${tone === 'referee' ? `<div class="app-confirm__icon">${WHISTLE_ICON}</div>` : ''}
-        <h3 class="app-confirm__title" id="app-confirm-title">${title || 'Potwierdź'}</h3>
-        ${message ? `<p class="app-confirm__message">${message.replace(/\n/g, '<br>')}</p>` : ''}
+        <h3 class="app-confirm__title" id="app-confirm-title">${escAttr(title || 'Potwierdź')}</h3>
+        ${message ? `<p class="app-confirm__message">${escAttr(message).replace(/\n/g, '<br>')}</p>` : ''}
         <div class="app-confirm__actions">
           <button class="btn btn--outline btn--full" data-action="app-confirm-cancel" type="button">${cancelLabel || 'Anuluj'}</button>
           <button class="btn btn--full${danger ? ' btn--danger' : ' btn--primary'}" data-action="app-confirm-ok" type="button">${confirmLabel || 'Tak'}</button>
@@ -20140,11 +20350,11 @@ document.addEventListener('click', e => {
   if (!e.target.closest?.('[data-action="resign-referee"]')) return;
   const m = matches.find(x => x.id === (openMatchId ?? getRefereeTargetMatchId()));
   if (!m || !isMatchActive(m)) return;
-  showAppConfirm({ title: 'Zrezygnować z sędziowania?', message: 'Wynik zostaje taki, jak teraz. Punkty tego seta nie wejdą do statystyk punkt po punkcie.', confirmLabel: 'Zrezygnuj', tone: 'referee' })
+  showTapConfirm({ title: 'Na pewno zrezygnować z sędziowania?', note: 'Wynik zostaje. Ten set nie wejdzie do statystyk punkt po punkcie.', confirmLabel: 'Zrezygnuj', tone: 'referee' })
     .then(ok => { if (ok) void resignRefereeRole(matches.find(x => x.id === m.id)); });
 });
 
-function showAppConfirm({ title, message = '', confirmLabel = 'Tak', cancelLabel = 'Anuluj', danger = false, tone = '' }) {
+function showAppConfirm({ title, message = '', confirmLabel = 'Tak', cancelLabel = 'Anuluj', danger = false, tone = adminToneFromTap() }) {
   return new Promise(resolve => {
     pendingConfirm = { title, message, confirmLabel, cancelLabel, danger, tone, resolve };
     mountAppConfirmOverlay();
@@ -20572,6 +20782,7 @@ function resetAllStatsData() {
   matches = [];
   teams = [];
   signupInvites = [];
+  matchTrash = [];
   plannedSessions = [];
   planNotifications = [];
   pushSubscriptions = {};
@@ -20621,6 +20832,7 @@ async function executeResetStats({ useBiometric = false } = {}) {
       emailInputId: 'reset-confirm-second',
       useBiometric,
     });
+    downloadLeagueBackup(); // v434: kopia przed wyzerowaniem, do „Przywróć z kopii”
     resetAllStatsData();
     saveState({ skipCloudPush: true });
     if (typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured() && BadmintonCloud.getUser()) {
@@ -20732,9 +20944,9 @@ function renderDangerSecondFactorFields(prefix, { provider, cloudUser, bioReady 
 
 // ===== v359: panel admina (tylko konto admina, odblokowanie PIN-em) =====
 const ADMIN_SAFE_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4"/><path d="M12 8v1M12 15v1M8 12h1M15 12h1"/><path d="M6 21v1M18 21v1"/></svg>';
-/** v369: kłódka otwarta / zamknięta; `move` = pałąk właśnie się otwiera albo zamyka. */
+/** v369, v434: kłódka otwarta (pałąk uniesiony, prawa noga wolna) / zamknięta; `move` = pałąk właśnie się otwiera albo zamyka. */
 function renderLockIcon(open, { size = 20, move = false } = {}) {
-  return `<svg class="lock-icon${open ? ' lock-icon--open' : ''}${move ? ' lock-icon--move' : ''}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path class="lock-icon__shackle" d="M8 11V7a4 4 0 018 0v4"/><rect x="5" y="11" width="14" height="10" rx="2"/></svg>`;
+  return `<svg class="lock-icon${open ? ' lock-icon--open' : ''}${move ? ' lock-icon--move' : ''}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path class="lock-icon__shackle" d="${open ? 'M8 11V5.5a4 4 0 0 1 8 0v1.5' : 'M8 11V7a4 4 0 0 1 8 0v4'}"/><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M12 15v2"/></svg>`;
 }
 const LOCK_MOVE_MS = 350;
 let adminUnlockedAt = 0;
@@ -20748,52 +20960,267 @@ function renderPinLockIcon(pinOn) {
 }
 const ADMIN_TRASH_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>';
 
+const ADMIN_DOWN_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>';
+const ADMIN_UP_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 21h14"/></svg>';
+const ADMIN_PEOPLE_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0"/><path d="M16 4.8a3.5 3.5 0 010 6.4M18 14.2a6.5 6.5 0 013.5 5.8"/></svg>';
+const ADMIN_BACK_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>';
+
+function renderAdminRow(action, icon, label, count = null) {
+  return `<button class="admin-action" data-action="${action}" type="button">${icon}<span class="admin-action__label">${label}</span>${count ? `<span class="admin-action__count">${count}</span>` : ''}</button>`;
+}
+
+function renderAdminGroup(title, rows) {
+  return `<div class="admin-group"><h4 class="admin-group__title">${title}</h4>${rows.join('')}</div>`;
+}
+
+/* ===== v434: kłódka admina =====
+   Fioletowe funkcje widać zawsze; działają dopiero po odblokowaniu PIN-em. To zabezpieczenie w aplikacji
+   (ktoś z Twoim telefonem w ręku), a nie w bazie. Odblokowanie żyje tylko w pamięci: znika po zamknięciu
+   aplikacji, wylogowaniu, kłódce albo 15 minutach bez dotknięcia ekranu. */
+const ADMIN_IDLE_MS = 15 * 60 * 1000;
+const ADMIN_PIN_KEY = 'badminton-admin-pin-tries';
+const ADMIN_PIN_MAX = 5;
+const ADMIN_PIN_WAIT_MS = 60 * 1000;
+const ADMIN_GATED = '.admin-only, .admin-card :is(button, select, summary), .guest-rename__pen, .guest-rename button,'
+  + ' .admin-edit-box :is(button, input, label, select, textarea):not([data-action^="close"]):not([data-action="open-match"])';
+let adminMenuOpen = false;
+let adminReturn = null; // { y } — skąd admin przyszedł po odblokowanie
+let adminActiveAt = 0;
+
+function adminPinTries(list) {
+  try {
+    if (list === null) { localStorage.removeItem(ADMIN_PIN_KEY); return []; }
+    if (list) localStorage.setItem(ADMIN_PIN_KEY, JSON.stringify(list.slice(-ADMIN_PIN_MAX)));
+    return JSON.parse(localStorage.getItem(ADMIN_PIN_KEY) || '[]');
+  } catch (_) { return []; }
+}
+
+/** Po 5 złych PIN-ach minuta przerwy. */
+function adminPinWaitSec() {
+  const t = adminPinTries();
+  if (t.length < ADMIN_PIN_MAX) return 0;
+  const left = t[t.length - 1] + ADMIN_PIN_WAIT_MS - Date.now();
+  if (left > 0) return Math.ceil(left / 1000);
+  adminPinTries(null);
+  return 0;
+}
+
+function lockAdminIfIdle() {
+  if (!adminPanelUnlocked || Date.now() - adminActiveAt < ADMIN_IDLE_MS) return;
+  adminPanelUnlocked = false;
+  if (profileOpen) render();
+}
+
+/** true = kłódka zamknięta: prowadzi do PIN-u, a czynność ma się nie wykonać. */
+function adminGate() {
+  lockAdminIfIdle();
+  if (!isAppAdmin() || adminPanelUnlocked) return false;
+  adminReturn = { y: window.scrollY };
+  if (typeof closeScorePick === 'function') closeScorePick();
+  if (notifCenterOpen) closeNotifCenter();
+  profileOpen = true;
+  adminUnlockOpen = true;
+  adminUnlockError = '';
+  render();
+  const panel = document.querySelector('.admin-panel');
+  if (panel) window.scrollTo(0, panel.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.3);
+  requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
+  return true;
+}
+
+function leaveAdminGate() {
+  const back = adminReturn;
+  adminReturn = null;
+  if (!back || !profileOpen) return;
+  profileOpen = false;
+  render();
+  requestAnimationFrame(() => window.scrollTo(0, back.y));
+}
+
+document.addEventListener('pointerdown', () => {
+  lockAdminIfIdle(); // najpierw sprawdzenie, potem nowy czas — powrót po godzinie nie przedłuża odblokowania
+  adminActiveAt = Date.now();
+}, true);
+setInterval(lockAdminIfIdle, 30000);
+
+document.addEventListener('click', e => {
+  if (!isAppAdmin()) return;
+  const el = e.target.closest?.(ADMIN_GATED);
+  if (!el || el.disabled || el.classList.contains('match-page')) return;
+  if (!adminGate()) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+
+function isAdminOnlySeries(seriesId) {
+  return isAppAdmin() && matchPermissionsActive() && !getMatchSeriesMembers(seriesId).some(m => isMatchParticipant(m) || isMatchCreator(m));
+}
+
+/* ===== v434: prośba twórcy gościa o zmianę nazwy albo usunięcie ===== */
+let guestRequestKind = 'rename';
+let guestRequestId = null;
+
+function getGuestRequests() {
+  return planNotifications
+    .filter(n => n.type === 'guest_request' && planPlayerIdEq(n.playerId, userSession.playerId) && !n.bugDoneAt && getPlayer(n.meta?.guestId)?.isGuest)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+function renderGuestRequestCard(player) {
+  if (!player?.isGuest || isAppAdmin() || isSpectatorReadOnly() || !hasAuthAccount()) return '';
+  if (userSession.playerId == null || Number(player.createdByPlayerId) !== Number(userSession.playerId)) return '';
+  const sent = planNotifications.some(n => n.type === 'guest_request' && !n.bugDoneAt
+    && planPlayerIdEq(n.fromPlayerId, userSession.playerId) && Number(n.meta?.guestId) === Number(player.id));
+  return sent
+    ? '<p class="guest-request__sent">Prośba wysłana. Czeka na administratora.</p>'
+    : `<button class="btn btn--outline btn--full" data-action="guest-request-open" data-player-id="${player.id}" type="button">Poproś o zmianę nazwy lub usunięcie</button>`;
+}
+
+function openGuestRequest(id) {
+  const p = getPlayer(id);
+  if (!p?.isGuest) return;
+  guestRequestId = Number(id);
+  const rename = guestRequestKind === 'rename';
+  document.getElementById('bug-report-root')?.remove();
+  const el = document.createElement('div');
+  el.id = 'bug-report-root';
+  el.innerHTML = `
+    <div class="bug-report" role="dialog" aria-label="Prośba do administratora">
+      <div class="bug-report__backdrop" data-action="close-bug-report"></div>
+      <div class="bug-report__sheet">
+        <div class="bug-report__head"><p class="bug-report__title">${EDIT_ICON}<span>Gość: ${escAttr(p.displayName)}</span></p><button type="button" class="score-pick__x" data-action="close-bug-report" aria-label="Zamknij">${CLOSE_ICON}</button></div>
+        <p class="bug-report__note">Prośba trafi do administratora.</p>
+        <div class="guest-request__kinds">
+          <button type="button" class="guest-request__kind${rename ? ' guest-request__kind--on' : ''}" data-action="guest-request-kind" data-kind="rename" aria-pressed="${rename}">Zmień nazwę</button>
+          <button type="button" class="guest-request__kind${rename ? '' : ' guest-request__kind--on'}" data-action="guest-request-kind" data-kind="delete" aria-pressed="${!rename}">Usuń gościa</button>
+        </div>
+        ${rename
+          ? `<input id="guest-request-text" class="bug-report__text guest-request__name" type="text" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" placeholder="Nowa nazwa" autocomplete="off">`
+          : `<textarea id="guest-request-text" class="bug-report__text" maxlength="${BUG_REPORT_MAX}" rows="3" placeholder="Dlaczego? (możesz pominąć)"></textarea>`}
+        <button type="button" class="btn btn--primary btn--full bug-report__send${rename ? ' btn--disabled' : ''}" data-action="guest-request-send"${rename ? ' disabled' : ''}>Wyślij</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  if (rename) setTimeout(() => document.getElementById('guest-request-text')?.focus(), 60);
+}
+
+function sendGuestRequest() {
+  const p = getPlayer(guestRequestId);
+  const me = getCurrentPlayer();
+  const kind = guestRequestKind;
+  const text = (document.getElementById('guest-request-text')?.value || '').trim();
+  if (!p?.isGuest || !me || (kind === 'rename' && !text)) return;
+  if (kind === 'rename') {
+    const err = playerOrTeamNameError(text, 'Podaj nazwę') || (isNameTaken(text, p.id) ? 'Ta nazwa jest już zajęta' : '');
+    if (err) { showToast(err, 'warn'); return; }
+  }
+  const admins = getAdminPlayerIds();
+  if (!admins.length) { appAlert('Nie udało się znaleźć administratora. Spróbuj później.', 'warn'); return; }
+  document.activeElement?.blur?.();
+  closeBugReport();
+  sfx('send');
+  const at = Date.now();
+  queueLeagueNotification({
+    playerIds: admins, type: 'guest_request', fromPlayerId: me.id, dedupeKey: `guest-req-${p.id}-${at}`,
+    meta: { kind, guestId: p.id, guestName: p.displayName, text, at },
+  });
+  showToast('Prośba wysłana do administratora', 'success');
+  render();
+}
+
+/** Zamyka prośbę u wszystkich adminów i mówi proszącemu, co się stało. */
+function closeGuestRequest(n, reply) {
+  const now = Date.now();
+  planNotifications.forEach(x => {
+    if (x.type !== 'guest_request' || Number(x.meta?.guestId) !== Number(n.meta?.guestId) || !planPlayerIdEq(x.fromPlayerId, n.fromPlayerId)) return;
+    x.bugDoneAt = now;
+    if (!isNotifRead(x)) x.readAt = now;
+  });
+  queueLeagueNotification({ playerIds: [n.fromPlayerId], type: 'guest_reply', fromPlayerId: userSession.playerId, dedupeKey: `guest-reply-${n.id}`, meta: { text: reply } });
+}
+
+function guestRequestText(n) {
+  const m = n.meta || {};
+  return m.kind === 'delete' ? `Usunąć gościa „${m.guestName}”?${m.text ? ` Powód: ${m.text}` : ''}` : `Zmienić nazwę „${m.guestName}” na „${m.text}”?`;
+}
+
+function renderAdminRequests() {
+  const list = getGuestRequests();
+  return `
+    <div class="profile-panel sub-screen admin-archive admin-requests">
+      <div class="back-bar"><button class="back-btn" data-action="admin-sub-back" type="button">${ADMIN_BACK_ICON}Profil</button></div>
+      <h2 class="admin-archive__title">${EDIT_ICON}<span>Prośby o gości</span></h2>
+      ${list.length ? list.map(n => `
+        <div class="admin-archive__item">
+          <strong>${escAttr(guestRequestText(n))}</strong>
+          <span class="admin-archive__by">${escAttr(getPlayerName(n.fromPlayerId))} · ${escAttr(formatNotifRelativeTime(n.createdAt))}</span>
+          <div class="admin-archive__btns">
+            ${n.meta?.kind === 'delete'
+              ? `<button class="admin-action admin-action--danger" data-action="admin-person-open" data-player-id="${Number(n.meta.guestId)}" type="button">Otwórz profil</button>`
+              : `<button class="admin-action" data-action="admin-request-rename" data-req-id="${n.id}" type="button">Zmień nazwę</button>`}
+            <button class="admin-action" data-action="admin-request-reject" data-req-id="${n.id}" type="button">Odrzuć</button>
+          </div>
+        </div>`).join('') : '<p class="match-detail__empty">Nie ma próśb.</p>'}
+    </div>`;
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest?.('[data-action^="guest-request-"]');
+  if (!el || el.disabled) return;
+  const a = el.dataset.action;
+  if (a === 'guest-request-open') { guestRequestKind = 'rename'; openGuestRequest(el.dataset.playerId); }
+  else if (a === 'guest-request-kind') { guestRequestKind = el.dataset.kind; openGuestRequest(guestRequestId); }
+  else if (a === 'guest-request-send') sendGuestRequest();
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'guest-request-text' || guestRequestKind !== 'rename') return;
+  const btn = document.querySelector('[data-action="guest-request-send"]');
+  if (btn) { btn.disabled = !e.target.value.trim(); btn.classList.toggle('btn--disabled', btn.disabled); }
+});
+
 function renderAdminPanel() {
   if (!isAppAdmin()) return '';
-  if (!adminPanelUnlocked) {
-    return `
-      <button class="admin-panel admin-panel--locked" data-action="admin-unlock-open" type="button">
-        <span class="admin-panel__icon">${ADMIN_SAFE_ICON}</span>
-        <span class="admin-panel__text">
-          <span class="admin-panel__title">Panel admina</span>
-          <span class="admin-panel__sub">Zablokowany</span>
-        </span>
-        <span class="admin-panel__lock">${renderLockIcon(false)}</span>
-      </button>`;
-  }
+  const todo = getAdminBugReports().length + getGuestRequests().length;
+  const head = `
+      <div class="admin-panel__head">
+        <button class="admin-panel__toggle" data-action="${adminPanelUnlocked ? 'admin-menu-toggle' : 'admin-unlock-open'}" type="button"${adminPanelUnlocked ? ` aria-expanded="${adminMenuOpen}"` : ''}>
+          <span class="admin-panel__icon">${ADMIN_SAFE_ICON}</span>
+          <span class="admin-panel__text">
+            <span class="admin-panel__title">Panel admina</span>
+            <span class="admin-panel__sub">${adminPanelUnlocked ? 'Funkcje admina odblokowane' : 'Funkcje admina zablokowane'}</span>
+          </span>
+          ${todo ? `<span class="admin-action__count" aria-label="Do zrobienia: ${todo}">${todo}</span>` : ''}
+          ${adminPanelUnlocked ? `<svg class="admin-panel__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>` : ''}
+        </button>
+        <button class="admin-panel__relock" data-action="${adminPanelUnlocked ? 'admin-lock' : 'admin-unlock-open'}" type="button" aria-label="${adminPanelUnlocked ? 'Zablokuj funkcje admina' : 'Odblokuj funkcje admina'}">${renderLockIcon(adminPanelUnlocked, { move: adminPanelUnlocked && Date.now() - adminUnlockedAt < LOCK_MOVE_MS })}</button>
+      </div>`;
+  if (!adminPanelUnlocked || !adminMenuOpen) return `<div class="admin-panel admin-panel--closed">${head}</div>`;
   const deletable = players
     .filter(p => p.id !== userSession.playerId && canDeletePlayer(p))
     .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
   const cloudOn = typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured();
   return `
     <div class="admin-panel admin-panel--open">
-      <div class="admin-panel__head">
-        <span class="admin-panel__icon">${ADMIN_SAFE_ICON}</span>
-        <span class="admin-panel__text">
-          <span class="admin-panel__title">Panel admina</span>
-          <span class="admin-panel__sub">Odblokowany</span>
-        </span>
-        <button class="admin-panel__relock" data-action="admin-lock" type="button" aria-label="Zablokuj">${renderLockIcon(true, { move: Date.now() - adminUnlockedAt < LOCK_MOVE_MS })}</button>
+      ${head}
+      ${renderAdminGroup('Zawodnicy', [
+        renderAdminRow('admin-people-open', ADMIN_PEOPLE_ICON, 'Lista kont', players.length),
+        renderAdminRow('admin-msg-open', MEGAPHONE_ICON, 'Wiadomość do wszystkich'),
+        renderAdminRow('admin-requests-open', EDIT_ICON, 'Prośby o gości', getGuestRequests().length),
+        renderAdminRow('admin-bugs-open', BUG_ICON, 'Zgłoszone błędy', getAdminBugReports().length),
+      ])}
+      ${renderAdminGroup('Gry i kopia', [
+        renderAdminRow('admin-trash-open', TRASH_ICON, 'Kosz', getTrashCount()),
+        renderAdminRow('admin-archive-open', ARCHIVE_ICON, 'Archiwum planów', getArchivedPlanningSessions().length),
+        renderAdminRow('admin-venues-open', PLACE_ICON, 'Miejsca gry'),
+        renderAdminRow('admin-backup', ADMIN_DOWN_ICON, 'Pobierz kopię ligi'),
+        renderAdminRow('admin-restore', ADMIN_UP_ICON, 'Przywróć z kopii'),
+      ])}
+      <div class="admin-group">
+        <h4 class="admin-group__title">Usuwanie</h4>
+        ${renderAdminDeletePlayerGroup(deletable)}
+        <button class="admin-action admin-action--danger" data-action="open-reset-stats" type="button">${ADMIN_TRASH_ICON}<span class="admin-action__label">Wyzeruj ligę</span></button>
+        ${cloudOn ? `<button class="admin-action admin-action--danger" data-action="open-delete-account" type="button">${ADMIN_TRASH_ICON}<span class="admin-action__label">Usuń moje konto</span></button>` : ''}
       </div>
-      <button class="admin-action" data-action="admin-backup" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
-        Pobierz kopię ligi
-      </button>
-      <button class="admin-action" data-action="admin-archive-open" type="button">
-        ${ARCHIVE_ICON}
-        Archiwum (${getArchivedPlanningSessions().length})
-      </button>
-      <button class="admin-action" data-action="admin-bugs-open" type="button">
-        ${BUG_ICON}
-        Zgłoszone błędy (${getAdminBugReports().length})
-      </button>
-      ${renderAdminDeletePlayerGroup(deletable)}
-      <button class="admin-action admin-action--danger" data-action="open-reset-stats" type="button">${ADMIN_TRASH_ICON}Wyzeruj ligę (mecze, drużyny, goście)</button>
-      ${cloudOn ? `
-      <button class="admin-action admin-action--danger" data-action="open-delete-account" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        Usuń konto i wszystkie dane
-      </button>` : ''}
     </div>`;
 }
 
@@ -20805,7 +21232,7 @@ function renderAdminDeletePlayerGroup(deletable) {
   const p = adminDeletePickId != null && deletable.some(x => Number(x.id) === Number(adminDeletePickId)) ? getPlayer(adminDeletePickId) : null;
   if (!p) {
     adminDeletePickId = null;
-    return `<div class="admin-panel__group"><button class="admin-action admin-action--danger" data-action="admin-delete-pick-open" type="button">${ADMIN_TRASH_ICON}Usuń zawodnika</button></div>`;
+    return `<button class="admin-action admin-action--danger" data-action="admin-delete-pick-open" type="button">${ADMIN_TRASH_ICON}<span class="admin-action__label">Usuń zawodnika</span></button>`;
   }
   return `
       <div class="admin-panel__group">
@@ -20916,28 +21343,772 @@ function renderAdminUnlockModal() {
 async function executeAdminUnlock(useBiometric) {
   adminUnlockError = '';
   try {
+    const wait = adminPinWaitSec();
+    if (wait && !useBiometric) throw new Error(`Za dużo prób. Spróbuj za ${wait} s`);
     await verifySecurityAction({ pinInputId: 'admin-unlock-pin', useBiometric });
+    adminPinTries(null);
     adminPanelUnlocked = true;
     adminUnlockedAt = Date.now();
+    adminActiveAt = Date.now();
     adminUnlockOpen = false;
+    adminMenuOpen = !adminReturn; // odblokowanie „po drodze” nie rozwija menu
   } catch (err) {
     adminUnlockError = err.message || 'Nieprawidłowy PIN';
+    if (/Nieprawidłowy PIN/.test(adminUnlockError)) adminPinTries((adminPinTries() || []).concat(Date.now()));
   }
   render();
   if (!adminPanelUnlocked) requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
-  else scrollToAdminPanel(); // v423: po odblokowaniu widok sam jedzie do panelu
+  else if (adminReturn) {
+    // v434: widać, jak kłódka się otwiera, i wracamy tam, skąd admin przyszedł
+    showToast('Funkcje admina odblokowane', 'success');
+    setTimeout(leaveAdminGate, 900);
+  } else scrollToAdminPanel(); // v423: po odblokowaniu widok sam jedzie do panelu
 }
 
-function scrollToAdminPanel() {
+function scrollToAdminPanel(delay = 380) {
   requestAnimationFrame(() => setTimeout(() => {
     // scrollIntoView nie przewija przy overflow-x: clip na html/body — liczymy pozycję sami
-    const el = document.querySelector('.admin-panel--open');
+    const el = document.querySelector('.admin-panel');
     if (!el) return;
     const bar = document.querySelector('.top-bar')?.getBoundingClientRect().bottom || 0;
     const top = el.getBoundingClientRect().top + window.scrollY - bar - 12;
     window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-  }, 380)); // po schowaniu klawiatury PIN-u
+  }, delay)); // po schowaniu klawiatury PIN-u
 }
+
+/* ===== v434: kosz meczów i przywracanie z kopii =====
+   Usunięcia (tombstone) są trwałe na wszystkich urządzeniach, więc przywrócony mecz, zawodnik albo drużyna
+   dostaje nowy numer, a mecz pamięta stary w `restoredFrom` — ten sam nie wróci drugi raz. */
+const MATCH_TRASH_MS = 30 * 24 * 60 * 60 * 1000;
+const MATCH_TRASH_MAX = 80;
+const MATCH_TRASH_NOTE = 'Mecz trafi do kosza. Przez 30 dni administrator może go przywrócić.';
+let adminSub = null; // 'people' | 'trash'
+let leagueRestoreBusy = false;
+
+function mergeMatchTrash(local, remote) {
+  const map = new Map();
+  [...(local || []), ...(Array.isArray(remote) ? remote : [])].forEach(t => {
+    if (!t?.id || !t.at) return;
+    const prev = map.get(t.id);
+    if (!prev || (!prev.goneAt && (t.goneAt || t.at > prev.at))) map.set(t.id, t);
+  });
+  const cutoff = Date.now() - MATCH_TRASH_MS;
+  return [...map.values()].filter(t => t.at > cutoff).sort((a, b) => b.at - a.at).slice(0, MATCH_TRASH_MAX);
+}
+
+function getMatchTrash() {
+  matchTrash = mergeMatchTrash(matchTrash, []);
+  return matchTrash.filter(t => !t.goneAt && t.m);
+}
+
+function getTeamTrash() {
+  matchTrash = mergeMatchTrash(matchTrash, []);
+  return matchTrash.filter(t => !t.goneAt && t.team);
+}
+
+function isPlanInTrash(s) {
+  return s.status === 'deleted' && s.deletedAt > Date.now() - MATCH_TRASH_MS && !s.trashGone;
+}
+
+function getPlanTrash() {
+  return plannedSessions.filter(isPlanInTrash).sort((a, b) => b.deletedAt - a.deletedAt);
+}
+
+function getTrashCount() {
+  return getMatchTrash().length + getTeamTrash().length + getPlanTrash().length;
+}
+
+/** Usunięty plan po 30 dniach (albo po opróżnieniu kosza) zostawia tylko ślad, żeby nie wrócił ze starego telefonu. */
+function compactDeletedPlan(s) {
+  if (s.status !== 'deleted' || !s.deletedAt || isPlanInTrash(s) || s.compact) return s;
+  return { id: s.id, token: s.token, status: 'deleted', deletedAt: s.deletedAt, trashGone: s.trashGone || Date.now(), updatedAt: s.updatedAt, scheduledAt: s.scheduledAt, placeId: s.placeId, createdByPlayerId: s.createdByPlayerId, roster: {}, pool: [], compact: true };
+}
+
+function trashPeople(ids) {
+  return [...new Set(ids.map(Number))].map(getPlayer).filter(Boolean).map(p => ({
+    id: p.id, displayName: p.displayName, isGuest: !!p.isGuest, avatarUrl: /^https?:/.test(p.avatarUrl || '') ? p.avatarUrl : null,
+  }));
+}
+
+function trashTeam(team) {
+  const linked = [];
+  matches.forEach(m => ['A', 'B'].forEach(side => {
+    if (Number(m.teamMeta?.[side]?.teamId) === Number(team.id)) linked.push([m.id, side]);
+  }));
+  matchTrash.push({
+    id: `team-${team.id}`, at: Date.now(), by: userSession.playerId ?? null, linked,
+    team: { ...team, avatarUrl: /^https?:/.test(team.avatarUrl || '') ? team.avatarUrl : null }, people: trashPeople(team.playerIds || []),
+  });
+  matchTrash = mergeMatchTrash(matchTrash, []);
+}
+
+/** Mecz bez rozegranego seta nie ma czego odzyskiwać. */
+function hasPlayedSets(m) {
+  return (m?.sets || []).some(s => s.status !== 'live' && ((s.scoreA || 0) || (s.scoreB || 0)));
+}
+
+function trashMatches(list) {
+  const at = Date.now();
+  (list || []).filter(hasPlayedSets).forEach(m => {
+    matchTrash.push({
+      id: Number(m.id), at, by: userSession.playerId ?? null, series: resolveMatchSeriesId(m),
+      m: JSON.parse(JSON.stringify(m)), people: trashPeople([...(m.teamA || []), ...(m.teamB || [])]),
+    });
+  });
+  matchTrash = mergeMatchTrash(matchTrash, []);
+}
+
+/** Zwraca numer zawodnika w obecnej lidze: ten sam, znaleziony po koncie lub imieniu, albo odtworzony. */
+function reviveLeaguePlayer(p, stats) {
+  if (getPlayer(p.id)) return Number(p.id);
+  const name = String(p.displayName || '').trim();
+  const same = (p.authUserId && findPlayerByAuthUserId(p.authUserId))
+    || players.find(x => String(x.displayName || '').trim().toLowerCase() === name.toLowerCase());
+  if (same) return Number(same.id);
+  const dead = isLeagueEntityDeleted('players', p.id);
+  const next = { ...p, id: dead ? nextPlayerId() : Number(p.id), displayName: name || 'Zawodnik' };
+  if (dead) {
+    // konto zostało usunięte — wraca jako gość, z historią meczów
+    next.isGuest = true;
+    ['authUserId', 'personalNotify', 'personalMuted', 'appAdmin', 'pendingClaim'].forEach(k => delete next[k]);
+  }
+  ['spawnedInMatchId', 'guestProvisional'].forEach(k => delete next[k]);
+  players.push(next);
+  touchPlayerUpdated(next);
+  if (stats) stats.players++;
+  return Number(next.id);
+}
+
+function reviveMatch(src, { playerMap, teamMap = new Map(), series = null, endedAt = null }) {
+  const m = normalizeMatch(JSON.parse(JSON.stringify(src)));
+  const oldId = Number(src.id);
+  const pid = id => (id == null ? id : playerMap.get(Number(id)) ?? (getPlayer(id) ? Number(id) : null));
+  m.teamA = (m.teamA || []).map(pid).filter(x => x != null);
+  m.teamB = (m.teamB || []).map(pid).filter(x => x != null);
+  if (!m.teamA.length || !m.teamB.length || !hasPlayedSets(m)) return null;
+  if (isLeagueEntityDeleted('matches', oldId) || matches.some(x => Number(x.id) === oldId)) m.id = nextMatchId();
+  m.restoredFrom = Number(src.restoredFrom || oldId);
+  if (series != null) m.rotationSessionId = Number(series);
+  m.createdByPlayerId = pid(m.createdByPlayerId) ?? null;
+  m.refereePlayerId = null;
+  m.refereeRequestPlayerId = null;
+  ['liveSet', 'serveDuel', 'refereeToken', 'rosterRotationNextMatchId', 'createdGuestIds', 'notifyDeferred'].forEach(k => delete m[k]);
+  ['A', 'B'].forEach(side => {
+    const meta = m.teamMeta?.[side];
+    if (meta?.teamId == null) return;
+    const tid = teamMap.get(Number(meta.teamId)) ?? (getTeam(meta.teamId) ? meta.teamId : null);
+    if (tid == null) delete meta.teamId; else meta.teamId = tid;
+  });
+  m.sets = m.sets.filter(x => x.status !== 'live');
+  if (m.status !== 'finished') {
+    m.status = 'finished';
+    m.finishedAt = m.finishedAt || endedAt || Date.now();
+    if (m.matchClock) m.matchClock = { ...m.matchClock, status: 'stopped', lastTickAt: null };
+  }
+  recalcMatchScores(m);
+  m.result = m.scoreA === m.scoreB ? 'draw' : 'win';
+  m.winnerId = m.result === 'draw' ? null : (getWinningTeamIds(m)?.[0] ?? null);
+  matches.push(m);
+  touchMatchUpdated(m);
+  plannedSessions.forEach(x => {
+    if (Number(x.startedMatchId) !== oldId || Number(m.id) === oldId) return;
+    x.startedMatchId = m.id;
+    touchPlannedSessionUpdated(x);
+  });
+  return m;
+}
+
+function restoreFromTrash(id) {
+  const t = getMatchTrash().find(x => Number(x.id) === Number(id));
+  if (!t) return;
+  const playerMap = new Map((t.people || []).map(p => [Number(p.id), reviveLeaguePlayer(p)]));
+  const m = reviveMatch(t.m, { playerMap, series: t.series, endedAt: t.at });
+  if (!m) { showToast('Nie udało się przywrócić tego meczu', 'error'); return; }
+  skipPersonalAutoForDeleted([m]); // bliscy nie dostaną drugi raz podsumowania dnia
+  markTrashGone(id);
+  saveState({ immediatePush: true });
+  render();
+  showToast('Mecz wrócił do historii', 'success');
+}
+
+function markTrashGone(id) {
+  matchTrash = matchTrash.map(t => (String(t.id) === String(id) ? { id: t.id, at: t.at, goneAt: Date.now() } : t));
+}
+
+function restoreTeamFromTrash(id) {
+  const t = getTeamTrash().find(x => String(x.id) === String(id));
+  if (!t) return;
+  const map = new Map((t.people || []).map(p => [Number(p.id), reviveLeaguePlayer(p)]));
+  const ids = [...new Set((t.team.playerIds || []).map(x => map.get(Number(x))).filter(x => x != null))];
+  if (ids.length < 2) { showToast('Nie udało się przywrócić tej drużyny', 'error'); return; }
+  let team = teams.find(x => samePlayerSet(x.playerIds, ids));
+  if (!team) {
+    team = { ...t.team, id: nextTeamId(), playerIds: ids };
+    teams.push(team);
+    touchTeamUpdated(team);
+  }
+  (t.linked || []).forEach(([mid, side]) => {
+    const m = matches.find(x => Number(x.id) === Number(mid) || Number(x.restoredFrom) === Number(mid));
+    if (!m || m.teamMeta?.[side]?.teamId != null || !samePlayerSet(side === 'A' ? m.teamA : m.teamB, ids)) return;
+    m.teamMeta = { ...m.teamMeta, [side]: { ...m.teamMeta?.[side], teamId: team.id, name: team.name } };
+    touchMatchUpdated(m);
+  });
+  markTrashGone(id);
+  saveState({ immediatePush: true });
+  render();
+  showToast('Drużyna przywrócona', 'success');
+}
+
+/** Usunięcie planu jest trwałe na innych telefonach, więc wraca jako nowy plan z nowym linkiem. */
+function restorePlanFromTrash(id) {
+  const old = getPlanTrash().find(s => String(s.id) === String(id));
+  if (!old) return;
+  const { deletedAt, deletedBy, ...rest } = JSON.parse(JSON.stringify(old));
+  const future = Date.parse(old.scheduledAt) > Date.now();
+  const s = normalizePlannedSession({ ...rest, id: nextPlannedSessionId(), token: crypto.randomUUID(), status: future ? 'open' : 'archived' });
+  plannedSessions.push(s);
+  touchPlannedSessionUpdated(s);
+  old.trashGone = Date.now();
+  touchPlannedSessionUpdated(old);
+  saveState({ immediatePush: true });
+  const people = s.pool.filter(x => !planPlayerIdEq(x, userSession.playerId));
+  if (future && people.length) {
+    queueLeagueNotification({ playerIds: people, type: 'admin_message', fromPlayerId: userSession.playerId, dedupeKey: `plan-back-${s.id}`, meta: { text: `Gra jednak się odbędzie: ${formatPlanWhen(s)}, ${getPlanVenueName(s.placeId)}. Znajdziesz ją w Zaplanowanych.`, at: Date.now() } });
+  }
+  render();
+  showToast(future ? 'Plan wrócił do Zaplanowanych' : 'Termin już minął — plan jest w archiwum', 'success');
+}
+
+function removeFromTrash(kind, id) {
+  if (kind !== 'plan') { markTrashGone(id); return; }
+  const s = plannedSessions.find(x => String(x.id) === String(id));
+  if (!s) return;
+  s.trashGone = Date.now();
+  touchPlannedSessionUpdated(s);
+  plannedSessions = plannedSessions.map(compactDeletedPlan);
+}
+
+async function emptyTrash() {
+  const n = getTrashCount();
+  if (!n) return;
+  const ok = await showAppConfirm({ title: 'Opróżnić kosz?', message: `Na zawsze zniknie ${n} ${plCountLabel(n, { one: 'rzecz', few: 'rzeczy', many: 'rzeczy' })}. Tego nie da się cofnąć.`, confirmLabel: 'Opróżnij', danger: true, tone: 'admin' });
+  if (!ok) return;
+  [...getMatchTrash(), ...getTeamTrash()].forEach(t => markTrashGone(t.id));
+  getPlanTrash().forEach(s => removeFromTrash('plan', s.id));
+  saveState({ immediatePush: true });
+  render();
+  showToast('Kosz opróżniony', 'success');
+}
+
+function renderAdminTrash() {
+  const mt = getMatchTrash();
+  const tt = getTeamTrash();
+  const pt = getPlanTrash();
+  const name = (t, id) => getPlayer(id)?.displayName || t.people?.find(p => Number(p.id) === Number(id))?.displayName || 'Zawodnik';
+  const foot = (at, by) => {
+    const left = Math.max(1, Math.ceil((at + MATCH_TRASH_MS - Date.now()) / 86400000));
+    const who = getPlayer(by)?.displayName;
+    return `<span class="admin-archive__by">Usunięto ${escAttr(formatNotifRelativeTime(at))}${who ? ` · ${escAttr(who)}` : ''} · zostało ${left} ${plCountLabel(left, { one: 'dzień', few: 'dni', many: 'dni' })}</span>`;
+  };
+  const item = (kind, id, title, sub, at, by) => `
+        <div class="admin-archive__item">
+          <strong>${title}</strong>
+          <span>${sub}</span>
+          ${foot(at, by)}
+          <div class="admin-archive__btns">
+            <button class="admin-action" data-action="admin-trash-restore" data-kind="${kind}" data-trash-id="${escAttr(id)}" type="button">Przywróć</button>
+            <button class="admin-action admin-action--danger" data-action="admin-trash-delete" data-kind="${kind}" data-trash-id="${escAttr(id)}" type="button">${ADMIN_TRASH_ICON}Usuń</button>
+          </div>
+        </div>`;
+  const section = (title, rows) => (rows.length ? `<p class="section-label">${title} (${rows.length})</p>${rows.join('')}` : '');
+  const n = mt.length + tt.length + pt.length;
+  return `
+    <div class="profile-panel sub-screen admin-archive admin-trash">
+      <div class="back-bar"><button class="back-btn" data-action="admin-sub-back" type="button">${ADMIN_BACK_ICON}Profil</button></div>
+      <h2 class="admin-archive__title">${TRASH_ICON}<span>Kosz</span></h2>
+      <p class="admin-bugs__hint">Każda rzecz sama znika na zawsze po 30 dniach.</p>
+      ${n ? `<button class="admin-action admin-action--danger" data-action="admin-trash-empty" type="button">${BROOM_ICON}<span class="admin-action__label">Opróżnij kosz</span></button>` : '<p class="match-detail__empty">Kosz jest pusty.</p>'}
+      ${section('Mecze', mt.map(t => {
+        const who = k => (t.m[k] || []).map(id => escAttr(name(t, id))).join(' i ');
+        return item('match', t.id, `${who('teamA')} – ${who('teamB')}`, `${escAttr(formatAdminDate(t.m.date || t.m.createdAt))} · wynik ${Number(t.m.scoreA) || 0}:${Number(t.m.scoreB) || 0}`, t.at, t.by);
+      }))}
+      ${section('Drużyny', tt.map(t => item('team', t.id, escAttr(t.team.name || 'Drużyna'), (t.team.playerIds || []).map(id => escAttr(name(t, id))).join(' i '), t.at, t.by)))}
+      ${section('Zaplanowane gry', pt.map(s => {
+        const w = planDateParts(s);
+        return item('plan', s.id, `${escAttr(w.day)}, ${escAttr(w.time)}`, `${escAttr(getPlanVenueName(s.placeId))}${s.pool?.length ? ` · ${s.pool.map(id => escAttr(getPlayerName(id))).join(', ')}` : ''}`, s.deletedAt, s.deletedBy);
+      }))}
+    </div>`;
+}
+
+/* ===== v434: miejsca gry (tylko admin) ===== */
+let venueEditId = null; // null = formularz nowego miejsca
+
+function cleanVenueText(v, max) {
+  return String(v || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function renderAdminVenues() {
+  const list = getPlanVenues();
+  const ed = venueEditId ? list.find(v => v.id === venueEditId) : null;
+  return `
+    <div class="profile-panel sub-screen admin-archive admin-venues">
+      <div class="back-bar"><button class="back-btn" data-action="admin-sub-back" type="button">${ADMIN_BACK_ICON}Profil</button></div>
+      <h2 class="admin-archive__title">${PLACE_ICON}<span>Miejsca gry</span></h2>
+      <p class="admin-bugs__hint">Te miejsca można wybrać, planując grę.</p>
+      <div class="admin-archive__item">
+        <strong>${ed ? 'Zmień miejsce' : 'Nowe miejsce'}</strong>
+        <input class="profile-card__input" id="venue-name" type="text" maxlength="60" autocomplete="off" placeholder="Nazwa, np. Hala Oliwa" aria-label="Nazwa miejsca" value="${escAttr(ed?.name || '')}">
+        <input class="profile-card__input" id="venue-address" type="text" maxlength="600" autocomplete="off" placeholder="Link z Map Google albo adres" aria-label="Link z Map Google albo adres" value="${escAttr(ed ? ed.mapsUrl || (ed.mapsQuery !== ed.name ? ed.mapsQuery || '' : '') : '')}">
+        <span class="admin-archive__by">W Mapach Google otwórz miejsce, wybierz „Udostępnij” i „Kopiuj link”, a potem wklej go tutaj. Bez linku i adresu mapa poszuka miejsca po nazwie.</span>
+        <div class="admin-archive__btns">
+          ${ed ? '<button class="admin-action" data-action="admin-venue-cancel" type="button">Anuluj</button>' : ''}
+          <button class="admin-action admin-action--danger" data-action="admin-venue-save" type="button">${ed ? 'Zapisz' : 'Dodaj miejsce'}</button>
+        </div>
+      </div>
+      ${list.map(v => `
+        <div class="admin-archive__item">
+          <strong>${escAttr(v.name)}</strong>
+          <span>${v.mapsUrl ? 'Dokładne miejsce z Map Google' : v.mapsQuery && v.mapsQuery !== v.name ? escAttr(v.mapsQuery) : 'Mapa szuka po nazwie'}</span>
+          <div class="admin-archive__btns">
+            <button class="admin-action" data-action="admin-venue-map" data-venue-id="${escAttr(v.id)}" type="button">Sprawdź na mapie</button>
+          </div>
+          <div class="admin-archive__btns">
+            <button class="admin-action" data-action="admin-venue-edit" data-venue-id="${escAttr(v.id)}" type="button">Zmień</button>
+            ${list.length > 1 ? `<button class="admin-action admin-action--danger" data-action="admin-venue-delete" data-venue-id="${escAttr(v.id)}" type="button">${ADMIN_TRASH_ICON}Usuń</button>` : ''}
+          </div>
+        </div>`).join('')}
+    </div>`;
+}
+
+function saveVenue(patch) {
+  const prev = getPlanVenue(patch.id) || {};
+  venues = [...venues.filter(v => v.id !== patch.id), { id: patch.id, name: prev.name, mapsQuery: prev.mapsQuery, mapsUrl: prev.mapsUrl || null, ...patch, updatedAt: Date.now() }];
+  saveState({ immediatePush: true });
+}
+
+function submitVenue() {
+  const name = cleanVenueText(document.getElementById('venue-name')?.value, 60);
+  const typed = document.getElementById('venue-address')?.value || '';
+  const mapsUrl = parseMapsLink(typed);
+  if (!mapsUrl && /https?:|www\./i.test(typed)) { showToast('To nie jest link z Map Google', 'warn'); return; }
+  const address = mapsUrl ? '' : cleanVenueText(typed, 120);
+  if (!name) { showToast('Wpisz nazwę miejsca', 'warn'); return; }
+  if (getPlanVenues().some(v => v.id !== venueEditId && v.name.toLowerCase() === name.toLowerCase())) { showToast('To miejsce już jest na liście', 'warn'); return; }
+  const edit = venueEditId;
+  saveVenue({ id: edit || `v-${crypto.randomUUID().slice(0, 8)}`, name, mapsQuery: address || name, mapsUrl: mapsUrl || null, deletedAt: null });
+  venueEditId = null;
+  render();
+  showToast(edit ? 'Zapisano miejsce' : 'Dodano miejsce', 'success');
+}
+
+/* ===== v434: łączenie dwóch gości ===== */
+function mergeGuests(keepId, dropId) {
+  const keep = getPlayer(keepId);
+  const drop = getPlayer(dropId);
+  if (!isAppAdmin() || !keep?.isGuest || !drop?.isGuest || Number(keepId) === Number(dropId)) return { ok: false, error: 'Wybierz drugiego gościa' };
+  if (getPlayerLiveMatch(keep.id) || getPlayerLiveMatch(drop.id)) return { ok: false, error: 'Jeden z gości gra teraz mecz. Spróbuj po meczu' };
+  const both = matches.filter(m => getMatchPlayerIds(m).map(Number).includes(Number(keep.id)) && getMatchPlayerIds(m).map(Number).includes(Number(drop.id)));
+  if (both.length) return { ok: false, error: `Ci goście grali razem w jednym meczu (${formatAdminDate(both[0].date)}), więc to dwie różne osoby` };
+  if (!keep.avatarUrl && drop.avatarUrl) keep.avatarUrl = drop.avatarUrl;
+  if (keep.createdByPlayerId == null) keep.createdByPlayerId = drop.createdByPlayerId;
+  touchPlayerUpdated(keep);
+  reassignPlayerIdEverywhere(drop.id, keep.id);
+  recordLeagueTombstone('players', drop.id);
+  players = players.filter(p => Number(p.id) !== Number(drop.id));
+  saveState({ immediatePush: true, forceLeaguePush: true });
+  return { ok: true };
+}
+
+function renderGuestMergeBlock(player) {
+  const others = players.filter(p => p.isGuest && Number(p.id) !== Number(player.id)).sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  if (!others.length) return '';
+  return `
+      <details class="player-detail__guest-repair">
+        <summary class="player-detail__guest-repair-summary">Dodany dwa razy? Połącz z innym gościem</summary>
+        <p class="profile-card__desc">Mecze wybranego gościa przejdą na „${escAttr(player.displayName)}”, a tamten zniknie z listy.</p>
+        <select class="profile-card__input" data-guest-pair-select aria-label="Drugi gość">
+          <option value="">Wybierz gościa…</option>
+          ${others.map(p => `<option value="${p.id}">${escAttr(p.displayName)}</option>`).join('')}
+        </select>
+        <button class="btn btn--secondary btn--full" data-action="admin-guest-pair" data-player-id="${player.id}" type="button">Połącz gości</button>
+      </details>`;
+}
+
+/* ===== v434: admin zmienia imię i zdjęcie zawodnika ===== */
+function pickPlayerPhotoAsAdmin(id) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    if (!file?.type.startsWith('image/')) return;
+    try {
+      const url = await prepareAvatarFromFile(file);
+      if (url) setPlayerPhotoAsAdmin(id, url);
+    } catch (_) { appAlert('Nie udało się dodać zdjęcia. Spróbuj innego pliku.'); }
+  });
+  input.click();
+}
+
+function setPlayerPhotoAsAdmin(id, url) {
+  if (!isAppAdmin() || !adminPanelUnlocked || !setPlayerAvatarUrl(id, url)) return;
+  saveState({ immediatePush: true });
+  tellPlayerAboutAdminChange(id, url ? 'Administrator zmienił Twoje zdjęcie. Możesz ustawić inne w profilu.' : 'Administrator usunął Twoje zdjęcie. Możesz ustawić inne w profilu.');
+  render();
+  showToast(url ? 'Zmieniono zdjęcie' : 'Zdjęcie zdjęte z profilu', 'success');
+}
+
+function tellPlayerAboutAdminChange(id, text) {
+  if (getPlayer(id)?.isGuest || planPlayerIdEq(id, userSession.playerId)) return;
+  queueLeagueNotification({ playerIds: [id], type: 'admin_message', fromPlayerId: userSession.playerId, dedupeKey: `admin-change-${id}-${Date.now()}`, meta: { text, at: Date.now() } });
+}
+
+/* ===== v434: rozłączanie serii ===== */
+function unlinkMatchesFromSeries(ids) {
+  const out = new Set(ids.map(Number));
+  const picked = matches.filter(m => out.has(Number(m.id)) && resolveMatchSeriesId(m) != null);
+  if (!picked.length) return false;
+  const series = new Map();
+  picked.forEach(m => { const sid = resolveMatchSeriesId(m); if (!series.has(sid)) series.set(sid, getMatchSeriesMembers(sid)); });
+  if ([...series.values()].flat().some(m => m.status === 'active')) {
+    showToast('Najpierw zakończ mecz z tej serii', 'warn');
+    return false;
+  }
+  const clear = m => {
+    ['rotationSessionId', 'rotationFromMatchId', 'rosterRotationNextMatchId'].forEach(k => delete m[k]);
+    touchMatchUpdated(m);
+  };
+  series.forEach((members, sid) => {
+    const rest = members.filter(m => !out.has(Number(m.id)));
+    if (rest.length < 2) { members.forEach(clear); return; }
+    // zostaje krótsza seria; gdy odpadł jej pierwszy mecz, nowym początkiem jest najstarszy z pozostałych
+    const root = out.has(sid) || !rest.some(m => Number(m.id) === sid)
+      ? Number([...rest].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0].id) : sid;
+    members.filter(m => out.has(Number(m.id))).forEach(clear);
+    rest.forEach(m => {
+      m.rotationSessionId = root;
+      if (out.has(Number(m.rotationFromMatchId))) delete m.rotationFromMatchId;
+      if (out.has(Number(m.rosterRotationNextMatchId))) delete m.rosterRotationNextMatchId;
+      touchMatchUpdated(m);
+    });
+  });
+  saveState({ immediatePush: true });
+  return true;
+}
+
+async function askUnlinkSeries(ids) {
+  const ok = await showTapConfirm({ title: 'Na pewno rozłączyć?', note: 'Mecze i wyniki zostają.', confirmLabel: 'Rozłącz' });
+  if (!ok || !unlinkMatchesFromSeries(ids)) return;
+  exitMatchListSelectMode();
+  ctxTarget = null;
+  render();
+  showToast('Rozłączono serię', 'success');
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest?.('[data-action="match-list-select-unlink"], [data-action="ctx-unlink-series"], [data-action="admin-guest-pair"], [data-action="admin-photo-set"], [data-action="admin-photo-remove"]');
+  if (!el || el.disabled) return;
+  const a = el.dataset.action;
+  if (a === 'match-list-select-unlink') void askUnlinkSeries([...matchListSelectedIds]);
+  else if (a === 'ctx-unlink-series') {
+    if (canManageMatchSeries(Number(el.dataset.seriesId))) void askUnlinkSeries(getMatchSeriesMembers(el.dataset.seriesId).map(m => m.id));
+  } else if (!isAppAdmin() || !adminPanelUnlocked) return;
+  else if (a === 'admin-photo-set') pickPlayerPhotoAsAdmin(Number(el.dataset.playerId));
+  else if (a === 'admin-photo-remove') {
+    const id = Number(el.dataset.playerId);
+    void showTapConfirm({ title: 'Na pewno usunąć zdjęcie?', confirmLabel: 'Usuń', danger: true }).then(ok => { if (ok) setPlayerPhotoAsAdmin(id, null); });
+  } else if (a === 'admin-guest-pair') {
+    const keep = getPlayer(Number(el.dataset.playerId));
+    const drop = getPlayer(Number(el.closest('details')?.querySelector('[data-guest-pair-select]')?.value));
+    if (!keep || !drop) { showToast('Wybierz gościa', 'warn'); return; }
+    void showAppConfirm({ title: 'Połączyć gości?', message: `Mecze gościa „${drop.displayName}” przejdą na „${keep.displayName}”. Gość „${drop.displayName}” zniknie. Tego nie da się cofnąć.`, confirmLabel: 'Połącz', tone: 'admin' }).then(ok => {
+      if (!ok) return;
+      const res = mergeGuests(keep.id, drop.id);
+      if (!res.ok) { appAlert(res.error, 'warn'); return; }
+      render();
+      showToast('Goście połączeni', 'success');
+    });
+  }
+});
+
+function formatAdminDate(v) {
+  const d = new Date(typeof v === 'string' ? `${v.slice(0, 10)}T12:00:00` : v);
+  return Number.isNaN(d.getTime()) ? '–' : d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+/** Lista kont: kto ma konto, kto jest gościem i do kogo dochodzą powiadomienia na telefon. */
+function renderAdminPeople() {
+  const last = new Map();
+  matches.forEach(m => [...(m.teamA || []), ...(m.teamB || [])].forEach(id => {
+    const k = Number(id);
+    if (!last.has(k) || String(m.date || '') > last.get(k)) last.set(k, String(m.date || ''));
+  }));
+  const sorted = [...players].sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  const accounts = sorted.filter(p => !p.isGuest);
+  const guests = sorted.filter(p => p.isGuest);
+  const hasPush = p => !!(pushSubscriptions[String(p.id)]?.subscription?.endpoint || pushSubscriptions[String(p.id)]?.endpoint);
+  const row = p => `
+        <button type="button" class="admin-person" data-action="admin-person-open" data-player-id="${p.id}">
+          ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}
+          <span class="admin-person__text">
+            <strong>${escAttr(p.displayName)}</strong>
+            <small>${last.get(Number(p.id)) ? `Ostatni mecz: ${escAttr(formatAdminDate(last.get(Number(p.id))))}` : 'Jeszcze bez meczu'}</small>
+          </span>
+          ${p.isGuest ? '' : `<span class="admin-person__push${hasPush(p) ? ' admin-person__push--on' : ''}">${hasPush(p) ? 'Powiadomienia: tak' : 'Powiadomienia: nie'}</span>`}
+        </button>`;
+  const on = accounts.filter(hasPush).length;
+  return `
+    <div class="profile-panel sub-screen admin-archive admin-people">
+      <div class="back-bar"><button class="back-btn" data-action="admin-sub-back" type="button">${ADMIN_BACK_ICON}Profil</button></div>
+      <h2 class="admin-archive__title">${ADMIN_PEOPLE_ICON}<span>Lista kont</span></h2>
+      <p class="admin-bugs__hint">Powiadomienia na telefon ma włączone ${on} z ${accounts.length}. Pozostali widzą je po otwarciu aplikacji.</p>
+      <p class="section-label">Z kontem (${accounts.length})</p>
+      ${accounts.map(row).join('')}
+      <p class="section-label">Goście (${guests.length})</p>
+      ${guests.length ? guests.map(row).join('') : '<p class="match-detail__empty">Nie ma gości.</p>'}
+    </div>`;
+}
+
+/** Czego z kopii brakuje w obecnej lidze. Obecnych danych nigdy nie zmienia. */
+function getBackupMissing(data) {
+  const root = m => Number(m.restoredFrom || m.id);
+  const have = new Set(matches.flatMap(m => [Number(m.id), root(m)]));
+  const missMatches = data.matches.filter(m => m?.id && !have.has(Number(m.id)) && !have.has(root(m)) && hasPlayedSets(m)
+    && m.teamA?.length && m.teamB?.length);
+  const names = new Set(players.map(p => String(p.displayName || '').trim().toLowerCase()));
+  const missPlayers = data.players.filter(p => p?.id && !getPlayer(p.id) && !(p.authUserId && findPlayerByAuthUserId(p.authUserId))
+    && !names.has(String(p.displayName || '').trim().toLowerCase()));
+  const missTeams = (data.teams || []).filter(t => t?.id && !getTeam(t.id) && (t.playerIds || []).length >= 2);
+  return { missMatches, missPlayers, missTeams };
+}
+
+function applyLeagueBackup(data) {
+  const { missMatches, missTeams } = getBackupMissing(data);
+  const stats = { players: 0, teams: 0, matches: 0 };
+  const playerMap = new Map(data.players.filter(p => p?.id).map(p => [Number(p.id), reviveLeaguePlayer(p, stats)]));
+  const teamMap = new Map();
+  missTeams.forEach(t => {
+    const ids = t.playerIds.map(id => playerMap.get(Number(id))).filter(x => x != null);
+    if (ids.length < 2) return;
+    const same = teams.find(x => samePlayerSet(x.playerIds, ids));
+    if (same) { teamMap.set(Number(t.id), same.id); return; }
+    const next = { ...t, id: isLeagueEntityDeleted('teams', t.id) ? nextTeamId() : Number(t.id), playerIds: ids, updatedAt: Date.now() };
+    teams.push(next);
+    teamMap.set(Number(t.id), next.id);
+    stats.teams++;
+  });
+  const seriesOf = m => {
+    if (m.rotationSessionId != null) return Number(m.rotationSessionId);
+    return data.matches.some(x => Number(x.rotationSessionId) === Number(m.id) || Number(x.rotationFromMatchId) === Number(m.id)) ? Number(m.id) : null;
+  };
+  missMatches.forEach(src => {
+    const m = reviveMatch(src, { playerMap, teamMap, series: seriesOf(src) });
+    if (!m) return;
+    stats.matches++;
+    markTrashGone(src.id);
+    skipPersonalAutoForDeleted([m]);
+  });
+  saveState({ immediatePush: true });
+  return stats;
+}
+
+function parseLeagueBackup(text) {
+  const data = JSON.parse(text);
+  if (!data || !Array.isArray(data.players) || !Array.isArray(data.matches)) throw new Error('format');
+  return data;
+}
+
+function pickLeagueBackup() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.addEventListener('change', () => { if (input.files?.[0]) void restoreLeagueFromFile(input.files[0]); });
+  input.click();
+}
+
+async function restoreLeagueFromFile(file) {
+  if (!isAppAdmin() || leagueRestoreBusy) return;
+  leagueRestoreBusy = true;
+  try {
+    let data;
+    try { data = parseLeagueBackup(await file.text()); } catch (_) {
+      appAlert('To nie jest kopia ligi z tej aplikacji. Wybierz plik „liga-kopia-….json”.', 'warn');
+      return;
+    }
+    // najpierw najświeższy stan z chmury, żeby nie dopisać czegoś, co już jest
+    try { await BadmintonCloud.catchUp?.(); } catch (_) {}
+    const miss = getBackupMissing(data);
+    const n = [
+      miss.missMatches.length && `${miss.missMatches.length} ${plCountLabel(miss.missMatches.length, { one: 'mecz', few: 'mecze', many: 'meczów' })}`,
+      miss.missPlayers.length && `${miss.missPlayers.length} ${plCountLabel(miss.missPlayers.length, { one: 'zawodnik', few: 'zawodników', many: 'zawodników' })}`,
+      miss.missTeams.length && `${miss.missTeams.length} ${plCountLabel(miss.missTeams.length, { one: 'drużyna', few: 'drużyny', many: 'drużyn' })}`,
+    ].filter(Boolean);
+    if (!n.length) { appAlert('W lidze jest już wszystko, co w tej kopii. Nic nie trzeba przywracać.', 'info'); return; }
+    const ok = await showAppConfirm({
+      title: 'Przywrócić z kopii?',
+      message: `Wróci: ${n.join(', ')}. To, co jest teraz w lidze, zostanie bez zmian. Wrócą także rzeczy usunięte celowo.`,
+      confirmLabel: 'Przywróć',
+    });
+    if (!ok) return;
+    const stats = applyLeagueBackup(data);
+    render();
+    showToast(`Przywrócono: mecze ${stats.matches}, zawodnicy ${stats.players}, drużyny ${stats.teams}`, 'success');
+  } finally {
+    leagueRestoreBusy = false;
+  }
+}
+
+/* ===== v434: wiadomość do wszystkich i odpowiedź na zgłoszenie — okno jak „Zgłoś błąd” ===== */
+const SEND_ICON_SMALL = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h9a7 7 0 017 7v4"/></svg>';
+let adminTextMode = null; // 'message' | 'reply'
+let adminMessageDraft = '';
+
+function getAdminMessageTargets() {
+  return players.filter(p => !p.isGuest && !planPlayerIdEq(p.id, userSession.playerId)).map(p => Number(p.id));
+}
+
+function openAdminText(mode) {
+  adminTextMode = mode;
+  const reply = mode === 'reply';
+  const n = reply ? adminBugsSelected.size : getAdminMessageTargets().length;
+  if (!n) { showToast('Nikt inny nie ma jeszcze konta', 'info'); return; }
+  const text = reply ? 'Naprawione. Dziękuję za zgłoszenie!' : adminMessageDraft;
+  const note = reply
+    ? (n === 1 ? `Odpowiedź dostanie: ${escAttr(getPlayerName(getAdminBugReports().find(x => adminBugsSelected.has(Number(x.id)))?.fromPlayerId))}.` : `Ta sama odpowiedź trafi do autorów ${n} zgłoszeń.`)
+    : `Wiadomość dostaną wszyscy z kontem (${n}) jako powiadomienie.`;
+  document.getElementById('bug-report-root')?.remove();
+  const el = document.createElement('div');
+  el.id = 'bug-report-root';
+  el.innerHTML = `
+    <div class="bug-report bug-report--admin" role="dialog" aria-label="${reply ? 'Odpowiedz na zgłoszenie' : 'Wiadomość do wszystkich'}">
+      <div class="bug-report__backdrop" data-action="close-bug-report"></div>
+      <div class="bug-report__sheet">
+        <div class="bug-report__head"><p class="bug-report__title">${reply ? BUG_ICON : MEGAPHONE_ICON}<span>${reply ? 'Odpowiedz na zgłoszenie' : 'Wiadomość do wszystkich'}</span></p><button type="button" class="score-pick__x" data-action="close-bug-report" aria-label="Zamknij">${CLOSE_ICON}</button></div>
+        <p class="bug-report__note">${note}</p>
+        <textarea id="admin-text" class="bug-report__text" maxlength="${BUG_REPORT_MAX}" rows="4" placeholder="${reply ? 'Twoja odpowiedź' : 'Np. W piątek nie gramy, hala zamknięta.'}">${escAttr(text)}</textarea>
+        <div class="bug-report__meta"><span id="admin-text-count" class="bug-report__count">${text.length}/${BUG_REPORT_MAX}</span></div>
+        <button type="button" class="btn btn--primary btn--full bug-report__send${text.trim() ? '' : ' btn--disabled'}" data-action="admin-text-send"${text.trim() ? '' : ' disabled'}>Wyślij</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  setTimeout(() => document.getElementById('admin-text')?.focus(), 60);
+}
+
+document.addEventListener('input', e => {
+  if (e.target.id !== 'admin-text') return;
+  const v = e.target.value.slice(0, BUG_REPORT_MAX);
+  if (adminTextMode === 'message') adminMessageDraft = v;
+  const c = document.getElementById('admin-text-count');
+  if (c) c.textContent = `${v.length}/${BUG_REPORT_MAX}`;
+  const btn = document.querySelector('[data-action="admin-text-send"]');
+  if (btn) { btn.disabled = !v.trim(); btn.classList.toggle('btn--disabled', !v.trim()); }
+});
+
+async function sendAdminText() {
+  const text = (document.getElementById('admin-text')?.value || '').trim().slice(0, BUG_REPORT_MAX);
+  const me = getCurrentPlayer();
+  if (!text || !me || !isAppAdmin()) return;
+  const at = Date.now();
+  if (adminTextMode === 'message') {
+    const ids = getAdminMessageTargets();
+    const ok = await showTapConfirm({ title: `Wysłać do ${ids.length} ${ids.length === 1 ? 'osoby' : 'osób'}?`, confirmLabel: 'Wyślij', tone: 'admin', sound: 'send' });
+    if (!ok) return;
+    document.activeElement?.blur?.();
+    adminMessageDraft = '';
+    closeBugReport();
+    queueLeagueNotification({ playerIds: ids, type: 'admin_message', fromPlayerId: me.id, dedupeKey: `admin-msg-${at}`, meta: { text, at } });
+    showToast('Wiadomość wysłana', 'success');
+    return;
+  }
+  const reports = getAdminBugReports().filter(n => adminBugsSelected.has(Number(n.id)));
+  document.activeElement?.blur?.();
+  closeBugReport();
+  sfx('send');
+  reports.forEach(n => {
+    n.bugReplyAt = at;
+    if (!isNotifRead(n)) n.readAt = at;
+    queueLeagueNotification({ playerIds: [n.fromPlayerId], type: 'bug_reply', fromPlayerId: me.id, dedupeKey: `bug-reply-${n.id}-${at}`, meta: { text, at, re: String(n.meta?.text || '') } });
+  });
+  adminBugsSelected.clear();
+  saveState({ immediatePush: true });
+  updateHeaderNotifBtn();
+  render();
+  showToast(reports.length > 1 ? 'Wysłano odpowiedzi' : 'Wysłano odpowiedź', 'success');
+}
+
+function openAdminSub(name) {
+  adminSub = name;
+  render();
+  window.scrollTo(0, 0);
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest?.('[data-action^="admin-"]');
+  if (!el || el.disabled || !isAppAdmin() || !adminPanelUnlocked) return;
+  const action = el.dataset.action;
+  if (action === 'admin-people-open') openAdminSub('people');
+  else if (action === 'admin-trash-open') openAdminSub('trash');
+  else if (action === 'admin-requests-open') openAdminSub('requests');
+  else if (action === 'admin-request-rename' || action === 'admin-request-reject') {
+    const n = getGuestRequests().find(x => Number(x.id) === Number(el.dataset.reqId));
+    if (!n) { render(); return; }
+    if (action === 'admin-request-rename') {
+      const res = renamePlayer(Number(n.meta.guestId), n.meta.text);
+      if (!res.ok) { showToast(res.error, 'warn'); return; }
+      closeGuestRequest(n, `Gość „${n.meta.guestName}” nazywa się teraz „${n.meta.text}”.`);
+      showToast('Nazwa zmieniona', 'success');
+    } else {
+      closeGuestRequest(n, `Gość „${n.meta.guestName}” zostaje bez zmian.`);
+      showToast('Prośba odrzucona', 'info');
+    }
+    saveState({ immediatePush: true });
+    render();
+  } else if (action === 'admin-sub-back') { adminSub = null; render(); scrollToAdminPanel(); }
+  else if (action === 'admin-msg-open') openAdminText('message');
+  else if (action === 'admin-bugs-reply') openAdminText('reply');
+  else if (action === 'admin-text-send') void sendAdminText();
+  else if (action === 'admin-restore') pickLeagueBackup();
+  else if (action === 'admin-trash-restore') {
+    const id = el.dataset.trashId;
+    if (el.dataset.kind === 'team') restoreTeamFromTrash(id);
+    else if (el.dataset.kind === 'plan') restorePlanFromTrash(id);
+    else restoreFromTrash(id);
+  } else if (action === 'admin-trash-empty') void emptyTrash();
+  else if (action === 'admin-venues-open') { venueEditId = null; openAdminSub('venues'); }
+  else if (action === 'admin-venue-save') submitVenue();
+  else if (action === 'admin-venue-map') void openPlanVenueMaps(el.dataset.venueId);
+  else if (action === 'admin-venue-cancel') { venueEditId = null; render(); }
+  else if (action === 'admin-venue-edit') { venueEditId = el.dataset.venueId; render(); window.scrollTo(0, 0); }
+  else if (action === 'admin-venue-delete') {
+    const id = el.dataset.venueId;
+    void showTapConfirm({ title: 'Na pewno usunąć miejsce?', note: 'Stare gry zachowają jego nazwę.', confirmLabel: 'Usuń', danger: true }).then(ok => {
+      if (!ok || getPlanVenues().length < 2) return;
+      saveVenue({ id, deletedAt: Date.now() });
+      venueEditId = null;
+      render();
+    });
+  }
+  else if (action === 'admin-trash-delete') {
+    const { trashId: id, kind } = el.dataset;
+    void showTapConfirm({ title: 'Na pewno usunąć na zawsze?', confirmLabel: 'Usuń', danger: true }).then(ok => {
+      if (!ok) return;
+      removeFromTrash(kind, id);
+      saveState({ immediatePush: true });
+      render();
+    });
+  } else if (action === 'admin-person-open') {
+    const id = Number(el.dataset.playerId);
+    profileOpen = false;
+    currentTab = 'players';
+    playersRosterTab = 'players';
+    openMatchId = null;
+    openPlannedSessionId = null;
+    openTeamId = null;
+    openPlayerId = id;
+    render();
+    window.scrollTo(0, 0);
+  }
+});
 
 function downloadLeagueBackup() {
   const data = JSON.stringify(exportLeagueState(), null, 2);
@@ -20964,9 +22135,15 @@ document.addEventListener('click', e => {
     adminUnlockError = '';
     render();
     requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
+  } else if (action === 'admin-menu-toggle') {
+    if (!adminPanelUnlocked) return;
+    adminMenuOpen = !adminMenuOpen;
+    render();
+    if (adminMenuOpen) scrollToAdminPanel(40);
   } else if (action === 'admin-unlock-close') {
     adminUnlockOpen = false;
-    render();
+    if (adminReturn && hasPin()) leaveAdminGate(); // rezygnacja też wraca tam, skąd admin przyszedł
+    else { adminReturn = null; render(); }
   } else if (action === 'admin-unlock-confirm') {
     void executeAdminUnlock(false);
   } else if (action === 'admin-unlock-biometric') {
@@ -21049,7 +22226,7 @@ function renderDeleteAccountModal() {
   const provider = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getAuthProvider() : null;
   const bioReady = cloudUser && hasBiometricEnrolled(cloudUser.id);
   return `
-    <div class="confirm-sheet" data-confirm="delete-account">
+    <div class="confirm-sheet${isAppAdmin() ? ' confirm-sheet--admin' : ''}" data-confirm="delete-account">
       <button class="confirm-sheet__backdrop" data-action="close-delete-account" type="button" aria-label="Anuluj"></button>
       <div class="confirm-sheet__panel">
         <h3 class="confirm-sheet__title">Usunąć konto?</h3>
@@ -21075,11 +22252,11 @@ function renderResetStatsModal() {
   const provider = cloudUser && typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getAuthProvider() : null;
   const bioReady = cloudUser && hasBiometricEnrolled(cloudUser.id);
   return `
-    <div class="confirm-sheet" data-confirm="reset-stats">
+    <div class="confirm-sheet confirm-sheet--admin" data-confirm="reset-stats">
       <button class="confirm-sheet__backdrop" data-action="close-reset-stats" type="button" aria-label="Anuluj"></button>
       <div class="confirm-sheet__panel">
         <h3 class="confirm-sheet__title">Wyczyścić całą ligę?</h3>
-        <p class="confirm-sheet__warn">Usuniemy mecze, drużyny, gości i zaproszenia — <strong>globalnie w chmurze</strong>. Zawodnicy z kontem (zalogowani) zostają. Tej operacji nie można cofnąć.</p>
+        <p class="confirm-sheet__warn">Usuniemy mecze, drużyny, gości i zaproszenia — <strong>globalnie w chmurze</strong>. Zawodnicy z kontem (zalogowani) zostają. Tuż przed wyczyszczeniem pobierze się kopia ligi — z niej można wszystko przywrócić.</p>
         <label class="confirm-sheet__field">
           <span class="confirm-sheet__label">Wpisz <strong>${DANGER_WORD_RESET}</strong>, aby potwierdzić</span>
           <input class="profile-card__input" id="reset-confirm-text" type="text" autocomplete="off" placeholder="${DANGER_WORD_RESET}">
@@ -21291,11 +22468,11 @@ function renderDeleteTeamModal() {
   const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
   const bioReady = !!(cloudUser && hasBiometricEnrolled(cloudUser.id));
   return `
-    <div class="confirm-sheet" data-confirm="delete-team">
+    <div class="confirm-sheet confirm-sheet--admin" data-confirm="delete-team">
       <button class="confirm-sheet__backdrop" data-action="close-delete-team" type="button" aria-label="Anuluj"></button>
       <div class="confirm-sheet__panel">
         <h3 class="confirm-sheet__title">Usunąć drużynę „${escAttr(team.name)}”?</h3>
-        <p class="confirm-sheet__warn">Wszelkie dane drużyny zostaną utracone. Zawodnicy składowi i historia meczów pozostaną — zniknie tylko zapisana drużyna z listy.</p>
+        <p class="confirm-sheet__warn">Zawodnicy i historia meczów zostają. Drużyna trafi na 30 dni do kosza.</p>
         <label class="confirm-sheet__field">
           <span class="confirm-sheet__label">PIN (4 cyfry)</span>
           <input class="profile-card__input pin-input" id="delete-team-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
@@ -21318,13 +22495,13 @@ function renderDeletePlayerModal() {
   const bioReady = !!(cloudUser && hasBiometricEnrolled(cloudUser.id));
   const isGuest = !!player.isGuest;
   return `
-    <div class="confirm-sheet" data-confirm="delete-player">
+    <div class="confirm-sheet confirm-sheet--admin" data-confirm="delete-player">
       <button class="confirm-sheet__backdrop" data-action="close-delete-player" type="button" aria-label="Anuluj"></button>
       <div class="confirm-sheet__panel">
         <h3 class="confirm-sheet__title">Usunąć ${isGuest ? 'gościa' : 'zawodnika'} „${escAttr(player.displayName)}”?</h3>
         <p class="confirm-sheet__warn">${isGuest
-          ? 'Gość zniknie z listy. Mecze z jego udziałem pozostaną w historii.'
-          : 'Zawodnik zniknie z listy. Mecze pozostaną, ale bez tej osoby w składach.'}</p>
+          ? 'Gość zniknie z listy. Jego mecze 1 na 1 trafią na 30 dni do kosza, a z debli zniknie tylko on.'
+          : 'Zawodnik zniknie z listy. Jego mecze 1 na 1 trafią na 30 dni do kosza, a z debli zniknie tylko on.'}</p>
         <label class="confirm-sheet__field">
           <span class="confirm-sheet__label">PIN (4 cyfry)</span>
           <input class="profile-card__input pin-input" id="delete-player-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
@@ -21513,7 +22690,9 @@ async function executeDeletePlayer({ useBiometric = false } = {}) {
         authDeleteFailed = true;
       }
     }
+    const asked = getGuestRequests().filter(n => Number(n.meta?.guestId) === Number(playerId));
     const result = deletePlayerById(playerId);
+    if (result.ok) asked.forEach(n => closeGuestRequest(n, `Gość „${player.displayName}” został usunięty.`));
     if (!result.ok) throw new Error(result.error || 'Nie udało się usunąć zawodnika');
     deletePlayerOpen = false;
     deletePlayerId = null;
@@ -21660,6 +22839,7 @@ function renderProfile() {
 
   if (adminArchiveOpen && adminPanelUnlocked && isAppAdmin()) return renderAdminArchive();
   if (adminBugsOpen && adminPanelUnlocked && isAppAdmin()) return renderAdminBugs();
+  if (adminSub && adminPanelUnlocked && isAppAdmin()) return adminSub === 'trash' ? renderAdminTrash() : adminSub === 'venues' ? renderAdminVenues() : adminSub === 'requests' ? renderAdminRequests() : renderAdminPeople();
 
   return `
     <div class="profile-panel sub-screen">
@@ -22443,8 +23623,10 @@ function renderAuthGateChrome(appEl) {
 
 function render() {
   clearStuckOverlays();
-  if (!profileOpen) { adminPanelUnlocked = false; adminUnlockOpen = false; }
-  if (!adminPanelUnlocked) { adminArchiveOpen = false; adminBugsOpen = false; adminDeletePickId = null; }
+  if (!isAppAdmin()) adminPanelUnlocked = false;
+  if (!profileOpen) { adminMenuOpen = false; adminUnlockOpen = false; adminReturn = null; }
+  if (!adminPanelUnlocked) adminMenuOpen = false;
+  if (!adminPanelUnlocked || !profileOpen) { adminArchiveOpen = false; adminBugsOpen = false; adminSub = null; adminDeletePickId = null; }
   if (planInAppInviteSessionId || planAssignPicker || leagueInAppInviteOpen) {
     const onPlanDetail = currentTab === 'matches' && matchesRosterTab === 'planning' && openPlannedSessionId;
     if (!onPlanDetail) closePlanOverlays();
@@ -22730,7 +23912,7 @@ const APP_TOUR_STEPS = [
     target: '#profile-btn',
     title: 'Twój profil',
     text: 'Zdjęcie, imię, bezpieczeństwo, powiadomienia i dźwięki. Dotknij, żeby zajrzeć.',
-    inside: 'U góry głośniczek ustawia dźwięki i wibracje, a robaczek zgłasza błąd. Niżej ustawisz zdjęcie, PIN i powiadomienia na telefon. W różowej karcie wybierzesz bliskich, którzy dowiedzą się, jak Ci poszło.',
+    inside: 'U góry głośniczek ustawia dźwięki i wibracje, a robaczek zgłasza błąd. Niżej ustawisz zdjęcie, PIN i powiadomienia na telefon. W różowej karcie wybierzesz bliskich, którzy dowiedzą się, jak Ci poszło, albo wyślesz im link do założenia konta.',
   },
   {
     target: '.bottom-nav__item[data-tab="stats"]',
@@ -22754,14 +23936,15 @@ const APP_TOUR_STEPS = [
     tab: 'matches',
     title: 'Nowy mecz',
     text: 'Plusem zakładasz mecz. Dotknij, żeby zobaczyć formularz — w samouczku nic się nie zapisze.',
-    inside: () => (newMatchOpen ? 'Wybierz singiel albo debel i zawodników. Przed setem aplikacja może wylosować serwis. Punkty liczysz plusami na żywo, a pomyłkę cofniesz strzałką. W trakcie meczu ekran nie gaśnie.'
+    inside: () => (newMatchOpen ? 'Wybierz singiel albo debel i zawodników. Przed setem aplikacja może wylosować serwis. Punkty liczysz plusami na żywo, a pomyłkę cofniesz guzikiem „Cofnij punkt”. W trakcie meczu ekran nie gaśnie.'
       : 'Formularz zamknięty. Plus czeka na dole, gdy będziecie gotowi do gry.'),
   },
   {
     target: '.bottom-nav__item[data-tab="players"]',
     title: 'Zawodnicy i drużyny',
     text: 'Gracze, goście i pary deblowe. Dotknij, żeby zajrzeć.',
-    inside: () => (openPlayerId != null ? 'Profil zawodnika: miejsce w rankingu, forma z 5 ostatnich meczów, osiągnięcia i historia. U rywala karta „Ty kontra …” pokaże Wasz bilans.'
+    inside: () => (getPlayer(openPlayerId)?.isGuest && Number(getPlayer(openPlayerId).createdByPlayerId) === Number(userSession.playerId) && !isAppAdmin() ? 'To gość dodany przez Ciebie. Tu poprosisz administratora o zmianę jego nazwy albo usunięcie.'
+      : openPlayerId != null ? 'Profil zawodnika: miejsce w rankingu, forma z 5 ostatnich meczów, osiągnięcia i historia. U rywala karta „Ty kontra …” pokaże Wasz bilans.'
       : openTeamId != null ? 'Profil drużyny: forma, statystyki i wspólne mecze.'
       : playersRosterTab === 'teams' ? 'Pary deblowe z własną nazwą i zdjęciem. Dotknij pary, żeby zobaczyć jej wyniki.'
       : 'Dotknij zawodnika, żeby zobaczyć jego profil. Plusem zaprosisz znajomego albo dodasz gościa bez konta.'),
@@ -22802,6 +23985,53 @@ let appTourSmall = false;
 let appTourWatch = null;
 /** v387: pojedyncza podpowiedź o nowej funkcji (zamiast całego samouczka). */
 let appTourOnly = null;
+
+/* v434: po aktualizacji wracający użytkownik widzi krótki samouczek samych nowości (raz na urządzenie).
+   Przy następnych nowościach: zmień NEWS_ID i kroki. */
+const NEWS_ID = '434';
+const NEWS_KEY = 'badminton-news-seen';
+const NEWS_STEPS = [
+  {
+    target: '#profile-btn',
+    title: 'Nowość: link dla bliskiej osoby',
+    text: 'Ktoś bliski nie ma jeszcze konta? Wyślij mu link z profilu. Dotknij, żeby zobaczyć gdzie.',
+    inside: 'Link jest w różowej karcie „Powiadomienia osobiste”, po jej włączeniu. Gdy ta osoba założy konto, zapytamy Cię, czy ją dodać do bliskich.',
+  },
+  {
+    target: '.bottom-nav__item[data-tab="players"]',
+    onlyIf: () => !isAppAdmin() && players.some(p => p.isGuest && Number(p.createdByPlayerId) === Number(userSession.playerId)),
+    title: 'Nowość: prośby o gości',
+    text: 'Gości usuwa teraz tylko administrator. W profilu swojego gościa wyślesz mu prośbę o zmianę nazwy albo usunięcie.',
+    inside: () => (openPlayerId != null ? 'Jeśli to Twój gość, pod jego nazwą jest guzik z prośbą do administratora.' : 'Dotknij gościa na liście, żeby otworzyć jego profil.'),
+  },
+];
+let newsTimer = null;
+
+function markNewsSeen() {
+  try { localStorage.setItem(NEWS_KEY, NEWS_ID); } catch (_) {}
+}
+
+function canShowTourHint() {
+  return appTourStep < 0 && !shotBtn?.hidden && !notifCenterOpen && !setPlayOpen && !newMatchOpen && !profileOpen && !needsPinSetup()
+    && !document.querySelector('.pick-dialog, #app-confirm, #app-alert, #bug-report-root, #score-pick, .confirm-sheet, .tap-confirm');
+}
+
+/** Nie w trakcie gry: mecz na żywo ważniejszy niż nowości — pokażą się przy następnym spokojnym ekranie. */
+function scheduleNewsTour() {
+  if (newsTimer || appTourStep >= 0) return;
+  try { if (localStorage.getItem(NEWS_KEY) === NEWS_ID) return; } catch (_) { return; }
+  if (!userSession.loggedIn || !hasAuthAccount() || userSession.playerId == null || getSessionRole() !== 'player') return;
+  if (!userSession.tourDoneAt) return; // nowy użytkownik dostanie cały samouczek; finishAppTour oznacza nowości jako znane
+  newsTimer = setTimeout(() => {
+    newsTimer = null;
+    if (!canShowTourHint() || getPlayerLiveMatch(userSession.playerId)) return;
+    markNewsSeen();
+    appTourOnly = NEWS_STEPS.filter(s => !s.onlyIf || s.onlyIf());
+    appTourInside = false;
+    appTourStep = 0;
+    renderAppTour();
+  }, 3000);
+}
 
 function getAppTourSteps() {
   if (appTourOnly) return appTourOnly;
@@ -22859,6 +24089,7 @@ function finishAppTour(completed = false) {
   clearInterval(appTourWatch);
   appTourWatch = null;
   document.getElementById('app-tour')?.remove();
+  if (full) markNewsSeen();
   if (completed && full) {
     if (wasInside) resetTourView('matches');
     sfx('cheer'); // v428: ukończony samouczek brzmi jak zdobyte osiągnięcie
@@ -23264,7 +24495,7 @@ content?.addEventListener('click', async e => {
   if (e.target.closest('[data-action="revoke-referee"]')) {
     const m = openMatchId ? matches.find(x => x.id === openMatchId) : null;
     if (m) {
-      showAppConfirm({ title: 'Usunąć sędziego?', message: `${getRefereeDisplayName(m) || 'Sędzia'} przestanie sędziować ten mecz. Wynik zostaje, ale punkty tego seta nie wejdą do statystyk punkt po punkcie.`, confirmLabel: 'Usuń', danger: true })
+      showTapConfirm({ title: 'Na pewno usunąć sędziego?', note: 'Wynik zostaje. Ten set nie wejdzie do statystyk punkt po punkcie.', confirmLabel: 'Usuń', danger: true })
         .then(ok => { if (ok) revokeRefereeRole(matches.find(x => x.id === m.id)); });
     }
     return;
@@ -24156,6 +25387,7 @@ content?.addEventListener('click', async e => {
   if (e.target.closest('[data-action="open-roster-rotation"]')) {
     const id = parseInt(e.target.closest('[data-action="open-roster-rotation"]').dataset.matchId, 10);
     const m = matches.find(x => x.id === id);
+    if (isAdminOnlyMatchEdit(m) && adminGate()) return;
     openRosterRotationForMatch(m);
     return;
   }
@@ -24895,11 +26127,18 @@ content?.addEventListener('click', async e => {
       return;
     }
     const inSeries = !isMatchArchive(m) && resolveMatchSeriesId(m) != null;
-    const title = isMatchArchive(m) ? 'Zapisać mecz archiwalny?' : inSeries ? 'Zakończyć grę?' : 'Zakończyć mecz?';
+    const title = inSeries ? 'Zakończyć grę?' : 'Zakończyć mecz?';
+    if (isMatchArchive(m)) {
+      void showTapConfirm({ title: 'Na pewno zapisać mecz?', confirmLabel: 'Zapisz' }).then(ok => {
+        const live = ok && matches.find(x => x.id === matchId);
+        if (live && finalizeMatch(live)) render();
+      });
+      return;
+    }
     showAppConfirm({
       title,
-      message: isMatchArchive(m) ? 'Mecz zostanie zapisany w historii.' : inSeries ? 'Koniec serii ze zmianami składów. Wszyscy dostaną podsumowanie całej gry.' : '',
-      confirmLabel: isMatchArchive(m) ? 'Zapisz' : 'Zakończ',
+      message: inSeries ? 'Koniec serii ze zmianami składów. Wszyscy dostaną podsumowanie całej gry.' : '',
+      confirmLabel: 'Zakończ',
     }).then(ok => {
       if (!ok) return;
       const live = matches.find(x => x.id === matchId);
@@ -25811,7 +27050,7 @@ const BACK_OVERLAY_ACTIONS = [
   'match-list-select-cancel', 'notif-list-select-cancel', 'plan-list-select-cancel',
 ];
 const BACK_SCREEN_ACTIONS = [
-  'admin-archive-back', 'admin-bugs-back',
+  'admin-archive-back', 'admin-bugs-back', 'admin-sub-back',
   'spectator-player-back', 'spectator-back-to-match', 'close-match', 'player-back', 'team-back',
   'plan-back', 'stats-back', 'close-login-profile', 'back-to-welcome',
 ];
