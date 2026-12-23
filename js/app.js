@@ -13446,21 +13446,46 @@ function renderMatchTeamEditPanel(m, side) {
     </div>`;
 }
 
+/** v449: kto teraz serwuje. Zwycięzca wymiany serwuje następną; przed pierwszym punktem ten, kto zaczyna seta. */
+function getLiveServer(m) {
+  const ls = m?.liveSet;
+  if (!ls) return null;
+  if (!(ls.scoreA || 0) && !(ls.scoreB || 0)) return ls.firstServer || null;
+  const row = m.sets?.find(s => s.n === ls.n);
+  if (typeof row?.pts === 'string' && row.pts && !row.pbpBad) return row.pts.slice(-1);
+  return ls.lastPt || ls.firstServer || null;
+}
+
+const SERVE_MARK = () => `<span class="set-play__serve-mark">${renderShuttleIcon(22, 'shuttle-icon set-play__shuttle')}</span>`;
+
+/** Przenosi lotkę do strony serwującej bez rysowania widoku od nowa. */
+function updateServeMark(m) {
+  const server = getLiveServer(m);
+  document.querySelectorAll('.set-play__side[data-serve-side]').forEach(el => {
+    const on = el.dataset.serveSide === server;
+    const mark = el.querySelector('.set-play__serve-mark');
+    el.classList.toggle('set-play__side--server', on);
+    if (!on) mark?.remove();
+    else if (!mark) {
+      el.querySelector('.set-play__avatar-wrap')?.insertAdjacentHTML('beforeend', SERVE_MARK());
+      el.querySelector('.set-play__serve-mark')?.classList.add('set-play__serve-mark--in');
+    }
+  });
+}
+
 function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = false } = {}) {
   const meta = getTeamMeta(m, side);
   const ids = side === 'A' ? m.teamA : m.teamB;
   const name = formatTeam(ids, meta, m);
   const score = value !== undefined ? value : (side === 'A' ? m.liveSet?.scoreA : m.liveSet?.scoreB);
-  const isServer = m.liveSet?.firstServer === side;
+  const isServer = getLiveServer(m) === side;
   const scoreReadonly = readonly;
   const plusBtn = plusAction && !scoreReadonly
     ? `<button class="set-play__pt-btn set-play__pt-btn--sm" data-action="${plusAction}" type="button" aria-label="Dodaj punkt — ${name}">+</button>`
     : '';
-  const shuttle = isServer
-    ? `<span class="set-play__serve-mark">${renderShuttleIcon(22, 'shuttle-icon set-play__shuttle')}</span>`
-    : '';
+  const shuttle = isServer ? SERVE_MARK() : '';
   return `
-    <div class="set-play__side set-play__side--${side.toLowerCase()}${isServer ? ' set-play__side--server' : ''}">
+    <div class="set-play__side set-play__side--${side.toLowerCase()}${isServer ? ' set-play__side--server' : ''}" data-serve-side="${side}">
       <div class="set-play__side-head">
         <div class="set-play__avatar-row">
           <div class="set-play__avatar-wrap">
@@ -13702,11 +13727,6 @@ function renderMatchResult(m) {
   return '';
 }
 
-function renderSetRowShuttle(isLive) {
-  const cls = `shuttle-icon set-row__shuttle-icon${isLive ? '' : ' shuttle-icon--muted'}`;
-  return renderShuttleIcon(18, cls);
-}
-
 function getSet1FirstServer(m) {
   const finished = (m.sets || []).find(s => s.n === 1 && s.status !== 'live');
   if (finished?.firstServer) return finished.firstServer;
@@ -13714,6 +13734,7 @@ function getSet1FirstServer(m) {
   return null;
 }
 
+/** Tylko dla starych setów bez zapisanego serwisu: do v448 zaczynano na zmianę. */
 function getAlternatingFirstServer(m, setN) {
   const base = getSet1FirstServer(m);
   if (!base || !setN) return null;
@@ -13726,10 +13747,11 @@ function getSetFirstServer(m, set) {
   return getAlternatingFirstServer(m, set.n);
 }
 
-function assignAlternatingFirstServer(m) {
+/** v449: kolejny set zaczyna zwycięzca poprzedniego (przepisy BWF, 7.6). Wcześniej było na zmianę. */
+function assignNextSetServer(m) {
   if (!m.liveSet || m.liveSet.firstServer) return;
-  const alt = getAlternatingFirstServer(m, m.liveSet.n);
-  if (alt) m.liveSet.firstServer = alt;
+  const prev = (m.sets || []).find(s => s.n === m.liveSet.n - 1 && s.status !== 'live');
+  if (prev && prev.scoreA !== prev.scoreB) m.liveSet.firstServer = prev.scoreA > prev.scoreB ? 'A' : 'B';
 }
 
 function getSetDisplayDuration(m, set) {
@@ -13755,11 +13777,9 @@ function renderSetRow(m, set) {
   const isLive = isSetRowLive(m, set);
   const scoreA = isLive && m.liveSet ? m.liveSet.scoreA : set.scoreA;
   const scoreB = isLive && m.liveSet ? m.liveSet.scoreB : set.scoreB;
-  const firstServer = getSetFirstServer(m, set);
   const draw = scoreA === scoreB;
   const clsA = draw ? 'set-row__pts--draw' : (scoreA > scoreB ? 'set-row__pts--win' : 'set-row__pts--lose');
   const clsB = draw ? 'set-row__pts--draw' : (scoreB > scoreA ? 'set-row__pts--win' : 'set-row__pts--lose');
-  const serve = side => (firstServer === side ? `<span class="set-row__serve">${renderSetRowShuttle(isLive)}</span>` : '');
   const showDur = shouldShowSetDuration(m, set);
   const durSec = showDur ? getSetDisplayDuration(m, set) : null;
   const canCtx = canEditSetScores(m);
@@ -13778,14 +13798,14 @@ function renderSetRow(m, set) {
     <div class="set-row${isLive ? ' set-row--live' : ''}${isLive && m.liveSet?.status === 'paused' ? ' set-row--paused' : ''}${ctxOpen ? ' set-row--ctx' : ''}" data-set-n="${set.n}" data-action="open-set">
       ${ctxOpen ? renderCtxActions('set', m.id, set.n) : ''}
       <div class="set-row__score-side set-row__score-side--a">
-        <span class="set-row__pts ${clsA}">${scoreA}</span>${serve('A')}
+        <span class="set-row__pts ${clsA}">${scoreA}</span>
       </div>
       <div class="set-row__center">
         <span class="set-row__n">Set ${set.n}</span>
         ${subLine}
       </div>
       <div class="set-row__score-side set-row__score-side--b">
-        <span class="set-row__pts ${clsB}">${scoreB}</span>${serve('B')}
+        <span class="set-row__pts ${clsB}">${scoreB}</span>
       </div>
     </div>
   `;
@@ -14310,6 +14330,8 @@ function renderSetSummaryRows(m, set) {
             <strong class="info-match-row__val">${fmtStat(tempo)}</strong>
           </div>`);
   }
+  const starter = getSetFirstServer(m, set);
+  if (starter) rows.push(`<div class="info-match-row"><span>Pierwszy serwis</span><strong class="info-match-row__val">${escAttr(formatTeam(starter === 'A' ? m.teamA : m.teamB, getTeamMeta(m, starter), m))}</strong></div>`);
   if (deuce) rows.push('<div class="info-match-row"><span>Na przewagi</span><strong class="info-match-row__val">Tak</strong></div>');
   const pbp = renderSetPbpRows(m, set);
   return rows.length || pbp ? `<div class="info-match-rows">${rows.join('')}</div>${pbp}` : '';
@@ -15468,6 +15490,7 @@ function adjustLiveScore(m, side, delta) {
     liveRow.scoreA = m.liveSet.scoreA;
     liveRow.scoreB = m.liveSet.scoreB;
   }
+  if (delta > 0) m.liveSet.lastPt = side;
   touchMatchUpdated(m);
   if (delta > 0 && tryAutoFinishLiveSetIfComplete(m)) return;
   // v438: następna wymiana może skończyć seta (lotka setowa) — za każdym razem, także przy kolejnych
@@ -16773,6 +16796,7 @@ function updateSetPlayDOM(m, opts = {}) {
   const ls = m.liveSet;
   if (!ls) return;
   updateLiveScoresDOM(m);
+  updateServeMark(m);
   document.querySelectorAll('[data-shuttle-tag]').forEach(el => { el.outerHTML = renderSetShuttleTag(m, el.dataset.shuttleTag); });
   updateSetPlayClock(m);
   const clockWrap = document.querySelector('.set-play__clock-wrap');
@@ -16954,7 +16978,6 @@ function renderSetDetailOverlay(m, setN) {
   const set = m.sets.find(s => s.n === setN);
   if (!set || set.status === 'live') return '';
   const durSec = getSetDisplayDuration(m, set);
-  const firstServer = getSetFirstServer(m, set);
   const metaA = getTeamMeta(m, 'A');
   const metaB = getTeamMeta(m, 'B');
   const nameA = formatTeam(m.teamA, metaA, m);
@@ -16966,11 +16989,7 @@ function renderSetDetailOverlay(m, setN) {
   const draw = set.scoreA === set.scoreB;
   const clsA = draw ? 'match-card__score-part--draw' : (set.scoreA > set.scoreB ? 'match-card__score-part--win' : 'match-card__score-part--lose');
   const clsB = draw ? 'match-card__score-part--draw' : (set.scoreB > set.scoreA ? 'match-card__score-part--win' : 'match-card__score-part--lose');
-  const serveStack = side => {
-    const mark = firstServer === side
-      ? `<span class="set-play__serve-mark">${renderShuttleIcon(22, 'shuttle-icon set-play__shuttle')}</span>` : '';
-    return `<div class="set-detail__avatar-stack">${renderTeamAvatarsForMatch(m, side, 'avatar-sm')}${mark}</div>`;
-  };
+  const serveStack = side => `<div class="set-detail__avatar-stack">${renderTeamAvatarsForMatch(m, side, 'avatar-sm')}</div>`;
   const setHighlights = getSetHighlightLabels(m, set);
   return `
     <div class="overlay-layer overlay-layer--set-detail">
@@ -26087,6 +26106,11 @@ const APP_TOUR_STEPS = [
       : 'Formularz zamknięty. Plus czeka na dole, gdy będziecie gotowi do gry.'),
   },
   {
+    shuttle: true,
+    title: 'Lotka pokazuje, kto serwuje',
+    text: 'Zasada jest prosta: kto wygrał wymianę, ten serwuje. Lotka przy zdjęciu po każdym punkcie sama przeskakuje do tej strony. Kolejny set zaczyna ten, kto wygrał poprzedni.',
+  },
+  {
     target: '.bottom-nav__item[data-tab="players"]',
     title: 'Zawodnicy i drużyny',
     text: 'Gracze, goście i pary deblowe. Dotknij, żeby zajrzeć.',
@@ -26139,9 +26163,15 @@ let appTourOnly = null;
 
 /* v434: po aktualizacji wracający użytkownik widzi krótki samouczek samych nowości (raz na urządzenie).
    Przy następnych nowościach: zmień NEWS_ID i kroki. */
-const NEWS_ID = '438';
+const NEWS_ID = '449';
 const NEWS_KEY = 'badminton-news-seen';
 const NEWS_STEPS = [
+  {
+    since: 449,
+    shuttle: true,
+    title: 'Nowość: lotka pokazuje, kto serwuje',
+    text: 'Zasada jest prosta: kto wygrał wymianę, ten serwuje. Lotka przy zdjęciu po każdym punkcie sama przeskakuje do tej strony. Kolejny set zaczyna ten, kto wygrał poprzedni.',
+  },
   {
     since: 438,
     target: '#fab',
@@ -26367,6 +26397,7 @@ function renderAppTour() {
     ${visible ? `<button class="app-tour__spot" data-tour="open" type="button" aria-label="Otwórz: ${escAttr(step.title)}"></button>` : ''}
     <div class="app-tour__card${step.welcome ? ' app-tour__card--welcome' : ''}" role="dialog" aria-live="polite" aria-label="${escAttr(step.title)}">
       ${step.welcome ? '<span class="app-tour__hello" aria-hidden="true">🏸</span>' : ''}
+      ${step.shuttle ? `<span class="app-tour__shuttle">${renderShuttleIcon(44, 'shuttle-icon')}</span>` : ''}
       ${step.welcome ? '' : `<button class="app-tour__close" data-tour="skip" type="button" aria-label="Zamknij samouczek">${CLOSE_ICON.replace('width="22" height="22"', 'width="19" height="19"')}</button>`}
       ${fold}
       <p class="app-tour__title">${escAttr(step.title)}</p>
@@ -28164,7 +28195,7 @@ content?.addEventListener('click', async e => {
       render();
     } else {
       beginLiveSet(m);
-      assignAlternatingFirstServer(m);
+      assignNextSetServer(m);
       setPlayOpen = true;
       render();
     }

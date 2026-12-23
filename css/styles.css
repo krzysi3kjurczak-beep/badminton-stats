@@ -7589,11 +7589,6 @@ html, body { overscroll-behavior-x: none; }
     font-size: 1.75rem;
   }
 
-  .set-row__serve .shuttle-icon,
-  .set-row__shuttle-icon {
-    width: 16px;
-    height: 16px;
-  }
 
   .set-row__center {
     min-width: 72px;
@@ -8190,27 +8185,9 @@ html, body { overscroll-behavior-x: none; }
   opacity: 0.92;
 }
 
-.set-row__serve {
-  display: inline-flex;
-  align-items: center;
-  opacity: 0.95;
-  flex-shrink: 0;
-  margin: 0 5px;
-}
 
-.set-row__serve .shuttle-icon,
-.set-row__shuttle-icon {
-  width: 18px;
-  height: 18px;
-}
 
-.set-row__score-side--a .set-row__serve {
-  margin-right: 4px;
-}
 
-.set-row__score-side--b .set-row__serve {
-  margin-left: 4px;
-}
 
 .new-match__save-team {
   display: flex;
@@ -8905,8 +8882,6 @@ html, body { overscroll-behavior-x: none; }
 }
 .match-page .set-row .set-row__pts { font-size: 1.4rem; }
 .match-page .set-row__score-side { gap: 3px; min-width: 0; padding-left: 0; padding-right: 0; }
-.match-page .set-row__serve .shuttle-icon,
-.match-page .set-row__serve svg { width: 12px; height: 12px; }
 .match-page .set-row__center { min-width: 0; }
 .match-page .set-row__dur { font-size: 0.7rem; }
 .app--match-landscape .match-detail__hero .match-detail__date { display: none; }
@@ -8935,7 +8910,6 @@ html, body { overscroll-behavior-x: none; }
 .match-hero__edit { margin: -6px 0 -6px 2px; padding: 6px; opacity: 0.45; }
 .match-hero__edit svg { width: 10px; height: 10px; }
 .match-page .set-row__n { position: relative; }
-.match-page .set-row__serve { position: absolute; top: 50%; transform: translateY(-50%); margin: 0; }
 .match-page .set-row__serve .shuttle-icon { width: 17px; height: 17px; }
 
 /* 2: lotka zachodzi na zdjęcie, nie na ramkę */
@@ -9209,17 +9183,7 @@ html, body { overscroll-behavior-x: none; }
 .match-page__sets-label:has(+ .set-list:empty) { display: none; }
 
 /* ================= v350 ================= */
-/* lotka w kafelku seta: wyśrodkowana pod wynikiem serwującego */
 .match-page .set-row__score-side { position: relative; }
-.match-page .set-row .set-row__serve {
-  position: absolute;
-  left: 50%;
-  right: auto;
-  top: calc(50% + 11px);
-  transform: translateX(-50%);
-  margin: 0;
-  line-height: 0;
-}
 .match-page .set-row .set-row__serve .shuttle-icon { width: 14px; height: 14px; }
 
 /* bieżąca gra w pasku serii */
@@ -10767,3 +10731,9 @@ body.test-mode .top-bar { border-bottom-color: #fbbf24; }
 .match-board--card.match-board--singles:has(.match-board__names--long, .match-board__names--xlong) .match-card__avatars { order: -1; }
 .match-board--card.match-board--singles:has(.match-board__names--long, .match-board__names--xlong) .match-board__names { max-width: 100%; text-align: center; }
 .player-card .player-card__members { max-height: none; height: auto; overflow: visible; display: block; -webkit-line-clamp: unset; line-clamp: unset; overflow-wrap: anywhere; }
+
+/* v449: lotka przeskakuje do strony, która serwuje */
+.set-play__serve-mark--in { animation: serve-mark-in .32s cubic-bezier(.3, 1.5, .5, 1); }
+@keyframes serve-mark-in { from { opacity: 0; transform: translateY(-14px) scale(.6); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .set-play__serve-mark--in { animation: none; } }
+.app-tour__shuttle { display: block; margin: 2px 0 8px; line-height: 0; }
