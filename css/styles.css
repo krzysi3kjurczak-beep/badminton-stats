@@ -10384,7 +10384,9 @@ body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: 
 .match-list-select-bar .shot-tools { justify-content: space-around; }
 .match-list-select-bar .notif-tool { max-width: 110px; line-height: 1.2; text-align: center; }
 /* v428: górny pasek nad formularzem (awatar, dzwonek, aparat klikalne) */
-.app--form-open .top-bar { z-index: 205; }
+/* v432: to samo dla każdego dużego okna (set, serwis, statystyki meczu, zmiana składów) — reguła po samej warstwie */
+#app:not(.app--set-landscape):has(.new-match-layer, .overlay-layer, .match-info-layer) .top-bar { z-index: 205; }
+.notif-center-root { z-index: 240; }
 .stat-box--link { width: 100%; font: inherit; color: inherit; cursor: pointer; }
 .stat-box--link:active { border-color: var(--accent); }
 /* v428: samouczek „w środku” — aplikacja klikalna, dymek przy krawędzi, można go zwinąć */
@@ -10440,3 +10442,15 @@ body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: 
 /* v430: wibracje — osobna szara ramka pod dźwiękami */
 .sound-panel__master--vib { margin: 8px 0 0; }
 .sound-panel__master--vib .sound-panel__title { font-size: 0.92rem; }
+/* v432: punkty z listy, bez guzika „Zakończ set” */
+.set-play__caret { position: absolute; right: 4px; bottom: 4px; color: var(--text-muted); pointer-events: none; }
+.score-pick__void { margin: 14px 0 0; font-size: 0.76rem; line-height: 1.5; text-align: center; color: var(--text-muted); }
+.score-pick__void button { padding: 8px 6px; border: 0; background: none; color: var(--text-secondary); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* v432: po secie — wróć (szary) po lewej, następny set po prawej, składy pod spodem */
+.set-detail__next-row--two .match-actions__rotation { grid-column: 1 / -1; border-color: var(--border-strong); color: var(--text-secondary); }
+.set-detail__next-row--two .match-actions__rotation:active { background: rgba(255, 255, 255, 0.06); }
+/* v432: krzyżyk zamyka samouczek (zamiast „Pomiń”) */
+.app-tour__close { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; background: none; color: var(--text-secondary); cursor: pointer; }
+.app-tour__fold { right: 42px; }
+.app-tour__card:not(.app-tour__card--welcome) .app-tour__title { padding-right: 38px; }
+.app-tour--inside .app-tour__title { padding-right: 78px !important; }

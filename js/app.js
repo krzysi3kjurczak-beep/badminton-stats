@@ -12856,11 +12856,15 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
       <div class="set-play__score-row">
         <label class="set-play__field${scoreReadonly ? ' set-play__field--readonly' : ' set-play__field--pick'}"${scoreReadonly ? '' : ` data-action="open-score-pick" data-side="${side}"`}>
           <input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="${getSetPointsCap(getMatchSetPoints(m))}" value="${score ?? ''}" placeholder="–" inputmode="none" readonly tabindex="-1" aria-label="Punkty — ${name}">
+          ${scoreReadonly ? '' : SCORE_CARET_ICON}
         </label>
         ${plusBtn}
       </div>
     </div>`;
 }
+
+/** v432: strzałka rozwijania — dotknięcie liczby otwiera okno z wynikiem (zastępuje guzik „Zakończ set”). */
+const SCORE_CARET_ICON = '<svg class="set-play__caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>';
 
 /** v392: ołówek przy wyniku — widać, że liczbę można też wpisać (nie tylko dodawać plusem). */
 // v411: bez ołówka — wynik wybiera się z listy
@@ -14240,26 +14244,6 @@ function openFinishedSetDetail(setN, m) {
   editSetN = null;
 }
 
-async function finishLiveSet(m) {
-  if (!m.liveSet) return;
-  syncScoresFromSetForm(m);
-  const ls = m.liveSet;
-  if (ls.scoreA === ls.scoreB) {
-    appAlert('Remis — set musi mieć zwycięzcę. Grajcie dalej!', 'info', 'Jeszcze nie koniec');
-    return;
-  }
-  const setN = ls.n;
-  if (isSetComplete(ls.scoreA, ls.scoreB, getMatchSetPoints(m))) {
-    if (commitLiveSet(m, true)) {
-      openFinishedSetDetail(setN, m);
-      render();
-    }
-    return;
-  }
-  // v411: niepełnego seta się nie zapisuje — wpisz wynik końcowy wg przepisów albo anuluj set
-  openScorePick(m, 'live', null);
-}
-
 /* ===== v411: wybór wyniku seta ściśle wg przepisów (zamiast wpisywania) ===== */
 function isValidFinalSetScore(a, b, target) {
   if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a === b) return false;
@@ -14323,6 +14307,7 @@ function renderScorePick() {
         <button type="button" class="score-pick__clear" data-action="score-pick-clear" aria-label="Wyczyść wybór">${BROOM_ICON}<span>Wyczyść</span></button>
         <button type="button" class="btn btn--primary score-pick__ok" data-action="score-pick-ok">Zatwierdź</button>
       </div>
+      ${s.ctx === 'live' && !isMatchRefereeMode(m) && canEditMatch(m) ? `<p class="score-pick__void">Set niepełny? Anuluj go, żeby nie psuł statystyk. <button type="button" data-action="score-pick-cancel-set">Anuluj set</button></p>` : ''}
     </div>`;
     document.body.appendChild(el);
   }
@@ -14391,6 +14376,13 @@ document.addEventListener('click', e => {
   if (act === 'score-pick-side') { scorePick.active = t.dataset.side; renderScorePick(); return; }
   if (act === 'score-pick-clear') { scorePick.a = null; scorePick.b = null; scorePick.active = 'A'; renderScorePick(); return; }
   if (act === 'score-pick-ok') { confirmScorePick(); return; }
+  if (act === 'score-pick-cancel-set') {
+    const { matchId, setN } = scorePick;
+    const m = matches.find(x => x.id === matchId);
+    closeScorePick();
+    if (m?.liveSet && requireMatchEdit(m)) void deleteSetFromMatch(m, setN);
+    return;
+  }
   if (act === 'score-pick-num') {
     const v = Number(t.dataset.v);
     const key = scorePick.active === 'A' ? 'a' : 'b';
@@ -16071,21 +16063,7 @@ function updateSetPlayDOM(m, opts = {}) {
       if (wantsPause !== hasResume) ctl.outerHTML = ctlHtml;
     }
   }
-  const mainBtn = document.querySelector('[data-action="finish-live-set"]');
-  if (mainBtn) mainBtn.hidden = false;
-  syncFinishSetTieState(ls);
   if (!opts.scoresOnly) scheduleMatchFaceFit();
-}
-
-/** v344: przy remisie przycisk jest tylko przygaszony — wyjaśnienie dopiero po dotknięciu (finishLiveSet). */
-function isLiveSetTie(ls) {
-  return !!ls && Number(ls.scoreA) === Number(ls.scoreB);
-}
-
-function syncFinishSetTieState(ls) {
-  const btn = document.querySelector('[data-action="finish-live-set"]');
-  if (!btn || !ls) return;
-  btn.classList.toggle('set-play__save--tie', isLiveSetTie(ls));
 }
 
 function renderServePickerChoice(m, side) {
@@ -16154,9 +16132,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
         <div class="set-play__tools">
           <button class="set-play__tool" data-action="live-undo-point" type="button">${LIVE_UNDO_ICON}<span>Cofnij punkt</span></button>
           <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść</span></button>
-        </div>
-        <button class="btn btn--primary btn--full set-play__save${refereeMode ? ' btn--referee' : ''}${isLiveSetTie(ls) ? ' set-play__save--tie' : ''}" data-action="finish-live-set" type="button">Zakończ set</button>
-        ${refereeMode ? '' : `<button class="set-play__cancel" data-action="delete-set" data-set-n="${ls.n}" type="button" aria-label="Anuluj set">${CANCEL_SET_ICON} Anuluj set</button>`}`}`;
+        </div>`}`;
 }
 
 function renderSetPlayOverlay(m) {
@@ -16259,7 +16235,7 @@ function renderSetDetailOverlay(m, setN) {
     <div class="overlay-layer overlay-layer--set-detail">
       <div class="detail-overlay-shell">
         <div class="match-info-glass match-info-glass--panel set-detail-glass">
-          <button class="match-info-glass__close set-detail-glass__close" data-action="close-set-play" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
+          ${canStartNextSetFromDetail(m, set) ? '' : `<button class="match-info-glass__close set-detail-glass__close" data-action="close-set-play" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>`}
           <div class="match-info-glass__header set-detail-glass__header">
             <p class="set-detail-glass__title">Set ${set.n}</p>
             <div class="match-info-glass__scoreboard set-detail-face${m.teamA.length < 2 ? ' set-detail-face--singles' : ''}">
@@ -16285,8 +16261,9 @@ function renderSetDetailOverlay(m, setN) {
         ${canStartNextSetFromDetail(m, set) ? (() => {
           const rot = isDoublesMatch(m) ? renderRosterRotationBtn(m) : '';
           return `
-        <div class="set-detail__next-row${rot ? ' set-detail__next-row--two' : ''}">
-          <button class="btn btn--primary btn--full set-detail__next-set" data-action="play-set" type="button">Rozpocznij set ${set.n + 1}</button>
+        <div class="set-detail__next-row set-detail__next-row--two">
+          <button class="btn btn--secondary set-detail__back" data-action="close-set-play" type="button">Wróć do meczu</button>
+          <button class="btn btn--primary set-detail__next-set" data-action="play-set" type="button">Rozpocznij set ${set.n + 1}</button>
           ${rot}
         </div>`;
         })() : ''}
@@ -21640,8 +21617,6 @@ function updateAppChrome() {
   document.getElementById('app')?.classList.toggle('app--ranking', currentTab === 'stats' && statsSubView === 'players' && !profileOpen);
   restoreStatsPage();
   document.getElementById('app')?.classList.toggle('app--nav-elevated', shouldElevateBottomNav());
-  // v428: formularz zasłaniał przezroczystą warstwą górny pasek — awatar, dzwonek i aparat nie reagowały
-  document.getElementById('app')?.classList.toggle('app--form-open', !profileOpen && (newMatchOpen || newPlannedOpen || planEditOpen || newTeamOpen));
   updateInstallBanner();
   scheduleShotSuggest();
   void syncWakeLock();
@@ -22611,7 +22586,7 @@ const APP_TOUR_STEPS = [
     inside: () => (statsSubView === 'global' ? 'Liczby całej ligi. Kafelek „Zawodników” przenosi do listy graczy, a na górze zmienisz singiel, debel i sezon.'
       : statsSubView === 'players' ? 'Trzy pierwsze miejsca mają złotą, srebrną i brązową obwódkę. Dotknij zawodnika, żeby zobaczyć jego profil.'
       : statsSubView === 'h2h' ? 'Wybierz dwie osoby albo dwie drużyny i sprawdź, kto częściej wygrywa.'
-      : 'Wejdź w dowolną kartę: globalne, rankingi albo konfrontację. Na początku miesiąca dostaniesz też podsumowanie poprzedniego.'),
+      : 'Wejdź w dowolną kartę: globalne, rankingi albo konfrontację. Ostatniego dnia miesiąca dostaniesz też jego podsumowanie.'),
   },
   {
     target: '.bottom-nav__item[data-tab="matches"]',
@@ -22795,7 +22770,6 @@ function renderAppTour() {
       <div class="app-tour__foot">
         <div class="app-tour__dots">${dots}</div>
         <div class="app-tour__btns">
-          ${last ? '' : '<button class="app-tour__skip" data-tour="skip" type="button">Pomiń</button>'}
           ${appTourStep > 0 || appTourInside ? '<button class="btn btn--outline app-tour__btn" data-tour="back" type="button">Wstecz</button>' : ''}
           <button class="btn btn--primary app-tour__btn" data-tour="next" type="button">${last ? 'Gotowe' : 'Dalej'}</button>
         </div>
@@ -22807,6 +22781,7 @@ function renderAppTour() {
     ${visible ? `<button class="app-tour__spot" data-tour="open" type="button" aria-label="Otwórz: ${escAttr(step.title)}"></button>` : ''}
     <div class="app-tour__card${step.welcome ? ' app-tour__card--welcome' : ''}" role="dialog" aria-live="polite" aria-label="${escAttr(step.title)}">
       ${step.welcome ? '<span class="app-tour__hello" aria-hidden="true">🏸</span>' : ''}
+      ${step.welcome ? '' : `<button class="app-tour__close" data-tour="skip" type="button" aria-label="Zamknij samouczek">${CLOSE_ICON.replace('width="22" height="22"', 'width="19" height="19"')}</button>`}
       ${fold}
       <p class="app-tour__title">${escAttr(step.title)}</p>
       <p class="app-tour__text">${escAttr(text)}</p>
@@ -24665,13 +24640,6 @@ content?.addEventListener('click', async e => {
     const m = matches.find(x => x.id === openMatchId);
     if (!m || !requireMatchScore(m)) return;
     undoLastLivePoint(m, e.target.closest('[data-action="score-undo"]').dataset.side);
-    return;
-  }
-
-  if (e.target.closest('[data-action="finish-live-set"]')) {
-    const m = matches.find(x => x.id === openMatchId);
-    if (!m || !requireMatchScore(m)) return;
-    finishLiveSet(m);
     return;
   }
 

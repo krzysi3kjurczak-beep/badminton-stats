@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v431 (23.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v431`; `index.html` → `APP_CACHE_VER = '431'` |
-| **Skrypty** | `js/app.js?v=431`, `js/cloud.js?v=431`, `js/push.js?v=431`, `css/styles.css?v=431` |
+| **Ostatni push** | v432 (23.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v432`; `index.html` → `APP_CACHE_VER = '432'` |
+| **Skrypty** | `js/app.js?v=432`, `js/cloud.js?v=432`, `js/push.js?v=432`, `css/styles.css?v=432` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -860,6 +860,7 @@ matchSeriesExpanded: Set<seriesId>
 | v429 | Galeria: powiększony zrzut przewija się w prawo i w lewo (palec, strzałki, klawisze, `goShotView`), krzyżyk w podglądzie wraca do listy zrzutów; wyrzucanie: płynny świst i miękkie uderzenie zamiast szelestów; start seta (`sfxSetStart`: gwizdek, po nim lotka) gra w chwili ustalenia serwisu (`confirmServeSide`), bez losowania od razu. Panel dźwięków: główny wyłącznik w szarej ramce, nie zmienia grup (tylko wyszarza, nadal klikalne); włączenie grupy włącza główny, wyłączenie grup go nie wyłącza. |
 | v430 | Raport roczny: końcowe miejsca w rankingach (łącznie, singiel, debel, najlepsza drużyna; `computeYearRanks`, zapisane w `meta.ranks`) i słowo na koniec roku (`getYearVerdict`: gratulacje, pocieszenie, zachęta przy `few` — do 5 meczów albo poniżej ćwierci najaktywniejszego). Wibracje: `VIBRATIONS` w `js/sounds.js` (start seta, koniec seta i meczu, losowanie, usuwanie, sukcesy, bliscy, błędy; bez punktów i kliknięć), osobny przełącznik `vib` w okienku głośniczka, niezależny od wyciszenia; w kodzie używaj `BadmintonSounds.vibrate()`, nie `navigator.vibrate`. |
 | v431 | Mocniejsze wibracje (min. 35 ms) i próbka z podpowiedzią przy włączaniu; `syncNavGuards` kasuje wpisy historii „do przodu” (`navTrimForward`) i `overscroll-behavior-x: none` — prawdopodobna przyczyna szarego pasa przy prawej krawędzi (podgląd gestu „do przodu” w Chrome). |
+| v432 | Set bez guzika „Zakończ set”: kończy go plus przy poprawnym wyniku albo okno wyniku (dotknięcie liczby, strzałka `SCORE_CARET_ICON`) → Zatwierdź; „Anuluj set” tylko w tym oknie z krótkim wyjaśnieniem. Po secie: Wróć do meczu / Rozpocznij set N zamiast krzyżyka, Zmień składy pod spodem. Górny pasek klikalny nad każdym dużym oknem (`#app:has(...)`), centrum powiadomień nad oknami (z-index 240). Samouczek: krzyżyk w rogu zamiast „Pomiń”. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |
