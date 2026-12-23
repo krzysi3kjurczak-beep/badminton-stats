@@ -21994,7 +21994,7 @@ const SEARCH_PIN_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="n
 const LOCATE_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></svg>';
 
 let geoPos = null; // { lat, lng, acc, at }
-let placePicker = null; // { ctx, id, view: 'list' | 'search' | 'confirm', q, results, busy, error, chosen, notes }
+let placePicker = null; // { ctx, id, view: 'list' | 'map', q, results, busy, error, name, map, leaflet }
 let placeSearchTimer = null;
 let placeSearchSeq = 0;
 const placeSearchCache = new Map();
@@ -22057,6 +22057,12 @@ async function searchPlaces(q, limit = 7) {
   return list;
 }
 
+let geoDenied = false; // brak zgody dla aplikacji (telefon już o nią nie zapyta) — inaczej wyłączona lokalizacja albo słaby sygnał
+
+function getGeoHelp() {
+  return geoDenied ? 'Aplikacja nie ma zgody na lokalizację. Włącz ją w ustawieniach telefonu' : 'Włącz lokalizację w telefonie i spróbuj jeszcze raz';
+}
+
 function detectPosition({ force = false } = {}) {
   if (!force && geoPos && Date.now() - geoPos.at < GEO_FRESH_MS) return Promise.resolve(geoPos);
   if (!navigator.geolocation) return Promise.resolve(null);
@@ -22064,7 +22070,7 @@ function detectPosition({ force = false } = {}) {
     navigator.geolocation.getCurrentPosition(p => {
       geoPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy || 0, at: Date.now() };
       resolve(geoPos);
-    }, () => resolve(null), { enableHighAccuracy: force, timeout: 10000, maximumAge: force ? 0 : 120000 });
+    }, err => { geoDenied = err?.code === 1; resolve(null); }, { enableHighAccuracy: force, timeout: 10000, maximumAge: force ? 0 : 120000 });
   });
 }
 
@@ -22119,7 +22125,7 @@ async function startPlaceDetection({ force = false } = {}) {
   if (hit) { draft.placeId = hit.v.id; draft.placeDist = hit.d; draft.placeState = 'found'; }
   else if (manual) { // wybrane ręcznie zostaje
     draft.placeState = 'manual';
-    showToast(pos ? 'W pobliżu nie ma zapisanego miejsca' : 'Włącz lokalizację w telefonie', 'info');
+    showToast(pos ? 'W pobliżu nie ma zapisanego miejsca' : getGeoHelp(), pos ? 'info' : 'warn');
   } else {
     draft.placeId = null;
     draft.placeState = pos ? 'far' : 'off';
@@ -22190,19 +22196,25 @@ function getUsualPlaceId() {
 /* ---------- wybór i dodawanie miejsca ---------- */
 
 function openPlacePicker(ctx, id = null, view = 'list') {
-  placePicker = { ctx, id, view, q: '', results: [], busy: false, error: '', chosen: null };
+  placePicker = { ctx, id, view, q: '', results: [], busy: false, error: '', name: '' };
   mountPlacePicker();
-  if (view === 'search') focusPlaceSearch();
+}
+
+/** Mapa w trakcie ruchu kończy jeszcze animację, więc sprzątamy ją chwilę po zamknięciu okna. */
+function dropPlaceMap(p) {
+  const map = p?.leaflet;
+  if (!map) return;
+  map.off();
+  map.stop();
+  setTimeout(() => { try { map.remove(); } catch (_) {} }, 600);
 }
 
 function closePlacePicker() {
   clearTimeout(placeSearchTimer);
+  clearTimeout(placePicker?.addrTimer);
+  dropPlaceMap(placePicker);
   placePicker = null;
   mountPickDialog('');
-}
-
-function focusPlaceSearch() {
-  setTimeout(() => document.getElementById('place-search')?.focus(), 60);
 }
 
 function getPickedPlaceId() {
@@ -22232,7 +22244,7 @@ function renderPlaceList() {
     closeAction: 'place-close',
     emptyText: 'Brak miejsc.',
     cls: ' pick-dialog--places',
-    footer: hasAuthAccount() ? '<button type="button" class="btn btn--outline btn--full place-new" data-action="place-new">+ Nowe miejsce</button>' : '',
+    footer: hasAuthAccount() ? `<button type="button" class="btn btn--full place-new" data-action="place-new">${PLACE_ICON}<span>Dodaj nowe miejsce na mapie</span></button>` : '',
   });
 }
 
@@ -22253,49 +22265,34 @@ function placeDialogShell(title, body, back) {
 function renderPlaceResults() {
   const p = placePicker;
   const q = p.q.trim();
-  if (p.error) return `<p class="match-detail__empty">${escAttr(p.error)}</p>`;
-  if (q.length < 3) return '<p class="place-hint">Zacznij pisać nazwę klubu, hali albo ulicę.</p>';
+  if (q.length < 3) return '';
+  if (p.error) return `<p class="place-hint">${escAttr(p.error)}</p>`;
   if (p.busy) return '<p class="place-hint">Szukam na mapie…</p>';
   const rows = p.results.map((r, i) => `
       <button type="button" class="place-result" data-place-result="${i}">
         <span class="place-field__icon">${PLACE_ICON}</span>
         <span class="place-field__text"><strong>${escAttr(r.name)}</strong>${r.address ? `<small>${escAttr(r.address)}</small>` : ''}</span>
       </button>`).join('');
-  return `${rows || '<p class="place-hint">Nie znalazłem takiego miejsca.</p>'}
-      <button type="button" class="place-here" data-action="place-here">${LOCATE_ICON}<span>Nie ma na liście? Zapisz „${escAttr(cleanVenueText(q, 60))}” tam, gdzie teraz stoisz</span></button>`;
-}
-
-function renderPlaceSearch() {
-  return placeDialogShell(placePicker.ctx === 'admin-move' ? 'Położenie na mapie' : 'Nowe miejsce', `
-        <input class="profile-card__input" id="place-search" type="search" maxlength="60" autocomplete="off" enterkeyhint="search" placeholder="Nazwa klubu lub hali" aria-label="Szukaj miejsca na mapie" value="${escAttr(placePicker.q)}">
-        <div class="place-results" id="place-results">${renderPlaceResults()}</div>
-        <p class="place-credit">Dane mapy © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>`, placePicker.ctx !== 'admin');
-}
-
-function renderPlaceConfirm() {
-  const c = placePicker.chosen;
-  return placeDialogShell('Dodać to miejsce?', `
-        <div class="place-card">
-          <span class="place-field__icon">${PLACE_ICON}</span>
-          <span class="place-field__text"><strong>${escAttr(c.name)}</strong><small>${escAttr(c.address || 'Położenie z telefonu')}</small></span>
-        </div>
-        <a class="place-map-link" href="${escAttr(getVenueMapsUrl(c))}" target="_blank" rel="noopener">Sprawdź w Mapach Google</a>
-        ${areVenueNotesOn() ? `
-        <label class="profile-card__label" for="place-notes">Uwagi, np. kod do wejścia</label>
-        <textarea class="profile-card__input place-notes" id="place-notes" rows="2" maxlength="${MAX_VENUE_NOTES_LEN}" placeholder="Możesz pominąć. Widzą je tylko zalogowani."></textarea>` : ''}
-        <p class="place-hint">Po zapisaniu zmieni je tylko administrator.</p>
-        <button type="button" class="btn btn--primary btn--full" data-action="place-save">Zapisz miejsce</button>`, true);
+  const own = p.ctx === 'admin-move' ? '' : `
+      <button type="button" class="place-result place-result--own" data-action="place-own">
+        <span class="place-field__icon">${PLACE_ICON}</span>
+        <span class="place-field__text"><strong>Dodaj „${escAttr(cleanVenueText(q, 60))}”</strong><small>Sam wskażesz punkt na mapie</small></span>
+      </button>`;
+  return `${rows || '<p class="place-hint">Nie ma tego na mapie.</p>'}${own}`;
 }
 
 function mountPlacePicker() {
   if (!placePicker) { mountPickDialog(''); return; }
   if (placePicker.view === 'map') { mountPickDialog(renderVenueMap()); void startVenueMap(); return; }
-  mountPickDialog(placePicker.view === 'search' ? renderPlaceSearch() : placePicker.view === 'confirm' ? renderPlaceConfirm() : renderPlaceList());
+  mountPickDialog(renderPlaceList());
 }
 
 function updatePlaceResults() {
   const el = document.getElementById('place-results');
-  if (el && placePicker) el.innerHTML = renderPlaceResults();
+  if (!el || !placePicker) return;
+  const html = renderPlaceResults();
+  el.innerHTML = html;
+  el.hidden = !html;
 }
 
 function applyPlacePick(placeId) {
@@ -22324,58 +22321,68 @@ function applyPlacePick(placeId) {
   } else render();
 }
 
+/** v443: wynik wyszukiwania przenosi pinezkę na mapie i podpowiada nazwę; zapis dopiero guzikiem. */
 function choosePlaceCandidate(c) {
   const p = placePicker;
-  if (p.ctx === 'admin-move') {
-    // v442: wynik wyszukiwania to dopiero propozycja — pinezkę poprawia się i zapisuje na mapie
-    p.map = { lat: c.lat, lng: c.lng, address: c.address, addrAt: { lat: c.lat, lng: c.lng }, moved: true, gps: !!c.gps };
-    p.view = 'map';
-    mountPlacePicker();
-    return;
-  }
-  const same = getPlanVenues().find(v => (hasCoords(v) && distanceM(v, c) <= GEO_SAME_M) || v.name.toLowerCase() === c.name.toLowerCase());
+  p.map = { lat: c.lat, lng: c.lng, address: c.address, addrAt: { lat: c.lat, lng: c.lng }, key: c.key || null, moved: true, gps: false };
+  closePlaceResults();
+  // sam adres to jeszcze nie nazwa hali
+  if (!c.address.startsWith(c.name)) setPlaceName(c.name);
+  moveMapTo(p, 17);
+  updateVenueMapInfo();
+}
+
+function closePlaceResults() {
+  clearTimeout(placeSearchTimer);
+  placeSearchSeq++;
+  Object.assign(placePicker, { q: '', results: [], busy: false, error: '' });
+  const input = document.getElementById('place-search');
+  if (input) { input.value = ''; input.blur(); }
+  updatePlaceResults();
+}
+
+function setPlaceName(name) {
+  const input = document.getElementById('place-name');
+  placePicker.name = name;
+  if (input) input.value = name;
+}
+
+/** Miejsce z listy, które jest tuż przy pinezce albo ma tę samą nazwę — nie dodajemy go drugi raz. */
+function getSamePlace(p) {
+  if (p.ctx === 'admin-move' || !p.map?.moved) return null;
+  const name = cleanVenueText(p.name, 60).toLowerCase();
+  return getPlanVenues().find(v => (hasCoords(v) && distanceM(v, p.map) <= GEO_SAME_M) || (name && v.name.toLowerCase() === name)) || null;
+}
+
+function saveNewPlace() {
+  const p = placePicker;
+  if (!p?.map?.moved || !hasAuthAccount()) return;
+  const same = getSamePlace(p);
   if (same) {
     showToast(`„${same.name}” już jest na liście`, 'info');
     if (p.ctx === 'admin') { closePlacePicker(); render(); } else applyPlacePick(same.id);
     return;
   }
-  p.chosen = c;
-  p.view = 'confirm';
-  mountPlacePicker();
-}
-
-async function savePlaceFromHere(btn) {
-  const p = placePicker;
-  const name = cleanVenueText(p.q, 60);
-  if (name.length < 3) return;
-  btn.disabled = true;
-  btn.classList.add('place-here--busy');
-  const pos = await detectPosition({ force: true });
-  if (placePicker !== p) return;
-  btn.disabled = false;
-  btn.classList.remove('place-here--busy');
-  if (!pos) { showToast('Włącz lokalizację w telefonie i spróbuj jeszcze raz', 'warn'); return; }
-  if (pos.acc > 250) { showToast(`Położenie jest zbyt niedokładne (ok. ${formatDistance(pos.acc)}). Podejdź do okna lub wyjścia`, 'warn'); return; }
-  let address = '';
-  try {
-    const data = await fetchJson(`${GEO_API}/reverse?lat=${pos.lat}&lon=${pos.lng}&limit=1`, 5000);
-    address = geoFeatureToPlace(data?.features?.[0])?.address || '';
-  } catch (_) {}
-  if (placePicker !== p) return;
-  choosePlaceCandidate({ key: '', name, address, lat: pos.lat, lng: pos.lng, gps: true });
-}
-
-function saveNewPlace() {
-  const p = placePicker;
-  const c = p?.chosen;
-  if (!c || !hasAuthAccount()) return;
+  const name = cleanVenueText(p.name, 60);
+  if (name.length < 3) {
+    showToast('Wpisz nazwę miejsca', 'warn');
+    document.getElementById('place-name')?.focus();
+    return;
+  }
+  const { map } = p;
   const id = `v-${crypto.randomUUID().slice(0, 8)}`;
   const notes = cleanVenueNotes(document.getElementById('place-notes')?.value);
-  saveVenue({ id, name: c.name, address: c.address, lat: c.lat, lng: c.lng, osm: c.key || null, gps: !!c.gps, createdBy: userSession.playerId ?? null, createdAt: Date.now(), ...(notes ? { notesAt: Date.now() } : {}) });
+  saveVenue({ id, name, address: map.address || '', lat: Number(map.lat.toFixed(6)), lng: Number(map.lng.toFixed(6)), osm: map.gps ? null : map.key || null, gps: !!map.gps, createdBy: userSession.playerId ?? null, createdAt: Date.now(), ...(notes ? { notesAt: Date.now() } : {}) });
   if (notes) void pushVenueNotes(id, notes);
   if (p.ctx === 'admin') { closePlacePicker(); render(); } else applyPlacePick(id);
   showToast('Dodano miejsce', 'success');
 }
+
+document.addEventListener('input', e => {
+  if (e.target.id !== 'place-name' || !placePicker) return;
+  placePicker.name = e.target.value;
+  updateVenueMapInfo();
+});
 
 document.addEventListener('input', e => {
   if (e.target.id !== 'place-search' || !placePicker) return;
@@ -22427,21 +22434,27 @@ document.addEventListener('click', e => {
   if (!a || a.disabled) return;
   const act = a.dataset.action;
   if (act === 'place-close') closePlacePicker();
-  else if (act === 'place-new') { placePicker.view = 'search'; mountPlacePicker(); focusPlaceSearch(); }
-  else if (act === 'place-back') { placePicker.view = placePicker.ctx === 'admin-move' ? 'map' : placePicker.view === 'confirm' ? 'search' : 'list'; mountPlacePicker(); }
-  else if (act === 'place-map-search') { Object.assign(placePicker, { view: 'search', q: '', results: [], error: '' }); mountPlacePicker(); focusPlaceSearch(); }
+  else if (act === 'place-new') { placePicker.view = 'map'; mountPlacePicker(); }
+  else if (act === 'place-back') {
+    clearTimeout(placePicker.addrTimer);
+    dropPlaceMap(placePicker);
+    Object.assign(placePicker, { view: 'list', map: null, leaflet: null, name: '', q: '', results: [], error: '' });
+    mountPlacePicker();
+  } else if (act === 'place-own') {
+    setPlaceName(cleanVenueText(placePicker.q, 60));
+    closePlaceResults();
+    updateVenueMapInfo();
+  }
   else if (act === 'place-map-here') void moveVenuePinHere(a);
-  else if (act === 'place-map-save') saveVenueMap();
-  else if (act === 'place-here') void savePlaceFromHere(a);
-  else if (act === 'place-save') saveNewPlace();
+  else if (act === 'place-map-save') { if (placePicker.ctx === 'admin-move') saveVenueMap(); else saveNewPlace(); }
 });
 
-/* ---------- v442: lokalizacja miejsca na mapie (admin) — pinezka stoi, przesuwa się mapa ---------- */
+/* ---------- v442/v443: mapa — nowe miejsce (każdy z kontem) i poprawka lokalizacji (admin). Pinezka stoi, przesuwa się mapa ---------- */
 
 const LEAFLET = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet';
 let leafletLoading = null;
 
-/** Mapa wczytuje się dopiero, gdy admin ją otworzy. */
+/** Mapa wczytuje się dopiero, gdy ktoś ją otworzy. */
 function loadLeaflet() {
   if (window.L?.map) return Promise.resolve();
   if (!leafletLoading) {
@@ -22464,36 +22477,87 @@ function openVenueMap(id) {
 }
 
 function renderVenueMap() {
-  const v = getPlanVenue(placePicker.id);
-  return placeDialogShell(escAttr(v.name), `
+  const p = placePicker;
+  const move = p.ctx === 'admin-move';
+  const back = !p.ctx.startsWith('admin');
+  return placeDialogShell(move ? escAttr(getPlanVenue(p.id).name) : 'Nowe miejsce', `
+        <div class="venue-map__search">
+          <span aria-hidden="true">${SEARCH_PIN_ICON}</span>
+          <input class="profile-card__input" id="place-search" type="search" maxlength="60" autocomplete="off" enterkeyhint="search" placeholder="Szukaj klubu, hali albo ulicy" aria-label="Szukaj na mapie">
+          <div class="place-results" id="place-results" hidden></div>
+        </div>
         <div class="venue-map">
           <div class="venue-map__view" id="venue-map"><p class="place-hint">Wczytuję mapę…</p></div>
           <span class="venue-map__pin" aria-hidden="true">${PLACE_ICON}</span>
-          <button type="button" class="venue-map__here" data-action="place-map-here" aria-label="Ustaw tam, gdzie stoję">${LOCATE_ICON}</button>
+          <button type="button" class="venue-map__here" data-action="place-map-here" aria-label="Pokaż, gdzie jestem">${LOCATE_ICON}</button>
         </div>
-        <p class="venue-map__address" id="venue-map-address"></p>
-        <p class="place-hint">Przesuń mapę, żeby pinezka wskazywała wejście.</p>
-        <div class="venue-map__links">
-          <button type="button" class="admin-action" data-action="place-map-search">${SEARCH_PIN_ICON}Szukaj adresu</button>
-          <a class="admin-action" id="venue-map-google" href="${escAttr(getVenueMapsUrl(v))}" target="_blank" rel="noopener">${PLACE_ICON}Mapy Google</a>
+        <div class="venue-map__info">
+          <p class="venue-map__address" id="venue-map-address"></p>
+          <a class="place-map-link" id="venue-map-google" href="${escAttr(move ? getVenueMapsUrl(getPlanVenue(p.id)) : '#')}" target="_blank" rel="noopener"${move ? '' : ' hidden'}>Mapy Google</a>
         </div>
-        <button type="button" class="btn btn--primary btn--full" data-action="place-map-save" disabled>Zapisz lokalizację</button>`);
+        ${move ? '' : `
+        <label class="profile-card__label" for="place-name">Nazwa miejsca</label>
+        <input class="profile-card__input" id="place-name" type="text" maxlength="60" autocomplete="off" placeholder="Np. Hala przy szkole" value="${escAttr(p.name)}">
+        ${areVenueNotesOn() ? `<textarea class="profile-card__input place-notes" id="place-notes" rows="1" maxlength="${MAX_VENUE_NOTES_LEN}" aria-label="Uwagi" placeholder="Uwagi, np. kod do wejścia (możesz pominąć)"></textarea>` : ''}`}
+        <div class="venue-map__btns">
+          ${back ? '<button type="button" class="btn btn--outline" data-action="place-back">Wstecz</button>' : ''}
+          <button type="button" class="btn btn--primary" data-action="place-map-save" disabled>${move ? 'Zapisz lokalizację' : 'Dodaj miejsce'}</button>
+        </div>`);
 }
 
 function updateVenueMapInfo() {
-  const map = placePicker?.map;
+  const p = placePicker;
+  const map = p?.map;
   const el = document.getElementById('venue-map-address');
   if (!map || !el) return;
-  el.textContent = map.busy ? 'Sprawdzam adres…' : map.address || 'Bez adresu';
-  document.querySelector('[data-action="place-map-save"]').disabled = !map.moved;
-  const v = getPlanVenue(placePicker.id);
-  document.getElementById('venue-map-google').href = getVenueMapsUrl(map.moved ? { gps: true, lat: map.lat, lng: map.lng } : v);
+  const move = p.ctx === 'admin-move';
+  const same = getSamePlace(p);
+  el.textContent = !map.moved && !move ? 'Przesuń mapę, żeby pinezka wskazywała wejście'
+    : map.busy ? 'Sprawdzam adres…' : map.address || 'Bez adresu';
+  el.classList.toggle('venue-map__address--hint', !map.moved && !move);
+  const btn = document.querySelector('[data-action="place-map-save"]');
+  btn.disabled = !map.moved;
+  if (!move) btn.textContent = same ? (p.ctx === 'admin' ? 'To miejsce już jest' : `Wybierz „${same.name}”`) : 'Dodaj miejsce';
+  const link = document.getElementById('venue-map-google');
+  link.hidden = !map.moved && !move;
+  link.href = getVenueMapsUrl(map.moved ? { gps: true, lat: map.lat, lng: map.lng } : move ? getPlanVenue(p.id) : { name: '' });
+}
+
+/** Skok na punkt bez liczenia go jako ręcznego przesunięcia. */
+function moveMapTo(p, zoom) {
+  p.leaflet?.setView([p.map.lat, p.map.lng], Math.max(zoom, p.leaflet.getZoom()), { animate: false });
+}
+
+/** Niebieska kropka: tu stoi telefon. */
+function showMeOnMap(p) {
+  if (!p.leaflet || !geoPos) return;
+  p.me?.remove();
+  p.me = window.L.circleMarker([geoPos.lat, geoPos.lng], { radius: 7, weight: 3, color: '#fff', fillColor: '#2563eb', fillOpacity: 1, interactive: false }).addTo(p.leaflet);
+}
+
+function setMapToMe(p, pos) {
+  Object.assign(p.map, { lat: pos.lat, lng: pos.lng, moved: true, gps: true });
+  moveMapTo(p, 17);
+  showMeOnMap(p);
+  scheduleVenueAddress(p);
+}
+
+/** Punkt startowy nowego miejsca: tu, gdzie stoję (jeśli telefon już na to pozwala), inaczej widok miasta. */
+async function startNewPlacePoint(p) {
+  p.map = { lat: GEO_HOME.lat, lng: GEO_HOME.lng, address: '', addrAt: GEO_HOME, moved: false, gps: false, zoom: 12 };
+  updateVenueMapInfo();
+  let state = 'prompt';
+  try { state = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch (_) {}
+  if (state !== 'granted') return;
+  const pos = await detectPosition();
+  if (placePicker === p && p.map && !p.map.moved && pos && pos.acc <= 1000) setMapToMe(p, pos);
 }
 
 async function startVenueMap() {
   const p = placePicker;
   const v = getPlanVenue(p.id);
-  if (!p.map) {
+  if (!v) void startNewPlacePoint(p);
+  else if (!p.map) {
     p.map = hasCoords(v) ? { lat: v.lat, lng: v.lng, address: v.address || '', addrAt: { lat: v.lat, lng: v.lng }, moved: false, gps: !!v.gps } : null;
   }
   try {
@@ -22514,14 +22578,22 @@ async function startVenueMap() {
   const box = document.getElementById('venue-map');
   if (placePicker !== p || p.view !== 'map' || !box || box._leaflet_id) return;
   box.innerHTML = '';
-  const map = window.L.map(box, { center: [p.map.lat, p.map.lng], zoom: 17, zoomControl: false, attributionControl: true });
+  const map = window.L.map(box, { center: [p.map.lat, p.map.lng], zoom: p.map.moved || v ? 17 : p.map.zoom, zoomControl: false, attributionControl: true });
   map.attributionControl.setPrefix(false);
   window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
   window.L.control.zoom({ position: 'bottomleft', zoomInTitle: 'Przybliż', zoomOutTitle: 'Oddal' }).addTo(map);
   p.leaflet = map;
+  // miejsca z listy: zielone kropki, dotknięcie przenosi tam pinezkę
+  if (!v) {
+    getPlanVenues().filter(hasCoords).forEach(x => window.L.circleMarker([x.lat, x.lng], { radius: 9, weight: 3, color: '#fff', fillColor: '#15803d', fillOpacity: 1 })
+      .on('click', () => { if (placePicker === p) map.setView([x.lat, x.lng], Math.max(16, map.getZoom())); }).addTo(map));
+  }
+  showMeOnMap(p);
+  map.on('movestart', () => { if (document.activeElement?.closest?.('.venue-map__search')) document.activeElement.blur(); });
   map.on('moveend', () => {
     const c = map.getCenter();
-    if (distanceM({ lat: c.lat, lng: c.lng }, p.map) < 1.5) return; // samo przybliżenie nie zmienia miejsca
+    const px = 156543 * Math.cos(c.lat * Math.PI / 180) / 2 ** map.getZoom(); // metry w jednym punkcie ekranu
+    if (distanceM({ lat: c.lat, lng: c.lng }, p.map) < Math.max(1.5, px * 1.5)) return; // samo przybliżenie nie zmienia miejsca
     Object.assign(p.map, { lat: c.lat, lng: c.lng, moved: true, gps: true });
     scheduleVenueAddress(p);
   });
@@ -22554,9 +22626,10 @@ async function moveVenuePinHere(btn) {
   const pos = await detectPosition({ force: true });
   btn.disabled = false;
   btn.classList.remove('place-here--busy');
-  if (placePicker !== p || !p.leaflet) return;
-  if (!pos) { showToast('Włącz lokalizację w telefonie i spróbuj jeszcze raz', 'warn'); return; }
-  p.leaflet.setView([pos.lat, pos.lng], 18);
+  if (placePicker !== p || !p.map) return;
+  if (!pos) { showToast(getGeoHelp(), 'warn'); return; }
+  setMapToMe(p, pos);
+  if (pos.acc > 250) showToast(`Położenie z dokładnością ok. ${formatDistance(pos.acc)}. Popraw pinezkę na mapie`, 'warn');
 }
 
 function saveVenueMap() {
@@ -23698,7 +23771,7 @@ document.addEventListener('click', e => {
   } else if (action === 'admin-trash-empty') void emptyTrash();
   else if (action === 'admin-venues-open') { venueEditId = null; openAdminSub('venues'); void ensureVenueCoords().then(() => { if (adminSub === 'venues' && !venueEditId) render(); }); }
   else if (action === 'admin-venue-save') void submitVenue();
-  else if (action === 'admin-venue-add') openPlacePicker('admin', null, 'search');
+  else if (action === 'admin-venue-add') openPlacePicker('admin', null, 'map');
   else if (action === 'admin-notes-on') void enableVenueNotes();
   else if (action === 'admin-venue-map') openVenueMap(el.dataset.venueId);
   else if (action === 'admin-venue-cancel') { venueEditId = null; render(); }
@@ -25649,7 +25722,7 @@ const NEWS_STEPS = [
     title: 'Nowość: miejsce gry',
     text: 'Każdy nowy mecz ma teraz miejsce. Dotknij plusa, żeby zobaczyć gdzie.',
     focus: '#new-match-place',
-    inside: () => (newMatchOpen ? 'Aplikacja sama podpowie klub, w którym jesteś. Celownik szuka jeszcze raz, a dotknięcie nazwy otwiera listę miejsc. Nowe miejsce dodasz z mapy.'
+    inside: () => (newMatchOpen ? 'Aplikacja sama podpowie klub, w którym jesteś. Celownik szuka jeszcze raz, a dotknięcie nazwy otwiera listę miejsc. Nowe miejsce dodasz na mapie.'
       : 'Formularz zamknięty. Plus czeka na dole.'),
   },
   {
