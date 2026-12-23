@@ -1039,7 +1039,24 @@ const PLAN_OVERLAY_CLOSE = `<svg width="22" height="22" viewBox="0 0 24 24" fill
 const HOME_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`;
 const DICE_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/><circle cx="16" cy="8" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="8" cy="16" r="1.2" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1.2" fill="currentColor" stroke="none"/></svg>`;
 const TEAM_NAME_CLEAR_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
-const BIOMETRIC_ICON = '<span class="biometric-icon" aria-hidden="true"><img src="icons/biometric-fingerprint.png" width="48" height="48" alt=""></span>';
+/* v435: iPhone bez przycisku Home ma Face ID, starszy i SE — Touch ID; iPad miewa jedno albo drugie. Android: odcisk palca. */
+const BIOMETRIC_KIND = (() => {
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPod/i.test(ua)) {
+    const a = Math.max(screen.width, screen.height);
+    const b = Math.min(screen.width, screen.height) || 1;
+    return a / b > 2 ? 'face' : 'touch';
+  }
+  if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'ipad';
+  return 'finger';
+})();
+const BIOMETRIC_WORDS = {
+  face: { title: 'Face ID', sub: 'Twarz zamiast PIN-u', unlock: 'Odblokuj przez Face ID', confirm: 'Potwierdź przez Face ID', hint: 'Chcesz Face ID zamiast PIN-u? Włącz je', fail: 'Nie udało się użyć Face ID' },
+  touch: { title: 'Touch ID', sub: 'Odcisk palca zamiast PIN-u', unlock: 'Odblokuj przez Touch ID', confirm: 'Potwierdź przez Touch ID', hint: 'Chcesz Touch ID zamiast PIN-u? Włącz je', fail: 'Nie udało się użyć Touch ID' },
+  ipad: { title: 'Face ID lub Touch ID', sub: 'Twarz lub odcisk palca zamiast PIN-u', unlock: 'Odblokuj biometrią', confirm: 'Potwierdź biometrią', hint: 'Chcesz Face ID lub Touch ID zamiast PIN-u? Włącz je', fail: 'Nie udało się odczytać biometrii' },
+  finger: { title: 'Biometria', sub: 'Odcisk palca zamiast PIN-u', unlock: 'Odblokuj biometrią', confirm: 'Potwierdź biometrią', hint: 'Chcesz odcisk palca zamiast PIN-u? Włącz „Biometria”', fail: 'Nie udało się odczytać biometrii' },
+}[BIOMETRIC_KIND];
+const BIOMETRIC_ICON = `<span class="biometric-icon" aria-hidden="true"><img src="icons/${BIOMETRIC_KIND === 'face' ? 'biometric-face.svg?v=435' : 'biometric-fingerprint.png'}" width="48" height="48" alt=""></span>`;
 const PICKER_CHEVRON = '<svg class="dropdown-picker__chevron-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 const FILTER_ICON = '<svg class="match-filters-toggle__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>';
 const DANGER_WORD_DELETE = 'USUŃ';
@@ -20976,8 +20993,8 @@ function renderAdminGroup(title, rows) {
 /* ===== v434: kłódka admina =====
    Fioletowe funkcje widać zawsze; działają dopiero po odblokowaniu PIN-em. To zabezpieczenie w aplikacji
    (ktoś z Twoim telefonem w ręku), a nie w bazie. Odblokowanie żyje tylko w pamięci: znika po zamknięciu
-   aplikacji, wylogowaniu, kłódce albo 15 minutach bez dotknięcia ekranu. */
-const ADMIN_IDLE_MS = 15 * 60 * 1000;
+   aplikacji, wylogowaniu, kłódce albo 10 minutach bez dotknięcia ekranu. */
+const ADMIN_IDLE_MS = 10 * 60 * 1000;
 const ADMIN_PIN_KEY = 'badminton-admin-pin-tries';
 const ADMIN_PIN_MAX = 5;
 const ADMIN_PIN_WAIT_MS = 60 * 1000;
@@ -21008,7 +21025,8 @@ function adminPinWaitSec() {
 function lockAdminIfIdle() {
   if (!adminPanelUnlocked || Date.now() - adminActiveAt < ADMIN_IDLE_MS) return;
   adminPanelUnlocked = false;
-  if (profileOpen) render();
+  if (!profileOpen) return;
+  if (document.querySelector('.admin-panel')) updateAdminPanelDOM(); else render();
 }
 
 /** true = kłódka zamknięta: prowadzi do PIN-u, a czynność ma się nie wykonać. */
@@ -21024,7 +21042,7 @@ function adminGate() {
   render();
   const panel = document.querySelector('.admin-panel');
   if (panel) window.scrollTo(0, panel.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.3);
-  requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
+  startAdminUnlock();
   return true;
 }
 
@@ -21318,8 +21336,7 @@ function renderAdminArchive() {
 
 function renderAdminUnlockModal() {
   if (!adminUnlockOpen || !isAppAdmin()) return '';
-  const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
-  const bioReady = !!(cloudUser && hasBiometricEnrolled(cloudUser.id));
+  const bioReady = canUnlockAdminWithBiometric();
   return `
     <div class="confirm-sheet confirm-sheet--admin" data-confirm="admin-unlock">
       <button class="confirm-sheet__backdrop" data-action="admin-unlock-close" type="button" aria-label="Anuluj"></button>
@@ -21331,8 +21348,9 @@ function renderAdminUnlockModal() {
           <input class="profile-card__input pin-input" id="admin-unlock-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
         </label>` : '<p class="confirm-sheet__warn">Najpierw ustaw PIN w karcie Bezpieczeństwo.</p>'}
         ${adminUnlockError ? `<p class="auth-screen__error">${escAttr(adminUnlockError)}</p>` : ''}
+        ${hasPin() && !bioReady && canUseBiometric() ? `<p class="confirm-sheet__hint">${BIOMETRIC_WORDS.hint} w profilu, w karcie Bezpieczeństwo.</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${hasPin() && bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="admin-unlock-biometric" type="button">${BIOMETRIC_ICON}<span>Odblokuj biometrią</span></button>` : ''}
+          ${hasPin() && bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="admin-unlock-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.unlock}</span></button>` : ''}
           <button class="btn btn--full btn--admin" data-action="admin-unlock-confirm" type="button"${hasPin() ? ' disabled' : ' hidden'}>Odblokuj</button>
           <button class="btn btn--outline btn--full" data-action="admin-unlock-close" type="button">Anuluj</button>
         </div>
@@ -21340,12 +21358,28 @@ function renderAdminUnlockModal() {
     </div>`;
 }
 
+function canUnlockAdminWithBiometric() {
+  const user = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
+  return hasPin() && !!user && hasBiometricEnrolled(user.id);
+}
+
+/** v435: włączona biometria pyta od razu; po rezygnacji zostaje pole PIN. */
+function startAdminUnlock() {
+  if (canUnlockAdminWithBiometric()) void executeAdminUnlock(true);
+  else requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
+}
+
+let adminBioBusy = false;
+
 async function executeAdminUnlock(useBiometric) {
+  if (useBiometric && adminBioBusy) return;
+  if (useBiometric) adminBioBusy = true;
   adminUnlockError = '';
   try {
     const wait = adminPinWaitSec();
     if (wait && !useBiometric) throw new Error(`Za dużo prób. Spróbuj za ${wait} s`);
     await verifySecurityAction({ pinInputId: 'admin-unlock-pin', useBiometric });
+    if (!adminUnlockOpen || adminPanelUnlocked) return; // okno zamknięte albo już odblokowane PIN-em
     adminPinTries(null);
     adminPanelUnlocked = true;
     adminUnlockedAt = Date.now();
@@ -21353,8 +21387,11 @@ async function executeAdminUnlock(useBiometric) {
     adminUnlockOpen = false;
     adminMenuOpen = !adminReturn; // odblokowanie „po drodze” nie rozwija menu
   } catch (err) {
-    adminUnlockError = err.message || 'Nieprawidłowy PIN';
+    if (!adminUnlockOpen || adminPanelUnlocked) return;
+    adminUnlockError = useBiometric ? `${BIOMETRIC_WORDS.fail}. Wpisz PIN albo spróbuj jeszcze raz` : err.message || 'Nieprawidłowy PIN';
     if (/Nieprawidłowy PIN/.test(adminUnlockError)) adminPinTries((adminPinTries() || []).concat(Date.now()));
+  } finally {
+    if (useBiometric) adminBioBusy = false;
   }
   render();
   if (!adminPanelUnlocked) requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
@@ -22036,6 +22073,20 @@ async function sendAdminText() {
   showToast(reports.length > 1 ? 'Wysłano odpowiedzi' : 'Wysłano odpowiedź', 'success');
 }
 
+/** v435: rozwijanie, zwijanie i kłódka podmieniają sam panel — reszta profilu ani drgnie. */
+function updateAdminPanelDOM() {
+  const el = document.querySelector('.admin-panel');
+  if (!el || !profileOpen) { render(); return; }
+  if (!adminPanelUnlocked) adminMenuOpen = false;
+  el.outerHTML = renderAdminPanel();
+}
+
+/** Powrót z głębszej opcji: od razu góra okna, bez zjeżdżania do panelu. */
+function backToAdminProfile() {
+  render();
+  window.scrollTo(0, 0);
+}
+
 function openAdminSub(name) {
   adminSub = name;
   render();
@@ -22063,7 +22114,7 @@ document.addEventListener('click', e => {
     }
     saveState({ immediatePush: true });
     render();
-  } else if (action === 'admin-sub-back') { adminSub = null; render(); scrollToAdminPanel(); }
+  } else if (action === 'admin-sub-back') { adminSub = null; backToAdminProfile(); }
   else if (action === 'admin-msg-open') openAdminText('message');
   else if (action === 'admin-bugs-reply') openAdminText('reply');
   else if (action === 'admin-text-send') void sendAdminText();
@@ -22134,11 +22185,11 @@ document.addEventListener('click', e => {
     adminUnlockOpen = true;
     adminUnlockError = '';
     render();
-    requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
+    startAdminUnlock();
   } else if (action === 'admin-menu-toggle') {
     if (!adminPanelUnlocked) return;
     adminMenuOpen = !adminMenuOpen;
-    render();
+    updateAdminPanelDOM();
     if (adminMenuOpen) scrollToAdminPanel(40);
   } else if (action === 'admin-unlock-close') {
     adminUnlockOpen = false;
@@ -22152,7 +22203,7 @@ document.addEventListener('click', e => {
     // najpierw kłódka się zamyka, potem znika panel
     el.innerHTML = renderLockIcon(false, { move: true });
     adminPanelUnlocked = false;
-    setTimeout(render, LOCK_MOVE_MS);
+    setTimeout(updateAdminPanelDOM, LOCK_MOVE_MS);
   } else if (action === 'admin-backup') {
     if (adminPanelUnlocked) downloadLeagueBackup();
   } else if (action === 'admin-archive-open') {
@@ -22162,8 +22213,7 @@ document.addEventListener('click', e => {
     window.scrollTo(0, 0);
   } else if (action === 'admin-archive-back') {
     adminArchiveOpen = false;
-    render();
-    scrollToAdminPanel();
+    backToAdminProfile();
   } else if (action === 'admin-bugs-open') {
     if (!adminPanelUnlocked) return;
     adminBugsOpen = true;
@@ -22172,8 +22222,7 @@ document.addEventListener('click', e => {
     window.scrollTo(0, 0);
   } else if (action === 'admin-bugs-back') {
     adminBugsOpen = false;
-    render();
-    scrollToAdminPanel();
+    backToAdminProfile();
   } else if (action === 'admin-bugs-toggle') {
     const id = Number(el.dataset.bugId);
     if (adminBugsSelected.has(id)) adminBugsSelected.delete(id); else adminBugsSelected.add(id);
@@ -22238,7 +22287,7 @@ function renderDeleteAccountModal() {
         ${renderDangerSecondFactorFields('delete', { provider, cloudUser, bioReady })}
         ${deleteAccountError ? `<p class="auth-screen__error">${escAttr(deleteAccountError)}</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="delete-account-biometric" type="button">${BIOMETRIC_ICON}<span>Potwierdź biometrią</span></button>` : ''}
+          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="delete-account-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>` : ''}
           <button class="btn btn--danger btn--full" data-action="confirm-delete-account" type="button" disabled>Usuń konto na zawsze</button>
           <button class="btn btn--outline btn--full" data-action="close-delete-account" type="button">Anuluj</button>
         </div>
@@ -22264,7 +22313,7 @@ function renderResetStatsModal() {
         ${renderDangerSecondFactorFields('reset', { provider, cloudUser, bioReady })}
         ${resetStatsError ? `<p class="auth-screen__error">${escAttr(resetStatsError)}</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="reset-stats-biometric" type="button">${BIOMETRIC_ICON}<span>Potwierdź biometrią</span></button>` : ''}
+          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="reset-stats-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>` : ''}
           <button class="btn btn--danger btn--full" data-action="confirm-reset-stats" type="button" disabled>Wyczyść ligę</button>
           <button class="btn btn--outline btn--full" data-action="close-reset-stats" type="button">Anuluj</button>
         </div>
@@ -22289,7 +22338,7 @@ function renderChangeGoogleModal() {
         ${pinOn ? renderPinInput('google-confirm-pin', 'PIN', 'off') : '<p class="confirm-sheet__warn">Najpierw ustaw PIN w karcie Bezpieczeństwo.</p>'}
         ${changeGoogleError ? `<p class="auth-screen__error">${escAttr(changeGoogleError)}</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="change-google-biometric" type="button">${BIOMETRIC_ICON}<span>Potwierdź biometrią</span></button>` : ''}
+          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="change-google-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>` : ''}
           <button class="btn btn--primary btn--full" data-action="confirm-change-google" type="button" disabled${pinOn ? '' : ' hidden'}>Wybierz inne konto</button>
           <button class="btn btn--outline btn--full" data-action="close-change-google" type="button">Anuluj</button>
         </div>
@@ -22353,10 +22402,10 @@ function renderSecurityCard(cloudUser) {
       <div class="security-row">
         <span class="security-row__icon security-row__icon--bio">${BIOMETRIC_ICON}</span>
         <span class="security-row__text">
-          <span class="security-row__title">Biometria</span>
-          <span class="security-row__sub">Odcisk palca zamiast PIN-u</span>
+          <span class="security-row__title">${BIOMETRIC_WORDS.title}</span>
+          <span class="security-row__sub">${BIOMETRIC_WORDS.sub}</span>
         </span>
-        ${renderUiSwitch({ on: bioOn, action: bioOn ? 'remove-biometric' : 'register-biometric', label: 'Biometria' })}
+        ${renderUiSwitch({ on: bioOn, action: bioOn ? 'remove-biometric' : 'register-biometric', label: BIOMETRIC_WORDS.title })}
       </div>` : ''}
     </div>`;
 }
@@ -22479,7 +22528,7 @@ function renderDeleteTeamModal() {
         </label>
         ${deleteTeamError ? `<p class="auth-screen__error">${escAttr(deleteTeamError)}</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="delete-team-biometric" type="button">${BIOMETRIC_ICON}<span>Potwierdź biometrią</span></button>` : ''}
+          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="delete-team-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>` : ''}
           <button class="btn btn--danger btn--full" data-action="confirm-delete-team" type="button" disabled>Usuń drużynę</button>
           <button class="btn btn--outline btn--full" data-action="close-delete-team" type="button">Anuluj</button>
         </div>
@@ -22508,7 +22557,7 @@ function renderDeletePlayerModal() {
         </label>
         ${deletePlayerError ? `<p class="auth-screen__error">${escAttr(deletePlayerError)}</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="delete-player-biometric" type="button">${BIOMETRIC_ICON}<span>Potwierdź biometrią</span></button>` : ''}
+          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="delete-player-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>` : ''}
           <button class="btn btn--danger btn--full" data-action="confirm-delete-player" type="button" disabled>${isGuest ? 'Usuń gościa' : 'Usuń zawodnika'}</button>
           <button class="btn btn--outline btn--full" data-action="close-delete-player" type="button">Anuluj</button>
         </div>
@@ -25562,7 +25611,7 @@ content?.addEventListener('click', async e => {
     if (!user) return;
     registerDeviceBiometric(user)
       .then(() => {
-        showToast('Biometria włączona', 'success');
+        showToast(`${BIOMETRIC_WORDS.title}: włączono`, 'success');
         updateSecurityCardDOM();
       })
       .catch(err => showToast(err.message || 'Nie udało się włączyć biometrii', 'error'));
@@ -25575,7 +25624,7 @@ content?.addEventListener('click', async e => {
       const store = getBiometricStore();
       delete store[user.id];
       localStorage.setItem(BIOMETRIC_STORE_KEY, JSON.stringify(store));
-      showToast('Biometria wyłączona', 'info');
+      showToast(`${BIOMETRIC_WORDS.title}: wyłączono`, 'info');
       updateSecurityCardDOM();
     }
     return;

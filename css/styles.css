@@ -10529,3 +10529,7 @@ body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: 
 .admin-trash > .admin-action { justify-content: flex-start; }
 .toast.toast--admin { border-color: var(--admin); color: #c4b5fd; background: #221d33; }
 .admin-venues .admin-archive__btns + .admin-archive__btns { margin-top: 0; }
+/* v435: rozwijanie panelu admina bez odświeżania strony */
+.admin-panel--open .admin-group { animation: admin-open .2s ease; }
+@keyframes admin-open { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .admin-panel--open .admin-group { animation: none; } }
