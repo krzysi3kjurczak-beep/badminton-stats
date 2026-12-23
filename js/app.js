@@ -419,7 +419,7 @@ function sfx(name, opts) {
 // dźwięki konkretnych akcji; reszta guzików dostaje zwykły „pop”
 const SFX_BY_ACTION = {
   'notif-list-clear': 'sweep', 'admin-bugs-clear': 'sweep', 'score-pick-clear': 'sweep',
-  'clear-match-filters': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep',
+  'clear-match-filters': 'sweep', 'clear-h2h-selection': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep',
   'notif-list-select-delete': 'crumple', 'admin-bugs-delete': 'crumple',
   'score-a-plus': 'point', 'score-b-plus': 'point', 'live-undo-point': 'undo', 'score-undo': 'undo',
   'send-bug-report': 'send', 'personal-done': 'love', 'notif-list-read-all': 'envelope', 'notif-list-mark-read': 'envelope',
@@ -6823,7 +6823,7 @@ function findPlannedSessionRaw(id) {
 }
 
 function getPlanTrashNote() {
-  return isAppAdmin() ? 'Przez 30 dni będzie w koszu.' : 'Po pomyłce skontaktuj się z administratorem. Ma 30 dni, żeby to przywrócić.';
+  return 'Przez 30 dni może go przywrócić tylko admin.';
 }
 
 function promptDeletePlannedSession(session) {
@@ -8198,7 +8198,7 @@ function prepareMatchEnd(m) {
   if (!m.liveSet) return true;
   syncScoresFromSetForm(m);
   if (!canCommitLiveSetForMatchEnd(m)) {
-    appAlert('Najpierw zakończ lub zapisz trwający set', 'warn');
+    appAlert('Zakończ lub anuluj trwający set', 'warn');
     return false;
   }
   if (!commitLiveSet(m, true, { skipSettling: true })) return false;
@@ -9589,7 +9589,7 @@ function openRosterRotationForMatch(m) {
     return false;
   }
   if (hasActiveLiveSet(m)) {
-    appAlert('Najpierw zakończ lub zapisz trwający set', 'warn');
+    appAlert('Zakończ lub anuluj trwający set', 'warn');
     return false;
   }
   if (!hasFinishedSets(m)) {
@@ -9858,7 +9858,7 @@ function canGoCalendarNext(monthKey, maxIso = todayIso()) {
 }
 
 function alertFutureDate() {
-  appAlert('Mecz w przyszłości? Wybierz poprawną datę.', 'info', 'Serio?');
+  appAlert('Mecz w przyszłości? Wybierz poprawną datę.', 'warn');
 }
 
 function setMatchDraftDate(draft, iso) {
@@ -10368,6 +10368,16 @@ function scrollFormToSlot(slot) {
   const btn = document.querySelector(`[data-action="toggle-player-picker"][data-slot="${slot}"]`);
   const box = btn?.closest('.team-card') || btn?.closest('.tile-picker') || btn;
   if (box) scrollFormToEl(box);
+}
+
+/** v442: singiel — po wybraniu jednego zawodnika od razu otwiera się lista dla drugiego, jeśli jest pusty. */
+let singlesAutoOpenedAt = 0;
+function openOtherSinglesSlot(draft, slot) {
+  if (draft?.type !== 'singles' || newTeamOpen || !draft.slots[slot]) return;
+  const other = slot === 'a1' ? 'b1' : 'a1';
+  if (draft.slots[other]) return;
+  draft.openPlayerPickerSlot = other;
+  singlesAutoOpenedAt = Date.now();
 }
 
 function ensureNewMatchPickerVisible() {
@@ -14575,6 +14585,28 @@ function mountSetPlayOverlayInPlace(m) {
   return true;
 }
 
+/** Dopasowuje istniejące elementy do nowego widoku bez ich wymiany (style nadane w trakcie zostają). */
+function patchDom(cur, next) {
+  const key = n => `${n.nodeName}.${n.nodeType === 1 ? n.classList[0] || '' : ''}`;
+  let pos = cur.firstChild;
+  [...next.childNodes].forEach(want => {
+    let hit = pos;
+    while (hit && key(hit) !== key(want)) hit = hit.nextSibling;
+    if (!hit) { cur.insertBefore(want, pos); return; }
+    while (pos !== hit) { const gone = pos; pos = pos.nextSibling; gone.remove(); }
+    pos = hit.nextSibling;
+    if (hit.nodeType !== 1) {
+      if (hit.nodeValue !== want.nodeValue) hit.nodeValue = want.nodeValue;
+      return;
+    }
+    [...hit.attributes].forEach(a => { if (a.name !== 'style' && !want.hasAttribute(a.name)) hit.removeAttribute(a.name); });
+    [...want.attributes].forEach(a => { if (a.name !== 'style' && hit.getAttribute(a.name) !== a.value) hit.setAttribute(a.name, a.value); });
+    if (hit.nodeName === 'INPUT' && hit.value !== want.value) hit.value = want.value;
+    patchDom(hit, want);
+  });
+  while (pos) { const gone = pos; pos = pos.nextSibling; gone.remove(); }
+}
+
 function morphServePickerToLiveSetView(m) {
   const shell = document.querySelector('.serve-expand-shell');
   if (!shell || openMatchId !== m.id) return false;
@@ -14588,7 +14620,10 @@ function morphServePickerToLiveSetView(m) {
     setStage.removeAttribute('aria-hidden');
     const referee = isMatchRefereeMode(m);
     const readonly = !canScoreMatch(m);
-    setStage.innerHTML = renderSetPlayOverlayBody(m, { readonly, showTitle: true, referee });
+    // v442: widok jest już na ekranie — poprawiamy tylko różnice, żeby zdjęcia i wynik nie mignęły
+    const next = document.createElement('div');
+    next.innerHTML = renderSetPlayOverlayBody(m, { readonly, showTitle: true, referee });
+    patchDom(setStage, next);
   }
   const layer = shell.closest('.overlay-layer');
   if (layer) layer.classList.remove('serve-picker-layer', 'serve-picker-layer--confirm', 'serve-picker-layer--expand');
@@ -16142,7 +16177,7 @@ function getFilterPickerContext() {
 function renderFilterPickerFooter() {
   const { ids } = getFilterPickerContext();
   return `<div class="pick-dialog__foot">
-          <button type="button" class="btn btn--outline" data-action="filter-clear-picker"${ids.length ? '' : ' disabled'}>Wyczyść</button>
+          <button type="button" class="btn btn--outline" data-action="filter-clear-picker"${ids.length ? '' : ' disabled'}>${BROOM_ICON}<span>Wyczyść</span></button>
           <button type="button" class="btn btn--primary" data-action="filter-close-picker">Gotowe${ids.length ? ` (${ids.length})` : ''}</button>
         </div>`;
 }
@@ -16269,7 +16304,7 @@ function renderMatchFiltersPanel() {
         <input type="checkbox" class="match-filters__draws-cb" data-action="match-filter-draws"${matchFilters.drawsOnly ? ' checked' : ''}>
         <span>Tylko remisy</span>
       </label>
-      <button type="button" class="btn btn--secondary btn--full match-filters__clear" data-action="clear-match-filters"${active ? '' : ' disabled'}>Wyczyść filtry</button>
+      <button type="button" class="btn btn--secondary btn--full match-filters__clear" data-action="clear-match-filters"${active ? '' : ' disabled'}>${BROOM_ICON}<span>Wyczyść filtry</span></button>
     </div>`;
 }
 
@@ -16394,7 +16429,7 @@ function renderEntityHistoryFiltersPanel(historyKey, lockedParticipantIds) {
       ${renderFilterDates(historyKey)}
       ${renderFilterPlaceField({ historyKey, selectedIds: state.filters.placeIds })}
       ${extra}
-      <button type="button" class="btn btn--secondary btn--full match-filters__clear" data-action="clear-entity-history-filters" data-history-key="${historyKey}"${active ? '' : ' disabled'}>Wyczyść filtry</button>
+      <button type="button" class="btn btn--secondary btn--full match-filters__clear" data-action="clear-entity-history-filters" data-history-key="${historyKey}"${active ? '' : ' disabled'}>${BROOM_ICON}<span>Wyczyść filtry</span></button>
     </div>`;
 }
 
@@ -18144,9 +18179,7 @@ document.addEventListener('click', e => {
   if (h2hPickerOpen === 'a') { if (isTeams) h2hTeamA = id; else h2hPlayerA = id; }
   else if (isTeams) h2hTeamB = id;
   else h2hPlayerB = id;
-  const [a, b] = isTeams ? [h2hTeamA, h2hTeamB] : [h2hPlayerA, h2hPlayerB];
-  // po pierwszym wyborze od razu pytamy o drugi
-  h2hPickerOpen = !a ? 'a' : !b ? 'b' : null;
+  h2hPickerOpen = null; // v442: po wyborze okno się zamyka, drugą stronę wybiera się osobno
   refreshH2HScreenDOM({ refreshComparison: true });
 });
 document.addEventListener('input', e => {
@@ -18174,7 +18207,7 @@ function renderH2HSlot(side) {
 function renderH2HPickersBlock() {
   return `
     <div class="h2h-pickers" id="h2h-pickers">${renderH2HSlot('a')}<span class="h2h-pickers__vs" aria-hidden="true">vs</span>${renderH2HSlot('b')}</div>
-    ${h2hHasSelection() ? '<button type="button" class="h2h-clear-btn" data-action="clear-h2h-selection">Wyczyść wybór</button>' : ''}`;
+    ${h2hHasSelection() ? `<button type="button" class="h2h-clear-btn" data-action="clear-h2h-selection">${BROOM_ICON}<span>Wyczyść wybór</span></button>` : ''}`;
 }
 
 function renderH2HComparisonBlock() {
@@ -20450,7 +20483,7 @@ function showToast(message, type = 'info') {
   if (type === 'success' && /^usunięt|^usunięto|wyczyszczon/i.test(String(message))) sfx(/wyczyszczon/i.test(String(message)) ? 'sweep' : 'crumple');
   else if (type === 'error') sfx('error');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('toast--visible'), 3000);
+  toastTimer = setTimeout(() => el.classList.remove('toast--visible'), Math.max(3000, String(message).length * 65));
 }
 
 function forceClearModals() {
@@ -20540,6 +20573,11 @@ const APP_ALERT_META = {
 
 /** v331: komunikat w stylu aplikacji zamiast systemowego alert(). Nie blokuje kodu. */
 function appAlert(message, type = 'error', title = null) {
+  // v442: krótkie ostrzeżenia to pomarańczowe powiadomienie na dole; okno zostaje dla wiadomości, objaśnień i instrukcji
+  if ((type === 'warn' || type === 'error') && (!title || title === 'Niepełny skład')) {
+    showToast(message, /^Nie udało się/.test(String(message)) ? 'error' : 'warn');
+    return;
+  }
   const meta = APP_ALERT_META[type] || APP_ALERT_META.error;
   document.getElementById('app-alert')?.remove();
   const el = document.createElement('div');
@@ -20566,6 +20604,16 @@ function appAlert(message, type = 'error', title = null) {
   el.querySelector('.app-alert__ok')?.focus({ preventScroll: true });
 }
 
+/** v442: okna z pytaniem wyglądają jak reszta komunikatów: pasek u góry, ikona i tytuł w kolorze. */
+function getConfirmIcon(title, danger) {
+  const t = String(title || '');
+  if (/wyczyścić|^Wyczyść/i.test(t)) return BROOM_ICON;
+  if (/^(Usun|Opróżn)/i.test(t)) return TRASH_ICON.replace('width="18" height="18"', 'width="22" height="22"');
+  if (/^Zakończ/i.test(t)) return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 4h13l-3 4.5 3 4.5H5"/></svg>';
+  if (danger) return APP_ALERT_META.warn.icon;
+  return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.4-2.8 4M12 17.3v.1"/></svg>';
+}
+
 function mountAppConfirmOverlay() {
   let el = document.getElementById('app-confirm');
   if (!el && pendingConfirm) {
@@ -20574,12 +20622,15 @@ function mountAppConfirmOverlay() {
     const tone = pendingConfirm.tone || (document.body.classList.contains('referee-ui') ? 'referee' : '');
     el = document.createElement('div');
     el.id = 'app-confirm';
-    el.className = `app-confirm${tone ? ` app-confirm--${tone}` : ''}`;
+    el.className = `app-confirm${tone ? ` app-confirm--${tone}` : danger ? ' app-confirm--danger' : ''}`;
     el.innerHTML = `
       <button class="app-confirm__backdrop" data-action="app-confirm-cancel" type="button" aria-label="Anuluj"></button>
       <div class="app-confirm__panel" role="alertdialog" aria-modal="true" aria-labelledby="app-confirm-title">
-        ${tone === 'referee' ? `<div class="app-confirm__icon">${WHISTLE_ICON}</div>` : ''}
-        <h3 class="app-confirm__title" id="app-confirm-title">${escAttr(title || 'Potwierdź')}</h3>
+        ${tone === 'referee' ? `<div class="app-confirm__icon">${WHISTLE_ICON}</div>
+        <h3 class="app-confirm__title" id="app-confirm-title">${escAttr(title || 'Potwierdź')}</h3>` : `<div class="app-alert__head">
+          <span class="app-alert__icon">${getConfirmIcon(title, danger)}</span>
+          <h3 class="app-confirm__title app-alert__title" id="app-confirm-title">${escAttr(title || 'Potwierdź')}</h3>
+        </div>`}
         ${message ? `<p class="app-confirm__message">${escAttr(message).replace(/\n/g, '<br>')}</p>` : ''}
         <div class="app-confirm__actions">
           <button class="btn btn--outline btn--full" data-action="app-confirm-cancel" type="button">${cancelLabel || 'Anuluj'}</button>
@@ -21655,19 +21706,17 @@ function scrollToAdminPanel(delay = 380) {
    dostaje nowy numer, a mecz pamięta stary w `restoredFrom` — ten sam nie wróci drugi raz. */
 const MATCH_TRASH_MS = 30 * 24 * 60 * 60 * 1000;
 const MATCH_TRASH_MAX = 80;
-/** v436: zawodnik nie widzi kosza, więc dowiaduje się, do kogo się zgłosić; admin — gdzie szukać. */
+/** v442: jeden tekst dla wszystkich — zawodnik nie widzi kosza, więc nie wspominamy o panelu admina. */
 function getTrashNote(list) {
   const kept = (list || []).filter(hasPlayedSets).length;
   const many = list.length > 1;
   if (!kept) return `${many ? 'W tych meczach' : 'W tym meczu'} nie ma rozegranych setów, więc ${many ? 'znikną' : 'zniknie'} od razu na zawsze.`;
-  const what = many ? 'Mecze trafią' : 'Mecz trafi';
-  return isAppAdmin() ? `${what} na 30 dni do kosza w panelu admina.`
-    : `Usuniesz przez pomyłkę? Skontaktuj się z administratorem. Przez 30 dni może ${many ? 'przywrócić te mecze' : 'przywrócić ten mecz'}.`;
+  return `Przez 30 dni ${many ? 'może je' : 'może go'} przywrócić tylko admin.`;
 }
 
 /** Krótkie przypomnienie po usunięciu. */
 function toastDeleted(what, inTrash = true) {
-  showToast(inTrash && !isAppAdmin() ? `${what}. Pomyłka? Przywróci to administrator` : what, 'success');
+  showToast(inTrash && !isAppAdmin() ? `${what}. Przywrócić może tylko admin` : what, 'success');
 }
 let adminSub = null; // 'people' | 'trash'
 let leagueRestoreBusy = false;
@@ -21941,6 +21990,7 @@ const VENUE_COORDS_KEY = 'badminton-venue-coords-try';
 const VENUE_NOTES_KEY = 'badminton-venue-notes';
 const VENUE_NOTES_FLAG = '_notes';
 const MAX_VENUE_NOTES_LEN = 300;
+const SEARCH_PIN_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>';
 const LOCATE_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></svg>';
 
 let geoPos = null; // { lat, lng, acc, at }
@@ -22219,7 +22269,7 @@ function renderPlaceSearch() {
   return placeDialogShell(placePicker.ctx === 'admin-move' ? 'Położenie na mapie' : 'Nowe miejsce', `
         <input class="profile-card__input" id="place-search" type="search" maxlength="60" autocomplete="off" enterkeyhint="search" placeholder="Nazwa klubu lub hali" aria-label="Szukaj miejsca na mapie" value="${escAttr(placePicker.q)}">
         <div class="place-results" id="place-results">${renderPlaceResults()}</div>
-        <p class="place-credit">Dane mapy © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>`, !placePicker.ctx.startsWith('admin'));
+        <p class="place-credit">Dane mapy © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>`, placePicker.ctx !== 'admin');
 }
 
 function renderPlaceConfirm() {
@@ -22239,6 +22289,7 @@ function renderPlaceConfirm() {
 
 function mountPlacePicker() {
   if (!placePicker) { mountPickDialog(''); return; }
+  if (placePicker.view === 'map') { mountPickDialog(renderVenueMap()); void startVenueMap(); return; }
   mountPickDialog(placePicker.view === 'search' ? renderPlaceSearch() : placePicker.view === 'confirm' ? renderPlaceConfirm() : renderPlaceList());
 }
 
@@ -22276,10 +22327,10 @@ function applyPlacePick(placeId) {
 function choosePlaceCandidate(c) {
   const p = placePicker;
   if (p.ctx === 'admin-move') {
-    saveVenue({ id: p.id, lat: c.lat, lng: c.lng, address: c.address, gps: !!c.gps, mapsUrl: null, mapsQuery: null });
-    closePlacePicker();
-    render();
-    showToast('Zmieniono położenie', 'success');
+    // v442: wynik wyszukiwania to dopiero propozycja — pinezkę poprawia się i zapisuje na mapie
+    p.map = { lat: c.lat, lng: c.lng, address: c.address, addrAt: { lat: c.lat, lng: c.lng }, moved: true, gps: !!c.gps };
+    p.view = 'map';
+    mountPlacePicker();
     return;
   }
   const same = getPlanVenues().find(v => (hasCoords(v) && distanceM(v, c) <= GEO_SAME_M) || v.name.toLowerCase() === c.name.toLowerCase());
@@ -22377,10 +22428,145 @@ document.addEventListener('click', e => {
   const act = a.dataset.action;
   if (act === 'place-close') closePlacePicker();
   else if (act === 'place-new') { placePicker.view = 'search'; mountPlacePicker(); focusPlaceSearch(); }
-  else if (act === 'place-back') { placePicker.view = placePicker.view === 'confirm' ? 'search' : 'list'; mountPlacePicker(); }
+  else if (act === 'place-back') { placePicker.view = placePicker.ctx === 'admin-move' ? 'map' : placePicker.view === 'confirm' ? 'search' : 'list'; mountPlacePicker(); }
+  else if (act === 'place-map-search') { Object.assign(placePicker, { view: 'search', q: '', results: [], error: '' }); mountPlacePicker(); focusPlaceSearch(); }
+  else if (act === 'place-map-here') void moveVenuePinHere(a);
+  else if (act === 'place-map-save') saveVenueMap();
   else if (act === 'place-here') void savePlaceFromHere(a);
   else if (act === 'place-save') saveNewPlace();
 });
+
+/* ---------- v442: lokalizacja miejsca na mapie (admin) — pinezka stoi, przesuwa się mapa ---------- */
+
+const LEAFLET = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet';
+let leafletLoading = null;
+
+/** Mapa wczytuje się dopiero, gdy admin ją otworzy. */
+function loadLeaflet() {
+  if (window.L?.map) return Promise.resolve();
+  if (!leafletLoading) {
+    const add = (tag, attrs) => new Promise((ok, no) => {
+      const el = Object.assign(document.createElement(tag), { crossOrigin: 'anonymous', ...attrs, onload: ok, onerror: () => { el.remove(); no(new Error('leaflet')); } });
+      document.head.appendChild(el);
+    });
+    leafletLoading = Promise.all([
+      add('link', { rel: 'stylesheet', integrity: 'sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H', href: `${LEAFLET}.css` }),
+      add('script', { integrity: 'sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH', src: `${LEAFLET}.js` }),
+    ]).catch(err => { leafletLoading = null; throw err; });
+  }
+  return leafletLoading;
+}
+
+function openVenueMap(id) {
+  const v = getPlanVenue(id);
+  if (!v || !isAppAdmin()) return;
+  openPlacePicker('admin-move', id, 'map');
+}
+
+function renderVenueMap() {
+  const v = getPlanVenue(placePicker.id);
+  return placeDialogShell(escAttr(v.name), `
+        <div class="venue-map">
+          <div class="venue-map__view" id="venue-map"><p class="place-hint">Wczytuję mapę…</p></div>
+          <span class="venue-map__pin" aria-hidden="true">${PLACE_ICON}</span>
+          <button type="button" class="venue-map__here" data-action="place-map-here" aria-label="Ustaw tam, gdzie stoję">${LOCATE_ICON}</button>
+        </div>
+        <p class="venue-map__address" id="venue-map-address"></p>
+        <p class="place-hint">Przesuń mapę, żeby pinezka wskazywała wejście.</p>
+        <div class="venue-map__links">
+          <button type="button" class="admin-action" data-action="place-map-search">${SEARCH_PIN_ICON}Szukaj adresu</button>
+          <a class="admin-action" id="venue-map-google" href="${escAttr(getVenueMapsUrl(v))}" target="_blank" rel="noopener">${PLACE_ICON}Mapy Google</a>
+        </div>
+        <button type="button" class="btn btn--primary btn--full" data-action="place-map-save" disabled>Zapisz lokalizację</button>`);
+}
+
+function updateVenueMapInfo() {
+  const map = placePicker?.map;
+  const el = document.getElementById('venue-map-address');
+  if (!map || !el) return;
+  el.textContent = map.busy ? 'Sprawdzam adres…' : map.address || 'Bez adresu';
+  document.querySelector('[data-action="place-map-save"]').disabled = !map.moved;
+  const v = getPlanVenue(placePicker.id);
+  document.getElementById('venue-map-google').href = getVenueMapsUrl(map.moved ? { gps: true, lat: map.lat, lng: map.lng } : v);
+}
+
+async function startVenueMap() {
+  const p = placePicker;
+  const v = getPlanVenue(p.id);
+  if (!p.map) {
+    p.map = hasCoords(v) ? { lat: v.lat, lng: v.lng, address: v.address || '', addrAt: { lat: v.lat, lng: v.lng }, moved: false, gps: !!v.gps } : null;
+  }
+  try {
+    if (!p.map) {
+      // miejsce bez położenia: podpowiedź z mapy, do zatwierdzenia przez admina
+      const hit = await searchPlaces(v.geoQuery || v.address || v.name, 1).then(l => l[0]).catch(() => null);
+      if (placePicker !== p) return;
+      const at = hit && distanceM(hit, GEO_HOME) < 60000 ? hit : GEO_HOME;
+      p.map = { lat: at.lat, lng: at.lng, address: at.address || '', addrAt: { lat: at.lat, lng: at.lng }, moved: at === hit, gps: false };
+    }
+    updateVenueMapInfo();
+    await loadLeaflet();
+  } catch (_) {
+    const box = document.getElementById('venue-map');
+    if (placePicker === p && box) box.innerHTML = '<p class="place-hint">Mapa się nie wczytała. Sprawdź internet albo otwórz Mapy Google.</p>';
+    return;
+  }
+  const box = document.getElementById('venue-map');
+  if (placePicker !== p || p.view !== 'map' || !box || box._leaflet_id) return;
+  box.innerHTML = '';
+  const map = window.L.map(box, { center: [p.map.lat, p.map.lng], zoom: 17, zoomControl: false, attributionControl: true });
+  map.attributionControl.setPrefix(false);
+  window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
+  window.L.control.zoom({ position: 'bottomleft', zoomInTitle: 'Przybliż', zoomOutTitle: 'Oddal' }).addTo(map);
+  p.leaflet = map;
+  map.on('moveend', () => {
+    const c = map.getCenter();
+    if (distanceM({ lat: c.lat, lng: c.lng }, p.map) < 1.5) return; // samo przybliżenie nie zmienia miejsca
+    Object.assign(p.map, { lat: c.lat, lng: c.lng, moved: true, gps: true });
+    scheduleVenueAddress(p);
+  });
+}
+
+/** Adres szukamy na nowo dopiero po przesunięciu dalej niż na drugą stronę budynku. */
+function scheduleVenueAddress(p) {
+  clearTimeout(p.addrTimer);
+  const far = !p.map.address || distanceM(p.map, p.map.addrAt) > 80;
+  p.map.busy = far;
+  updateVenueMapInfo();
+  if (!far) return;
+  p.addrTimer = setTimeout(async () => {
+    const at = { lat: p.map.lat, lng: p.map.lng };
+    let address = '';
+    try {
+      const data = await fetchJson(`${GEO_API}/reverse?lat=${at.lat.toFixed(6)}&lon=${at.lng.toFixed(6)}&limit=1`, 5000);
+      address = geoFeatureToPlace(data?.features?.[0])?.address || '';
+    } catch (_) {}
+    if (placePicker !== p || p.map.lat !== at.lat || p.map.lng !== at.lng) return;
+    Object.assign(p.map, { address, addrAt: at, busy: false });
+    updateVenueMapInfo();
+  }, 700);
+}
+
+async function moveVenuePinHere(btn) {
+  const p = placePicker;
+  btn.disabled = true;
+  btn.classList.add('place-here--busy');
+  const pos = await detectPosition({ force: true });
+  btn.disabled = false;
+  btn.classList.remove('place-here--busy');
+  if (placePicker !== p || !p.leaflet) return;
+  if (!pos) { showToast('Włącz lokalizację w telefonie i spróbuj jeszcze raz', 'warn'); return; }
+  p.leaflet.setView([pos.lat, pos.lng], 18);
+}
+
+function saveVenueMap() {
+  const { id, map } = placePicker;
+  if (!isAppAdmin() || !map?.moved) return;
+  saveVenue({ id, lat: Number(map.lat.toFixed(6)), lng: Number(map.lng.toFixed(6)), address: map.address || '', gps: !!map.gps, mapsUrl: null, mapsQuery: null });
+  closePlacePicker();
+  if (!venueEditId) render(); // otwarta edycja nazwy nie traci wpisanego tekstu
+  showToast('Zapisano lokalizację', 'success');
+}
 
 /* ---------- uwagi (kody) tylko dla zalogowanych: osobna tabela `venue_notes`, w danych ligi jest sam znacznik `notesAt` ---------- */
 
@@ -22649,7 +22835,7 @@ function renderNewMatchCourt(draft) {
       ${c.on ? `
       <div class="plan-field">
         <span class="plan-field__icon" aria-hidden="true">${CLOCK_ICON}</span>
-        <input class="plan-field__input" type="time" id="new-match-court-time" value="${escAttr(c.time)}" aria-label="Godzina końca">
+        ${renderTimeField('new-match-court-time', c.time, 'Do której macie kort?')}
       </div>
       ${renderHourChips('data-action="court-hours"', active)}
       ${c.error ? `<p class="new-match__error">${escAttr(c.error)}</p>` : ''}` : ''}
@@ -22673,6 +22859,76 @@ function readDraftCourtEnd(draft) {
   document.getElementById('new-match-court')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   return null;
 }
+
+/* ---------- v442: własny wybór godziny (systemowy zegar Androida bywa ucięty i nie da się go poprawić) ---------- */
+
+let timePick = null; // { id, title, h, m }
+const pad2 = n => String(n).padStart(2, '0');
+
+function renderTimeField(id, value, title) {
+  const v = /^\d\d:\d\d$/.test(value || '') ? value : '';
+  return `<button type="button" class="plan-field__input time-btn" id="${id}-btn" data-action="time-open" data-time-for="${id}" data-title="${escAttr(title)}" aria-label="${escAttr(title)} ${v}">${v || 'Wybierz'}</button><input type="hidden" id="${id}" value="${v}">`;
+}
+
+function setTimeField(id, value) {
+  const input = document.getElementById(id);
+  if (!input) return;
+  input.value = value;
+  const btn = document.getElementById(`${id}-btn`);
+  if (btn) btn.textContent = value;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function renderTimePick() {
+  const cell = (kind, n, on) => `<button type="button" class="time-cell${on ? ' time-cell--on' : ''}" data-action="time-${kind}" data-n="${n}" aria-pressed="${on}">${pad2(n)}</button>`;
+  return `
+    <div class="plan-picker plan-picker--center pick-dialog time-pick" role="dialog" aria-modal="true" aria-label="${escAttr(timePick.title)}">
+      <button type="button" class="plan-picker__backdrop" data-action="time-close" aria-label="Zamknij"></button>
+      <div class="plan-picker__panel plan-picker__panel--dialog plan-overlay-glass time-pick__panel">
+        <button class="match-info-glass__close" data-action="time-close" type="button" aria-label="Zamknij">${PLAN_OVERLAY_CLOSE}</button>
+        <div class="plan-picker__head"><strong>${escAttr(timePick.title)}</strong></div>
+        <div class="time-pick__now">${pad2(timePick.h)}:${pad2(timePick.m)}</div>
+        <div class="pick-grid__section">Godzina</div>
+        <div class="time-grid">${[...Array(24)].map((_, n) => cell('hour', n, n === timePick.h)).join('')}</div>
+        <div class="pick-grid__section">Minuty</div>
+        <div class="time-grid">${[...Array(12)].map((_, n) => cell('min', n * 5, n * 5 === timePick.m)).join('')}</div>
+        <button type="button" class="btn btn--primary btn--full time-pick__save" data-action="time-save">Ustaw</button>
+      </div>
+    </div>`;
+}
+
+function closeTimePick() {
+  timePick = null;
+  document.getElementById('time-pick-root')?.remove();
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest?.('[data-action^="time-"]');
+  if (!el) return;
+  const act = el.dataset.action;
+  if (act === 'time-open') {
+    const now = minutesOf(document.getElementById(el.dataset.timeFor)?.value) ?? 18 * 60;
+    timePick = { id: el.dataset.timeFor, title: el.dataset.title, h: Math.floor(now / 60), m: now % 60 };
+    document.getElementById('time-pick-root')?.remove();
+    const root = document.createElement('div');
+    root.id = 'time-pick-root';
+    root.innerHTML = renderTimePick();
+    document.body.appendChild(root);
+  } else if (act === 'time-close') closeTimePick();
+  else if (!timePick) return;
+  else if (act === 'time-hour' || act === 'time-min') {
+    timePick[act === 'time-hour' ? 'h' : 'm'] = Number(el.dataset.n);
+    document.querySelector('.time-pick__now').textContent = `${pad2(timePick.h)}:${pad2(timePick.m)}`;
+    el.parentElement.querySelectorAll('.time-cell').forEach(c => {
+      c.classList.toggle('time-cell--on', c === el);
+      c.setAttribute('aria-pressed', c === el);
+    });
+  } else if (act === 'time-save') {
+    const { id, h, m } = timePick;
+    closeTimePick();
+    setTimeField(id, `${pad2(h)}:${pad2(m)}`);
+  }
+});
 
 /* ---------- planowanie: do której gramy ---------- */
 
@@ -22708,10 +22964,10 @@ function renderPlanTimes(prefix, draft) {
   const dur = planDuration(draft.time, draft.endTime);
   const field = (id, label, value) => `
       <div>
-        <label class="profile-card__label" for="${id}">${label}</label>
+        <label class="profile-card__label" for="${id}-btn">${label}</label>
         <div class="plan-field">
           <span class="plan-field__icon" aria-hidden="true">${CLOCK_ICON}</span>
-          <input class="plan-field__input" type="time" id="${id}" value="${escAttr(value || '')}">
+          ${renderTimeField(id, value, label === 'Od' ? 'Od której gramy?' : 'Do której gramy?')}
         </div>
       </div>`;
   return `
@@ -22788,7 +23044,7 @@ function renderCourtEdit(m) {
         <div class="plan-picker__head"><strong>Do której macie kort?</strong></div>
         <div class="plan-field">
           <span class="plan-field__icon" aria-hidden="true">${CLOCK_ICON}</span>
-          <input class="plan-field__input" type="time" id="court-edit-time" value="${time}" aria-label="Godzina końca">
+          ${renderTimeField('court-edit-time', time, 'Do której macie kort?')}
         </div>
         <div class="court-chips">${[[15, '+15 min'], [30, '+30 min'], [60, '+1 godz.']].map(([n, l]) => `<button type="button" class="court-chip" data-action="court-add" data-min="${n}">${l}</button>`).join('')}</div>
         <button type="button" class="btn btn--primary btn--full" data-action="court-save">Zapisz</button>
@@ -22832,7 +23088,7 @@ document.addEventListener('click', e => {
   else if (act === 'court-edit-close') closeCourtEdit();
   else if (act === 'court-add') {
     const input = document.getElementById('court-edit-time');
-    if (input) input.value = addMinutes(input.value, Number(el.dataset.min));
+    if (input) setTimeField('court-edit-time', addMinutes(input.value, Number(el.dataset.min)));
   } else if (act === 'court-save' || act === 'court-off') {
     const m = matches.find(x => Number(x.id) === Number(courtEditId));
     const at = act === 'court-off' ? 0 : courtTimeToMs(document.getElementById('court-edit-time')?.value);
@@ -22945,10 +23201,10 @@ function renderAdminVenues() {
     if (venueEditId === v.id) {
       return `
         <div class="admin-archive__item">
-          <strong>Zmień miejsce</strong>
+          <strong>Edytuj miejsce</strong>
           <input class="profile-card__input" id="venue-name" type="text" maxlength="60" autocomplete="off" aria-label="Nazwa miejsca" value="${escAttr(v.name)}">
           ${areVenueNotesOn() ? `<textarea class="profile-card__input place-notes" id="venue-notes" rows="2" maxlength="${MAX_VENUE_NOTES_LEN}" placeholder="Uwagi, np. kod do wejścia. Widzą je tylko zalogowani." aria-label="Uwagi">${escAttr(readVenueNotesCache()[v.id]?.text || '')}</textarea>` : ''}
-          <div class="admin-archive__btns"><button class="admin-action" data-action="admin-venue-move" data-venue-id="${escAttr(v.id)}" type="button">Wskaż inne miejsce na mapie</button></div>
+          <div class="admin-archive__btns"><button class="admin-action" data-action="admin-venue-map" data-venue-id="${escAttr(v.id)}" type="button">${PLACE_ICON}Lokalizacja</button></div>
           <div class="admin-archive__btns">
             <button class="admin-action" data-action="admin-venue-cancel" type="button">Anuluj</button>
             <button class="admin-action admin-action--danger" data-action="admin-venue-save" type="button">Zapisz</button>
@@ -22962,8 +23218,8 @@ function renderAdminVenues() {
           ${renderVenueNotes(v.id)}
           <span class="admin-archive__by">${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczów' })}${by ? ` · dodał(a): ${escAttr(by)}` : ''}</span>
           <div class="admin-archive__btns">
-            <button class="admin-action" data-action="admin-venue-map" data-venue-id="${escAttr(v.id)}" type="button">Mapa</button>
-            <button class="admin-action" data-action="admin-venue-edit" data-venue-id="${escAttr(v.id)}" type="button">Zmień</button>
+            <button class="admin-action" data-action="admin-venue-map" data-venue-id="${escAttr(v.id)}" type="button">${PLACE_ICON}Lokalizacja</button>
+            <button class="admin-action" data-action="admin-venue-edit" data-venue-id="${escAttr(v.id)}" type="button">${EDIT_ICON}Edytuj</button>
             ${list.length > 1 ? `<button class="admin-action admin-action--danger" data-action="admin-venue-delete" data-venue-id="${escAttr(v.id)}" type="button">${ADMIN_TRASH_ICON}Usuń</button>` : ''}
           </div>
         </div>`;
@@ -23264,7 +23520,7 @@ async function restoreLeagueFromFile(file) {
       miss.missPlayers.length && `${miss.missPlayers.length} ${plCountLabel(miss.missPlayers.length, { one: 'zawodnik', few: 'zawodników', many: 'zawodników' })}`,
       miss.missTeams.length && `${miss.missTeams.length} ${plCountLabel(miss.missTeams.length, { one: 'drużyna', few: 'drużyny', many: 'drużyn' })}`,
     ].filter(Boolean);
-    if (!n.length) { appAlert('W lidze jest już wszystko, co w tej kopii. Nic nie trzeba przywracać.', 'info'); return; }
+    if (!n.length) { appAlert('W lidze jest już wszystko, co w tej kopii. Nic nie trzeba przywracać.', 'warn'); return; }
     const ok = await showAppConfirm({
       title: 'Przywrócić z kopii?',
       message: `Wróci: ${n.join(', ')}. To, co jest teraz w lidze, zostanie bez zmian. Wrócą także rzeczy usunięte celowo.`,
@@ -23443,9 +23699,8 @@ document.addEventListener('click', e => {
   else if (action === 'admin-venues-open') { venueEditId = null; openAdminSub('venues'); void ensureVenueCoords().then(() => { if (adminSub === 'venues' && !venueEditId) render(); }); }
   else if (action === 'admin-venue-save') void submitVenue();
   else if (action === 'admin-venue-add') openPlacePicker('admin', null, 'search');
-  else if (action === 'admin-venue-move') openPlacePicker('admin-move', el.dataset.venueId, 'search');
   else if (action === 'admin-notes-on') void enableVenueNotes();
-  else if (action === 'admin-venue-map') void openPlanVenueMaps(el.dataset.venueId);
+  else if (action === 'admin-venue-map') openVenueMap(el.dataset.venueId);
   else if (action === 'admin-venue-cancel') { venueEditId = null; render(); }
   else if (action === 'admin-venue-edit') { venueEditId = el.dataset.venueId; void loadVenueNotes(venueEditId).then(() => { if (venueEditId === el.dataset.venueId) render(); }); }
   else if (action === 'admin-venue-delete') {
@@ -23596,7 +23851,7 @@ function renderDeleteAccountModal() {
   const provider = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getAuthProvider() : null;
   const bioReady = cloudUser && hasBiometricEnrolled(cloudUser.id);
   return `
-    <div class="confirm-sheet${isAppAdmin() ? ' confirm-sheet--admin' : ''}" data-confirm="delete-account">
+    <div class="confirm-sheet confirm-sheet--danger" data-confirm="delete-account">
       <button class="confirm-sheet__backdrop" data-action="close-delete-account" type="button" aria-label="Anuluj"></button>
       <div class="confirm-sheet__panel">
         <h3 class="confirm-sheet__title">Usunąć konto?</h3>
@@ -27373,7 +27628,7 @@ content?.addEventListener('click', async e => {
     const m = matches.find(x => x.id === openMatchId);
     if (!m || !requireLiveMatchControl(m)) return;
     if (m.liveSet || isServeDuelActive(m)) {
-      appAlert('Najpierw zakończ trwający set', 'warn');
+      appAlert('Zakończ lub anuluj trwający set', 'warn');
       return;
     }
     editSetN = null;
@@ -27861,11 +28116,14 @@ content?.addEventListener('click', async e => {
     const btn = e.target.closest('[data-action="pick-player"]');
     const slot = btn.dataset.slot;
     const id = parseInt(btn.dataset.playerId, 10);
+    // drugie stuknięcie tym samym palcem trafiłoby już w listę drugiego zawodnika
+    if (Date.now() - singlesAutoOpenedAt < 350) return;
     draft.slots[slot] = id;
     if (draft.pendingGuests) delete draft.pendingGuests[slot];
     draft.guestSlot = null;
     draft.guestError = '';
     draft.openPlayerPickerSlot = null;
+    openOtherSinglesSlot(draft, slot);
     const doublesDraft = getDoublesMatchDraft();
     if (doublesDraft && !newTeamOpen) {
       const side = draftSlotSide(slot);
@@ -28287,6 +28545,7 @@ content?.addEventListener('blur', e => {
     confirmGuestFromSlot(d, slot);
     const side = draftSlotSide(slot);
     if (side && d.type === 'doubles') syncDraftSideTeam(d, side);
+    openOtherSinglesSlot(d, slot);
     refreshMatchFormPlayersDOM();
     return;
   }
@@ -28479,7 +28738,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',

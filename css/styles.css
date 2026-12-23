@@ -3220,8 +3220,9 @@ html, body { overscroll-behavior-x: none; }
   position: fixed;
   left: 50%;
   bottom: calc(var(--nav-height) + 16px + env(safe-area-inset-bottom, 0));
-  z-index: 60;
+  z-index: 400;
   transform: translateX(-50%) translateY(12px);
+  width: max-content;
   max-width: min(360px, calc(100% - 32px));
   padding: 10px 16px;
   border-radius: 12px;
@@ -3248,8 +3249,8 @@ html, body { overscroll-behavior-x: none; }
 }
 
 .toast--warn {
-  border-color: rgba(230, 200, 74, 0.5);
-  color: #e6c84a;
+  border-color: #e3a23b;
+  color: #e3a23b;
 }
 
 .toast--error {
@@ -9676,7 +9677,7 @@ button { font-family: inherit; }
 }
 .h2h-slot--empty { border: 1.5px dashed rgba(160, 172, 186, 0.35); background: transparent; }
 .h2h-slot__name { max-width: 100%; font-size: 0.9rem; font-weight: 600; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
-.h2h-clear-btn { display: block; margin: 4px auto 8px; padding: 8px 14px; border: 0; background: none; color: var(--text-secondary); font-size: 0.86rem; font-weight: 600; cursor: pointer; }
+.h2h-clear-btn { display: flex; align-items: center; gap: 8px; width: fit-content; margin: 4px auto 8px; padding: 8px 14px; border: 0; background: none; color: var(--text-secondary); font-size: 0.86rem; font-weight: 600; cursor: pointer; }
 #pick-dialog-root { position: fixed; inset: 0; z-index: 200; }
 .pick-dialog__search { margin-bottom: 10px; }
 .pick-dialog .pick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -10660,3 +10661,40 @@ html { -webkit-tap-highlight-color: transparent; }
 @keyframes pick-in { from { opacity: 0; } }
 @keyframes pick-out { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #pick-dialog-root, .pick-dialog-out { animation-duration: .01s; } }
+
+/* v442: okna z pytaniem w jednym stylu z komunikatami; zielone, a przy usuwaniu czerwone */
+.app-confirm:where(:not(.app-alert)) { --alert-color: var(--accent); }
+.referee-ask { --alert-color: #60a5fa; }
+.app-confirm--danger { --alert-color: #f07178; }
+.app-confirm--admin { --alert-color: var(--admin); }
+.app-confirm__panel { border-top: 3px solid var(--alert-color); }
+.app-confirm--danger .btn--outline { border-color: rgba(240, 113, 120, 0.4); color: #f07178; background: transparent; }
+.app-confirm:not([class*="app-confirm--"], .app-alert, .referee-ask) .btn--outline { border-color: rgba(61, 214, 140, 0.4); color: var(--accent); background: transparent; }
+.confirm-sheet--danger .confirm-sheet__panel { border-top: 3px solid #f07178; }
+.confirm-sheet--danger .confirm-sheet__title { color: #f07178; }
+
+/* v442: własny wybór godziny */
+#time-pick-root { position: fixed; inset: 0; z-index: 260; animation: fadeIn 0.14s ease; }
+.time-btn { display: block; text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
+.time-pick .time-pick__panel { max-height: calc(100dvh - 32px); overflow-y: auto; display: block; }
+.time-pick__now { text-align: center; font-size: 2.4rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--accent); }
+.time-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.time-cell { min-height: 40px; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card); color: var(--text-primary); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.time-cell--on { border-color: var(--accent); background: rgba(61, 214, 140, 0.16); color: var(--accent); font-weight: 700; }
+.time-pick__save { margin-top: 14px; }
+
+/* v442: lokalizacja miejsca na mapie */
+.admin-venues .admin-archive__btns .admin-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.admin-venues .admin-archive__btns svg { flex-shrink: 0; width: 16px; height: 16px; }
+.venue-map { position: relative; isolation: isolate; height: min(46vh, 340px); min-height: 150px; margin-bottom: 10px; border: 1px solid var(--admin-border); border-radius: 12px; overflow: hidden; }
+.venue-map__view { position: absolute; inset: 0; z-index: 0; background: var(--bg-card); text-align: center; touch-action: none; }
+.venue-map__pin { position: absolute; left: 50%; top: 50%; z-index: 2; transform: translate(-50%, -92%); color: #dc2626; pointer-events: none; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .45)); }
+.venue-map__pin svg { display: block; width: 38px; height: 38px; }
+.venue-map__here { position: absolute; right: 10px; bottom: 26px; z-index: 2; display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--admin-border); border-radius: 12px; background: var(--bg-elevated); color: var(--admin); cursor: pointer; }
+.venue-map .leaflet-control-attribution { font-size: 10px; }
+.venue-map__address { margin: 0; font-size: .92rem; font-weight: 600; }
+.venue-map__address + .place-hint { margin: 4px 0 10px; }
+.venue-map__links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.venue-map__links .admin-action { width: 100%; justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap; }
+.pick-dialog--admin .btn--primary { background: var(--admin-strong); border-color: var(--admin-strong); color: #fff; }
+.pick-dialog--places .plan-picker__panel--dialog:has(.venue-map) { max-height: calc(100dvh - 32px); overflow-y: auto; display: block; }
