@@ -18,7 +18,7 @@
     courtWarn: 'match', courtEnd: 'match', // v441: budzik na korcie razem z meczem
   };
   // najkrótsza przerwa między tym samym dźwiękiem (ms); zgniecenie nie zabrzmi drugi raz przy komunikacie „Usunięto…”
-  const MIN_GAP = { ratchet: 25, crumple: 1500 };
+  const MIN_GAP = { ratchet: 25, crumple: 1500, error: 600 };
   const lastByName = {};
   const DEFAULTS = { on: true, click: true, ui: true, match: true, notif: true, vib: true };
   /**
@@ -153,11 +153,11 @@
     vibrate(pattern);
   }
 
-  function play(name, { force = false, ...params } = {}) {
+  function play(name, { force = false, group = GROUP_OF[name], ...params } = {}) {
     if (!DATA[name]) return false;
     if (!force) {
       vibrateFor(name); // przed sprawdzeniem wyciszenia — wibracje mają własny przełącznik
-      if (!settings.on || !settings[GROUP_OF[name]]) return false;
+      if (!settings.on || !settings[group]) return false;
       if (document.visibilityState === 'hidden') return false;
     }
     const now = performance.now();

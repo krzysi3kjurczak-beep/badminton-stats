@@ -427,6 +427,7 @@ const SFX_BY_ACTION = {
   // v428: kostka przy każdym losowaniu
   'random-team-name': 'dice', 'random-new-team-name': 'dice', 'random-match-team-name': 'dice', 'random-team-detail-name': 'dice',
   'draw-server': 'dice', 'draw-doubles-lineup': 'dice', 'generate-auth-password': 'dice',
+  'time-row': 'none', // gra samo przewijanie
   'sound-open': 'none', 'sound-toggle': 'none',
 };
 
@@ -5220,11 +5221,11 @@ function getPlanNotificationCopy(n) {
   }
   if (n.type === 'bug_report') {
     const text = String(n.meta?.text || '');
-    return { title: `🐞 Zgłoszenie błędu od ${fromName}`, body: text, bannerHtml: `<strong>${escAttr(fromName)}</strong>: ${escAttr(text)}` };
+    return { title: `Zgłoszenie błędu od ${fromName}`, body: text, bannerHtml: `<strong>${escAttr(fromName)}</strong>: ${escAttr(text)}` };
   }
   if (n.type === 'bug_reply') {
     const text = String(n.meta?.text || '');
-    return { title: '🐞 Odpowiedź na Twoje zgłoszenie', body: text, bannerHtml: escAttr(text) };
+    return { title: 'Odpowiedź na Twoje zgłoszenie', body: text, bannerHtml: escAttr(text) };
   }
   if (n.type === 'guest_request') {
     const text = guestRequestText(n);
@@ -5722,7 +5723,8 @@ function showNotifFloatingBanner(notif) {
   const notifSfx = GOLD_NOTIF_TYPES.includes(notif.type) ? 'cheer' : isPersonalNotifType(notif.type) ? 'love' : 'ding';
   // po podwójnym gwizdku końca meczu wiwat chwilę później (nie nakładają się)
   const sinceEnd = performance.now() - sfxMatchEndAt;
-  if (sinceEnd < 1500) setTimeout(() => sfx(notifSfx), 1500 - sinceEnd); else sfx(notifSfx);
+  if (notif.type === 'bug_report') sfx('error', { group: 'notif' }); // v444: dźwięk błędu, ale z przełącznikiem „Powiadomienia”
+  else if (sinceEnd < 1500) setTimeout(() => sfx(notifSfx), 1500 - sinceEnd); else sfx(notifSfx);
   const copy = getPlanNotificationCopy(notif);
   dismissNotifFloat();
   const el = document.createElement('button');
@@ -14585,13 +14587,24 @@ function mountSetPlayOverlayInPlace(m) {
   return true;
 }
 
-/** Dopasowuje istniejące elementy do nowego widoku bez ich wymiany (style nadane w trakcie zostają). */
-function patchDom(cur, next) {
+/** Dopasowuje istniejące elementy do nowego widoku bez ich wymiany. Bez `style`: style nadane w trakcie zostają. */
+function patchAttrs(cur, want, style) {
+  const skip = name => name === 'style' && !style;
+  [...cur.attributes].forEach(a => { if (!skip(a.name) && !want.hasAttribute(a.name)) cur.removeAttribute(a.name); });
+  [...want.attributes].forEach(a => { if (!skip(a.name) && cur.getAttribute(a.name) !== a.value) cur.setAttribute(a.name, a.value); });
+  if (cur.nodeName !== 'INPUT') return;
+  if (cur.value !== want.value) cur.value = want.value;
+  if (cur.checked !== want.checked) cur.checked = want.checked;
+}
+
+function patchDom(cur, next, { style = false } = {}) {
   const key = n => `${n.nodeName}.${n.nodeType === 1 ? n.classList[0] || '' : ''}`;
   let pos = cur.firstChild;
   [...next.childNodes].forEach(want => {
     let hit = pos;
-    while (hit && key(hit) !== key(want)) hit = hit.nextSibling;
+    // odstępy między elementami dopasowujemy tylko w miejscu — inaczej wypadłby element, który stoi przed nimi
+    if (want.nodeType !== 1) { if (hit && key(hit) !== key(want)) hit = null; }
+    else while (hit && key(hit) !== key(want)) hit = hit.nextSibling;
     if (!hit) { cur.insertBefore(want, pos); return; }
     while (pos !== hit) { const gone = pos; pos = pos.nextSibling; gone.remove(); }
     pos = hit.nextSibling;
@@ -14599,12 +14612,26 @@ function patchDom(cur, next) {
       if (hit.nodeValue !== want.nodeValue) hit.nodeValue = want.nodeValue;
       return;
     }
-    [...hit.attributes].forEach(a => { if (a.name !== 'style' && !want.hasAttribute(a.name)) hit.removeAttribute(a.name); });
-    [...want.attributes].forEach(a => { if (a.name !== 'style' && hit.getAttribute(a.name) !== a.value) hit.setAttribute(a.name, a.value); });
-    if (hit.nodeName === 'INPUT' && hit.value !== want.value) hit.value = want.value;
-    patchDom(hit, want);
+    if (hit.isEqualNode(want) && hit.nodeName !== 'INPUT' && !hit.querySelector('input')) return;
+    patchAttrs(hit, want, style);
+    patchDom(hit, want, { style });
   });
   while (pos) { const gone = pos; pos = pos.nextSibling; gone.remove(); }
+}
+
+/** v444: odświeża element z HTML-a — zmienia tylko różnice, więc nic nie miga i animacje pojawiania nie grają od nowa. */
+function patchElement(el, html) {
+  const box = document.createElement('div');
+  box.innerHTML = html;
+  const want = box.firstElementChild;
+  patchAttrs(el, want, true);
+  patchDom(el, want, { style: true });
+}
+
+function patchContent(el, html) {
+  const box = document.createElement('div');
+  box.innerHTML = html;
+  patchDom(el, box, { style: true });
 }
 
 function morphServePickerToLiveSetView(m) {
@@ -16177,7 +16204,7 @@ function getFilterPickerContext() {
 function renderFilterPickerFooter() {
   const { ids } = getFilterPickerContext();
   return `<div class="pick-dialog__foot">
-          <button type="button" class="btn btn--outline" data-action="filter-clear-picker"${ids.length ? '' : ' disabled'}>${BROOM_ICON}<span>Wyczyść</span></button>
+          ${ids.length ? `<button type="button" class="btn btn--outline" data-action="filter-clear-picker">${BROOM_ICON}<span>Wyczyść</span></button>` : ''}
           <button type="button" class="btn btn--primary" data-action="filter-close-picker">Gotowe${ids.length ? ` (${ids.length})` : ''}</button>
         </div>`;
 }
@@ -16304,7 +16331,7 @@ function renderMatchFiltersPanel() {
         <input type="checkbox" class="match-filters__draws-cb" data-action="match-filter-draws"${matchFilters.drawsOnly ? ' checked' : ''}>
         <span>Tylko remisy</span>
       </label>
-      <button type="button" class="btn btn--secondary btn--full match-filters__clear" data-action="clear-match-filters"${active ? '' : ' disabled'}>${BROOM_ICON}<span>Wyczyść filtry</span></button>
+      ${active ? `<button type="button" class="btn btn--secondary btn--full match-filters__clear" data-action="clear-match-filters">${BROOM_ICON}<span>Wyczyść filtry</span></button>` : ''}
     </div>`;
 }
 
@@ -16429,7 +16456,7 @@ function renderEntityHistoryFiltersPanel(historyKey, lockedParticipantIds) {
       ${renderFilterDates(historyKey)}
       ${renderFilterPlaceField({ historyKey, selectedIds: state.filters.placeIds })}
       ${extra}
-      <button type="button" class="btn btn--secondary btn--full match-filters__clear" data-action="clear-entity-history-filters" data-history-key="${historyKey}"${active ? '' : ' disabled'}>${BROOM_ICON}<span>Wyczyść filtry</span></button>
+      ${active ? `<button type="button" class="btn btn--secondary btn--full match-filters__clear" data-action="clear-entity-history-filters" data-history-key="${historyKey}">${BROOM_ICON}<span>Wyczyść filtry</span></button>` : ''}
     </div>`;
 }
 
@@ -16473,7 +16500,7 @@ function updateEntityHistoryDOM(historyKey) {
   if (isH2HHistoryMeta(entityHistoryMeta[historyKey])) {
     const comp = document.getElementById('h2h-comparison');
     if (!comp) return false;
-    comp.innerHTML = renderH2HComparisonBlock();
+    patchContent(comp, renderH2HComparisonBlock());
     return true;
   }
   const el = document.querySelector(`[data-entity-history="${historyKey}"]`);
@@ -16481,7 +16508,7 @@ function updateEntityHistoryDOM(historyKey) {
   if (!el || !meta) return false;
   const state = getEntityHistoryState(historyKey);
   const title = el.querySelector('.entity-history__title')?.textContent || undefined;
-  el.outerHTML = renderEntityMatchHistorySection({ historyKey, meta, title });
+  patchElement(el, renderEntityMatchHistorySection({ historyKey, meta, title }));
   return true;
 }
 
@@ -16507,7 +16534,7 @@ function renderFilterToggle({ open, active, attrs, label }) {
 function updateMatchFiltersDOM({ refreshList = false } = {}) {
   const toolbar = document.querySelector('.matches-page__toolbar');
   if (!toolbar) return false;
-  toolbar.outerHTML = renderMatchesToolbar();
+  patchElement(toolbar, renderMatchesToolbar());
   if (refreshList) softUpdateMatchList();
   return true;
 }
@@ -20466,6 +20493,8 @@ if (shotBtn) shotBtn.addEventListener('click', () => void takeAppShot());
 document.getElementById('shots-btn')?.addEventListener('click', () => openShotGallery());
 
 function showToast(message, type = 'info') {
+  // v444: czerwone (z dźwiękiem) = coś się nie udało; pomarańczowe = podpowiedź, co poprawić
+  if (type === 'warn' && /nie udało się/i.test(String(message))) type = 'error';
   let el = document.getElementById('toast');
   if (!el) {
     el = document.createElement('div');
@@ -20572,6 +20601,47 @@ const APP_ALERT_META = {
 };
 
 /** v331: komunikat w stylu aplikacji zamiast systemowego alert(). Nie blokuje kodu. */
+/* v444: dźwięk błędu przy czerwonym napisie w formularzu (zły PIN, hasło, nazwa…).
+   Gra tylko po działaniu użytkownika — samo odświeżenie ekranu z tym samym napisem jest ciche. */
+const FORM_ERROR_SEL = '.auth-screen__error, .new-match__error';
+let formErrorActAt = 0;
+let formErrorTryAt = 0; // guzik albo pisanie = kolejna próba
+let formErrorAt = 0;
+let formSubmitAt = 0; // wysłanie formularza, w którym już widać błąd
+let formErrorText = '';
+['pointerdown', 'keydown', 'input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+  formErrorActAt = Date.now();
+  const btn = ev === 'pointerdown' && e.target.closest?.('.btn, [type="submit"]');
+  if (ev !== 'pointerdown' || btn) formErrorTryAt = formErrorActAt;
+  if (btn && btn.closest('.confirm-sheet, .security-card, .profile-card')?.querySelector(FORM_ERROR_SEL)) formSubmitAt = formErrorActAt;
+}, { capture: true, passive: true }));
+new MutationObserver(list => {
+  for (const m of list) {
+    for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      const el = n.matches(FORM_ERROR_SEL) ? n : n.querySelector(FORM_ERROR_SEL);
+      const text = el && !el.hidden && el.isConnected ? el.textContent.trim() : '';
+      if (!text) continue;
+      const now = Date.now();
+      const since = text === formErrorText ? formErrorTryAt : formErrorActAt;
+      if (since <= formErrorAt || now - since > 10000) continue;
+      formErrorAt = now;
+      formErrorText = text;
+      sfx('error');
+      return;
+    }
+  }
+}).observe(document.body, { childList: true, subtree: true });
+
+/** Drugi raz ten sam błąd: ekran się nie zmienia, więc sygnał i pusty PIN mówią, że próba się nie udała. */
+function repeatFormError() {
+  const el = content?.querySelector(FORM_ERROR_SEL);
+  if (!el || formSubmitAt <= formErrorAt || Date.now() - formSubmitAt > 10000) return;
+  formErrorAt = Date.now();
+  sfx('error');
+  el.closest('.confirm-sheet, .security-card, .profile-card')?.querySelectorAll('.pin-input').forEach(i => { i.value = ''; });
+}
+
 function appAlert(message, type = 'error', title = null) {
   // v442: krótkie ostrzeżenia to pomarańczowe powiadomienie na dole; okno zostaje dla wiadomości, objaśnień i instrukcji
   if ((type === 'warn' || type === 'error') && (!title || title === 'Niepełny skład')) {
@@ -20656,10 +20726,16 @@ document.addEventListener('click', e => {
     .then(ok => { if (ok) void resignRefereeRole(matches.find(x => x.id === m.id)); });
 });
 
+/** v444: ostrzeżenie przed usunięciem — dźwięk razem z dużym oknem; dymki przy przycisku są ciche. */
+function sfxDangerWindow() {
+  sfx('error');
+}
+
 function showAppConfirm({ title, message = '', confirmLabel = 'Tak', cancelLabel = 'Anuluj', danger = false, tone = adminToneFromTap() }) {
   return new Promise(resolve => {
     pendingConfirm = { title, message, confirmLabel, cancelLabel, danger, tone, resolve };
     mountAppConfirmOverlay();
+    if (danger || /nie da się cofnąć/i.test(message)) sfxDangerWindow();
   });
 }
 
@@ -22935,7 +23011,7 @@ function readDraftCourtEnd(draft) {
 
 /* ---------- v442: własny wybór godziny (systemowy zegar Androida bywa ucięty i nie da się go poprawić) ---------- */
 
-let timePick = null; // { id, title, h, m }
+let timePick = null; // { id, title, h, m, m0 }
 const pad2 = n => String(n).padStart(2, '0');
 
 function renderTimeField(id, value, title) {
@@ -22952,22 +23028,75 @@ function setTimeField(id, value) {
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+const TIME_ROW = 48; // wysokość wiersza kółka (jak w css .time-wheel__row)
+
+/** v444: kółka do przewijania jak w budziku telefonu. Lista jest powtórzona, więc po 23 znowu jest 00. */
+function getTimeWheel(kind) {
+  const base = kind === 'h' ? [...Array(24).keys()] : [...Array(12).keys()].map(n => n * 5);
+  // godzina spoza pełnych piątek (np. 18:47) też zostaje do wyboru
+  if (kind === 'm' && !base.includes(timePick.m0)) base.push(timePick.m0);
+  return base.sort((a, b) => a - b);
+}
+
 function renderTimePick() {
-  const cell = (kind, n, on) => `<button type="button" class="time-cell${on ? ' time-cell--on' : ''}" data-action="time-${kind}" data-n="${n}" aria-pressed="${on}">${pad2(n)}</button>`;
+  const wheel = (kind, label) => {
+    const list = getTimeWheel(kind);
+    const reps = kind === 'h' ? 7 : 13;
+    return `<div class="time-wheel" data-wheel="${kind}" tabindex="0" role="spinbutton" aria-label="${label}" aria-valuenow="${timePick[kind]}">
+        ${Array(reps).fill(list.map(n => `<button type="button" class="time-wheel__row" data-action="time-row" tabindex="-1">${pad2(n)}</button>`).join('')).join('')}
+      </div>`;
+  };
   return `
     <div class="plan-picker plan-picker--center pick-dialog time-pick" role="dialog" aria-modal="true" aria-label="${escAttr(timePick.title)}">
       <button type="button" class="plan-picker__backdrop" data-action="time-close" aria-label="Zamknij"></button>
       <div class="plan-picker__panel plan-picker__panel--dialog plan-overlay-glass time-pick__panel">
         <button class="match-info-glass__close" data-action="time-close" type="button" aria-label="Zamknij">${PLAN_OVERLAY_CLOSE}</button>
         <div class="plan-picker__head"><strong>${escAttr(timePick.title)}</strong></div>
-        <div class="time-pick__now">${pad2(timePick.h)}:${pad2(timePick.m)}</div>
-        <div class="pick-grid__section">Godzina</div>
-        <div class="time-grid">${[...Array(24)].map((_, n) => cell('hour', n, n === timePick.h)).join('')}</div>
-        <div class="pick-grid__section">Minuty</div>
-        <div class="time-grid">${[...Array(12)].map((_, n) => cell('min', n * 5, n * 5 === timePick.m)).join('')}</div>
+        <div class="time-wheels">${wheel('h', 'Godzina')}<span class="time-wheels__colon" aria-hidden="true">:</span>${wheel('m', 'Minuty')}</div>
         <button type="button" class="btn btn--primary btn--full time-pick__save" data-action="time-save">Ustaw</button>
       </div>
     </div>`;
+}
+
+function startTimeWheel(el) {
+  const kind = el.dataset.wheel;
+  const list = getTimeWheel(kind);
+  const n = list.length;
+  const rows = el.children;
+  const mid = Math.floor(rows.length / n / 2) * n;
+  let idx = mid + list.indexOf(timePick[kind]);
+  let idle = null;
+  const mark = on => rows[idx]?.classList.toggle('time-wheel__row--on', on);
+  el.scrollTop = idx * TIME_ROW;
+  mark(true);
+  el.addEventListener('scroll', () => {
+    if (!timePick) return;
+    const at = Math.max(0, Math.min(rows.length - 1, Math.round(el.scrollTop / TIME_ROW)));
+    if (at !== idx) {
+      mark(false);
+      idx = at;
+      mark(true);
+      timePick[kind] = list[idx % n];
+      el.setAttribute('aria-valuenow', timePick[kind]);
+      sfx('ratchet');
+    }
+    clearTimeout(idle);
+    idle = setTimeout(() => {
+      // po zatrzymaniu wracamy niezauważalnie na środek, żeby kółko nigdy się nie skończyło
+      const home = mid + idx % n;
+      if (!el.isConnected || home === idx || Math.abs(el.scrollTop - idx * TIME_ROW) > 1) return;
+      mark(false);
+      idx = home;
+      mark(true);
+      el.scrollTop = home * TIME_ROW;
+    }, 160);
+  }, { passive: true });
+  el.addEventListener('keydown', e => {
+    const d = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    el.scrollTo({ top: (idx + d) * TIME_ROW, behavior: 'smooth' });
+  });
 }
 
 function closeTimePick() {
@@ -22981,21 +23110,18 @@ document.addEventListener('click', e => {
   const act = el.dataset.action;
   if (act === 'time-open') {
     const now = minutesOf(document.getElementById(el.dataset.timeFor)?.value) ?? 18 * 60;
-    timePick = { id: el.dataset.timeFor, title: el.dataset.title, h: Math.floor(now / 60), m: now % 60 };
+    timePick = { id: el.dataset.timeFor, title: el.dataset.title, h: Math.floor(now / 60), m: now % 60, m0: now % 60 };
     document.getElementById('time-pick-root')?.remove();
     const root = document.createElement('div');
     root.id = 'time-pick-root';
     root.innerHTML = renderTimePick();
     document.body.appendChild(root);
+    root.querySelectorAll('.time-wheel').forEach(startTimeWheel);
   } else if (act === 'time-close') closeTimePick();
   else if (!timePick) return;
-  else if (act === 'time-hour' || act === 'time-min') {
-    timePick[act === 'time-hour' ? 'h' : 'm'] = Number(el.dataset.n);
-    document.querySelector('.time-pick__now').textContent = `${pad2(timePick.h)}:${pad2(timePick.m)}`;
-    el.parentElement.querySelectorAll('.time-cell').forEach(c => {
-      c.classList.toggle('time-cell--on', c === el);
-      c.setAttribute('aria-pressed', c === el);
-    });
+  else if (act === 'time-row') {
+    const wheel = el.parentElement;
+    wheel.scrollTo({ top: [...wheel.children].indexOf(el) * TIME_ROW, behavior: 'smooth' });
   } else if (act === 'time-save') {
     const { id, h, m } = timePick;
     closeTimePick();
@@ -23906,6 +24032,7 @@ document.addEventListener('click', e => {
     if (getPlayerLiveMatch(id)) { showToast('Zawodnik gra teraz mecz', 'warn'); return; }
     deletePlayerId = id;
     deletePlayerOpen = true;
+    sfxDangerWindow();
     deletePlayerError = '';
     render();
     requestAnimationFrame(() => focusSheetField(document.getElementById('delete-player-pin')));
@@ -23915,7 +24042,7 @@ document.addEventListener('input', e => {
   if (e.target.id !== 'admin-unlock-pin') return;
   const btn = document.querySelector('[data-action="admin-unlock-confirm"]');
   if (btn) btn.disabled = !/^\d{4}$/.test(e.target.value);
-  if (/^\d{4}$/.test(e.target.value)) void executeAdminUnlock(false);
+  if (/^\d{4}$/.test(e.target.value)) { formSubmitAt = Date.now(); void executeAdminUnlock(false); }
 });
 
 function renderDeleteAccountModal() {
@@ -25406,6 +25533,7 @@ function render() {
       lastProfileRenderKey = profileKey;
     } else {
       updateProfileSyncBadgeDOM();
+      repeatFormError();
     }
     mountForgotPasswordOverlay();
     setSubtitle(profileSubtitleKey());
@@ -26729,6 +26857,7 @@ content?.addEventListener('click', async e => {
     if (!isNaN(id) && canDeleteTeam(getTeam(id))) {
       deleteTeamId = id;
       deleteTeamOpen = true;
+      sfxDangerWindow();
       deleteTeamError = '';
       render();
     }
@@ -26801,6 +26930,7 @@ content?.addEventListener('click', async e => {
     if (!isNaN(id) && canDeletePlayer(getPlayer(id)) && !getPlayerLiveMatch(id)) {
       deletePlayerId = id;
       deletePlayerOpen = true;
+      sfxDangerWindow();
       deletePlayerError = '';
       render();
     }
@@ -27275,6 +27405,7 @@ content?.addEventListener('click', async e => {
 
   if (e.target.closest('[data-action="open-delete-account"]')) {
     deleteAccountOpen = true;
+    sfxDangerWindow();
     deleteAccountError = '';
     render();
     return;
@@ -27283,6 +27414,7 @@ content?.addEventListener('click', async e => {
   if (e.target.closest('[data-action="open-reset-stats"]')) {
     if (!isAppAdmin()) return;
     resetStatsOpen = true;
+    sfxDangerWindow();
     resetStatsError = '';
     render();
     return;
