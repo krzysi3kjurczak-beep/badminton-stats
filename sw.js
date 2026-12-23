@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v432';
+const CACHE = 'badminton-stats-v433';
 
 const ASSETS = [
   './',
@@ -59,7 +59,7 @@ self.addEventListener('message', e => {
 const REACT_ACTION_TITLES = { heart: '❤️ Serduszko', clap: '👏 Brawa', sad: '😢 Smutno mi', hug: '🤗 Trzymaj się' };
 function notifReactActions(data) {
   const t = String(data.notifType || '');
-  if (!t.startsWith('personal_') || ['personal_heart', 'personal_sent', 'personal_reaction'].includes(t)) return [];
+  if (!t.startsWith('personal_') || ['personal_heart', 'personal_sent', 'personal_reaction', 'personal_kin_ask', 'personal_kin_added'].includes(t)) return [];
   const kinds = Array.isArray(data.reacts) && data.reacts.length ? data.reacts
     : ['personal_match_lost', 'personal_set_lost'].includes(t) ? ['sad', 'hug'] : ['heart', 'clap'];
   return kinds.filter(k => REACT_ACTION_TITLES[k]).map(k => ({ action: k, title: REACT_ACTION_TITLES[k] }));

@@ -1523,7 +1523,10 @@ function mergeSignupInvites(local, remote) {
   [...local, ...remote].forEach(inv => {
     if (!inv?.token) return;
     const prev = map.get(inv.token);
-    if (!prev || (inv.createdAt || 0) >= (prev.createdAt || 0)) map.set(inv.token, inv);
+    // v433: „użyte” nie może zginąć przy scaleniu ze starszą kopią (link dla bliskiej osoby działa raz)
+    const used = prev?.usedAt ? prev : inv.usedAt ? inv : null;
+    const base = !prev || (inv.createdAt || 0) >= (prev.createdAt || 0) ? inv : prev;
+    map.set(inv.token, used ? { ...base, usedAt: used.usedAt, usedBy: used.usedBy } : base);
   });
   const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
   return [...map.values()].filter(inv => (inv.createdAt || 0) > cutoff).slice(-80);
@@ -3814,7 +3817,7 @@ function forEachPersonalWatch(m, cb) {
     if (!cfg?.on) return;
     const side = m.teamA.some(id => planPlayerIdEq(id, pid)) ? 'A' : 'B';
     getPersonalRecipients(cfg).forEach(to => {
-      if (inMatch.includes(to) || planPlayerIdEq(m.refereePlayerId, to)) return;
+      if (inMatch.includes(to) || planPlayerIdEq(m.refereePlayerId, to) || isPersonalMuted(to, pid)) return;
       cb(pid, to, side);
     });
   });
@@ -3919,7 +3922,7 @@ function getPersonalDoneState(m, me = getCurrentPlayer()) {
   // v425: bliska osoba, która grała z nami część meczów dnia, dostaje info o pozostałych (wcześniej przycisk znikał na cały dzień)
   const inMatch = (x, id) => getMatchPlayerIds(x).some(p => planPlayerIdEq(p, id));
   const newer = (lastSent ? day.filter(x => (x.createdAt || 0) > lastSent) : day).filter(x => x.status === 'finished');
-  const tos = getPersonalRecipients(cfg).filter(id => newer.some(x => !inMatch(x, id))).map(getPlayer);
+  const tos = getPersonalRecipients(cfg).filter(id => !isPersonalMuted(id, me.id) && newer.some(x => !inMatch(x, id))).map(getPlayer);
   if (!tos.length) return null;
   const fresh = newer.filter(x => !tos.some(p => inMatch(x, p.id)));
   if (!fresh.length) return null;
@@ -4047,8 +4050,10 @@ const PERSONAL_REACTIONS = {
 };
 const NEGATIVE_PERSONAL_TYPES = ['personal_match_lost', 'personal_set_lost'];
 
+const NO_REACT_TYPES = ['personal_heart', 'personal_sent', 'personal_reaction', 'personal_kin_ask', 'personal_kin_added'];
+
 function canReactNotifType(type) {
-  return isPersonalNotifType(type) && !['personal_heart', 'personal_sent', 'personal_reaction'].includes(type);
+  return isPersonalNotifType(type) && !NO_REACT_TYPES.includes(type);
 }
 
 /** v426: push od bliskiej osoby (albo reakcja z pusha) → centrum powiadomień z tym powiadomieniem na wierzchu. */
@@ -4098,7 +4103,7 @@ function syncNotifReactWindow() {
 
 function canReactNotif(n) {
   // v426: reakcję można wysłać, dopóki nie została wysłana (do 7 dni), nie tylko przy pierwszym obejrzeniu
-  return !!n && isPersonalNotifType(n.type) && !['personal_heart', 'personal_sent', 'personal_reaction'].includes(n.type)
+  return !!n && isPersonalNotifType(n.type) && !NO_REACT_TYPES.includes(n.type)
     && planPlayerIdEq(n.playerId, userSession.playerId) && !!n.fromPlayerId
     && Date.now() - (n.createdAt || 0) < 7 * 24 * 60 * 60 * 1000;
 }
@@ -4124,6 +4129,7 @@ function sendPersonalReaction(notifId, kind = 'heart') {
 }
 
 function renderNotifReactions(n) {
+  if (n.type === 'personal_kin_ask' || n.type === 'personal_kin_added') return '';
   const chosen = getNotifReaction(n);
   if (chosen) return `<span class="notif-reacts"><span class="notif-react notif-react--sent" aria-label="Wysłano">${chosen === 'heart' ? HEART_ICON : `<span class="notif-react__emoji">${PERSONAL_REACTIONS[chosen].emoji}</span>`}</span></span>`;
   if (!canReactNotif(n)) return '';
@@ -4172,6 +4178,8 @@ const PERSONAL_TEXTS = {
   personal_achievement: { title: '🎖️ {N} ma nowe osiągnięcie', texts: ['{N} [zdobył|zdobyła]: {a}. [Pochwal go|Pochwal ją]!'] },
   personal_more: { title: '🏸 {N} jednak [grał|grała] dalej', texts: ['{N} nie [mógł|mogła] się powstrzymać i [zagrał|zagrała] jeszcze {c}. {b} [Prawdziwy zapaleniec|Prawdziwa zapalona zawodniczka]!', 'Jeszcze {c}! {N} ma niespożytą energię. {b}', '{N} [dorzucił|dorzuciła] jeszcze {c}. {b} Teraz już naprawdę wraca.'] },
   personal_heart: { title: '❤️ {N} przesyła serduszko', texts: ['{N} przesyła Ci serduszko.'] },
+  personal_kin_ask: { title: '💗 {N} ma już konto', texts: ['{N} [dołączył|dołączyła] z Twojego linku. Dodać do bliskich, którzy dostają powiadomienia, jak Ci idzie?'] },
+  personal_kin_added: { title: '💗 Jesteś wśród bliskich', texts: ['{N} będzie Ci wysyłać powiadomienia ze swoich meczów.'] },
   personal_sent: { title: '💌 Powiadomienie wysłane', texts: ['{T} {wie}, że {k}.{auto}'] },
 };
 
@@ -4246,6 +4254,133 @@ function ensurePersonalNotifyDefault() {
   saveState();
 }
 
+/** v433: odbiorca może wyciszyć konkretną osobę — nadawca widzi to na kafelku. */
+function isPersonalMuted(toId, fromId) {
+  return (getPlayer(toId)?.personalMuted || []).some(id => planPlayerIdEq(id, fromId));
+}
+
+function setPersonalMuted(fromId, muted) {
+  const me = getCurrentPlayer();
+  if (!me) return;
+  const rest = (me.personalMuted || []).filter(id => !planPlayerIdEq(id, fromId));
+  me.personalMuted = muted ? [...rest, Number(fromId)] : rest;
+  touchPlayerUpdated(me);
+  saveState({ immediatePush: true });
+}
+
+/* ===== v433: link dla bliskiej osoby =====
+   Token z przedrostkiem „k-” (w signupInvites). Kto założy z niego konto i dokończy ustawienia (PIN + samouczek),
+   ten trafia jako różowe pytanie do nadawcy. Nic nie jest dodawane bez jego zgody. Link działa raz, 14 dni. */
+const KIN_JOIN_KEY = 'badminton-kin-join';
+const KIN_LINK_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+let kinJoinBusy = false;
+let kinReadyAtBoot = false;
+
+function isKinToken(token) {
+  return String(token || '').startsWith('k-');
+}
+
+/** Wołane przy logowaniu i co 5 s: przenosi token z zaproszenia, żeby przetrwał logowanie i restart aplikacji. */
+function rememberKinJoin() {
+  const join = getPendingJoinInvite();
+  if (!isKinToken(join?.token)) return;
+  inviteStoreSet(KIN_JOIN_KEY, join.token);
+  inviteStoreRemove(PENDING_JOIN_KEY);
+}
+
+async function maybeCompleteKinJoin() {
+  if (kinJoinBusy || !userSession.loggedIn || !hasAuthAccount()) return;
+  rememberKinJoin();
+  const token = inviteStoreGet(KIN_JOIN_KEY);
+  if (!token) return;
+  const me = getCurrentPlayer();
+  // konto w pełni gotowe: PIN i zamknięty samouczek (albo aplikacja otwarta ponownie z ustawionym PIN-em)
+  if (!me || needsPinSetup() || appTourStep >= 0 || !(userSession.tourDoneAt || kinReadyAtBoot)) return;
+  if (!navigator.onLine) return;
+  kinJoinBusy = true;
+  try {
+    await BadmintonCloud.catchUp?.();
+    const inv = resolveSignupInvite(token);
+    if (!inv) return; // nadawca mógł być bez zasięgu — spróbujemy znowu
+    const from = getPlayer(inv.invitedByPlayerId);
+    inviteStoreRemove(KIN_JOIN_KEY);
+    if (!from || planPlayerIdEq(from.id, me.id)) return;
+    if (inv.usedAt || Date.now() - (inv.createdAt || 0) > KIN_LINK_TTL_MS) {
+      showToast(`Ten link jest już nieaktywny — poproś o nowy (${from.displayName})`, 'info');
+      return;
+    }
+    inv.usedAt = Date.now();
+    inv.usedBy = Number(me.id);
+    if (getPersonalRecipients(from.personalNotify).includes(Number(me.id)) && from.personalNotify?.on) {
+      saveState({ immediatePush: true });
+      return;
+    }
+    queueLeagueNotification({ playerIds: [from.id], type: 'personal_kin_ask', fromPlayerId: me.id, dedupeKey: `kin-${token}` });
+    saveState({ immediatePush: true });
+    showToast(`${from.displayName} dostanie pytanie, czy dodać Cię do bliskich`, 'success');
+  } finally {
+    kinJoinBusy = false;
+  }
+}
+
+setInterval(() => { maybeCompleteKinJoin().catch(err => console.warn('kin join', err)); }, 5000);
+
+function answerKinAsk(notifId, yes) {
+  const n = planNotifications.find(x => Number(x.id) === Number(notifId));
+  const p = n && getPlayer(n.fromPlayerId);
+  if (!n || n.type !== 'personal_kin_ask' || n.reaction || !planPlayerIdEq(n.playerId, userSession.playerId)) return;
+  n.reaction = yes ? 'kin-yes' : 'kin-no';
+  n.reactedAt = Date.now();
+  n.readAt = n.reactedAt;
+  if (!yes || !p) {
+    saveState({ immediatePush: true });
+    showToast('W porządku. Możesz dodać tę osobę później w profilu', 'info');
+    refreshNotifCenterUi();
+    return;
+  }
+  const cfg = getCurrentPlayer()?.personalNotify || {};
+  // wyłączone wcześniej powiadomienia nie ruszają po cichu do dawnych osób — tylko do tej potwierdzonej
+  const ids = cfg.on ? getPersonalRecipients(cfg) : [];
+  setPersonalNotify({ on: true, toPlayerIds: [...new Set([...ids, Number(p.id)])] });
+  queueLeagueNotification({ playerIds: [p.id], type: 'personal_kin_added', fromPlayerId: userSession.playerId, dedupeKey: `kin-added-${n.id}` });
+  sfx('love');
+  closeNotifCenter();
+  refreshNotifCenterUi();
+  openMatchId = null;
+  profileOpen = true;
+  render();
+  setTimeout(() => focusNotifTarget({ sel: '.personal-notify' }), 250);
+  showToast(`${p.displayName} — dodano do bliskich`, 'success');
+}
+
+function renderKinActions(n) {
+  if (n.type === 'personal_kin_ask') {
+    if (n.reaction) return `<span class="notif-kin"><span class="notif-kin__done">${n.reaction === 'kin-yes' ? '✓ W Twoich bliskich' : 'Nie teraz — możesz dodać w profilu'}</span></span>`;
+    return `<span class="notif-kin"><span class="notif-kin__btn notif-kin__btn--yes" role="button" tabindex="0" data-action="kin-yes" data-notif-id="${n.id}">Dodaj</span><span class="notif-kin__btn" role="button" tabindex="0" data-action="kin-no" data-notif-id="${n.id}">Nie teraz</span></span>`;
+  }
+  if (n.type === 'personal_kin_added' && getPlayer(n.fromPlayerId)) {
+    const muted = isPersonalMuted(userSession.playerId, n.fromPlayerId);
+    return `<span class="notif-kin"><span class="notif-kin__btn" role="button" tabindex="0" data-action="kin-mute" data-from="${n.fromPlayerId}" data-muted="${muted ? 1 : 0}">${muted ? 'Włącz z powrotem' : 'Nie chcę ich dostawać'}</span></span>`;
+  }
+  return '';
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-action="kin-yes"], [data-action="kin-no"], [data-action="kin-mute"]');
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (b.dataset.action === 'kin-mute') {
+    const mute = b.dataset.muted !== '1';
+    setPersonalMuted(b.dataset.from, mute);
+    showToast(mute ? 'Wyłączono powiadomienia od tej osoby' : 'Włączono powiadomienia od tej osoby', 'success');
+    if (profileOpen) updateProfileNotificationsCardDOM();
+    else refreshNotifCenterUi();
+    return;
+  }
+  answerKinAsk(b.dataset.notifId, b.dataset.action === 'kin-yes');
+}, true);
+
 function setPersonalNotify(patch) {
   const me = getCurrentPlayer();
   if (!me || !hasAuthAccount()) return;
@@ -4263,8 +4398,9 @@ function renderPersonalNotifySection() {
   const cfg = me.personalNotify || {};
   const chosen = getPersonalRecipients(cfg).map(getPlayer);
   const tile = p => `<button type="button" class="personal-notify__tile personal-notify__tile--on" data-action="personal-open-picker">
-            ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span>${escAttr(p.displayName)}</span>
+            ${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span>${escAttr(p.displayName)}</span>${isPersonalMuted(p.id, me.id) ? '<small class="personal-notify__muted">wyciszone</small>' : ''}
           </button>`;
+  const muted = (me.personalMuted || []).map(getPlayer).filter(Boolean);
   const add = chosen.length
     ? `<button type="button" class="personal-notify__tile personal-notify__tile--add" data-action="personal-open-picker" aria-haspopup="dialog">
             <span class="personal-notify__icon" aria-hidden="true">${PERSONAL_USER_ICON}</span><span>Zmień</span>
@@ -4285,7 +4421,8 @@ function renderPersonalNotifySection() {
           ${cfg.on ? `
           <p class="personal-notify__label">${chosen.length ? 'Powiadomienia dostają' : 'Kto ma dostawać powiadomienia?'}</p>
           <div class="personal-notify__grid">${chosen.map(tile).join('')}${add}</div>
-          <button type="button" class="personal-notify__share" data-action="personal-share-app">Tej osoby nie ma na liście? Wyślij jej <span class="personal-notify__link">link</span> do aplikacji</button>` : ''}
+          <button type="button" class="personal-notify__share" data-action="personal-share-app">Tej osoby nie ma na liście? Wyślij jej <span class="personal-notify__link">link</span>. Gdy założy konto, zapytamy, czy ją dodać.</button>` : ''}
+          ${muted.map(p => `<p class="personal-notify__label personal-notify__label--muted">Nie dostajesz powiadomień od: ${escAttr(p.displayName)} <button type="button" data-action="kin-mute" data-from="${p.id}" data-muted="1">Włącz</button></p>`).join('')}
         </div>`;
 }
 
@@ -4349,10 +4486,11 @@ document.addEventListener('click', e => {
   if (e.target.closest?.('[data-action="personal-share-app"]')) void sharePersonalAppLink();
 });
 
-/** Ktoś bez konta: link do aplikacji, w której można obserwować mecze bez logowania. */
+/** v433: jednorazowy link dla bliskiej osoby — po założeniu konta nadawca dostaje pytanie, czy ją dodać. */
 async function sharePersonalAppLink() {
-  const url = getAppShareUrl();
-  const text = `${getCurrentPlayer()?.displayName || 'Zapraszam'} — zobacz, jak mi idzie w badmintonie. Otwórz aplikację i wybierz „Obserwuj”. Gdy założysz konto, będę mógł wysyłać Ci powiadomienia.`;
+  const token = createSignupInvite({ kin: true });
+  const url = getSignupInviteUrl(token);
+  const text = `${getCurrentPlayer()?.displayName || 'Zapraszam'} — chcesz wiedzieć, jak mi idzie w badmintonie? Załóż konto z tego linku, a będziesz dostawać powiadomienia. Link jest tylko dla Ciebie i działa 14 dni.`;
   try {
     if (navigator.share) { await navigator.share({ title: 'Badminton App', text, url }); return; }
     await navigator.clipboard.writeText(`${text}\n${url}`);
@@ -5293,7 +5431,7 @@ function deletePlanNotificationsByIds(ids) {
   };
   document.addEventListener('pointerdown', e => {
     const item = e.target.closest?.('#notif-center-root .notif-center__item[data-notif-id]');
-    if (!item || !notifCenterOpen || notifListSelectMode || e.target.closest('[data-action="notif-react"]')) { drag = null; return; }
+    if (!item || !notifCenterOpen || notifListSelectMode || e.target.closest('[data-action="notif-react"], .notif-kin__btn')) { drag = null; return; }
     drag = { el: item, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId };
   });
   document.addEventListener('pointermove', e => {
@@ -5440,11 +5578,12 @@ function renderNotifCenterPanel() {
       const gold = GOLD_NOTIF_TYPES.includes(n.type);
       const tone = n.type === 'bug_report' ? ' notif-center__item--admin' : SUMMARY_NOTIF_TYPES.includes(n.type) ? ' notif-center__item--summary' : '';
       return `<button type="button" class="notif-center__item${tone}${read ? ' notif-center__item--read' : ''}${personal ? ' notif-center__item--personal' : ''}${gold ? ' notif-center__item--gold' : ''}${selected ? ' notif-center__item--selected' : ''}${notifListSelectMode ? ' notif-center__item--selectable' : ''}" data-action="${notifListSelectMode ? 'toggle-notif-select' : 'open-plan-notification'}" data-notif-id="${n.id}">
-        <span class="notif-center__item-icon notif-center__item-icon--${escAttr(n.type)}">${getPlanNotificationIcon(n.type)}</span>
+        <span class="notif-center__item-icon notif-center__item-icon--${escAttr(n.type)}">${n.type === 'personal_kin_ask' && getPlayer(n.fromPlayerId) ? renderAvatarHtml(getPlayerName(n.fromPlayerId), getPlayerAvatarUrl(n.fromPlayerId), 'avatar-sm') : getPlanNotificationIcon(n.type)}</span>
         <span class="notif-center__item-body">
           <span class="notif-center__item-title">${escAttr(copy.title)}</span>
           <span class="notif-center__item-text">${copy.bannerHtml}</span>
           <span class="notif-center__item-time">${formatNotifRelativeTime(n.createdAt)}</span>
+          ${notifListSelectMode ? '' : renderKinActions(n)}
         </span>
         ${!notifListSelectMode && isPersonalNotifType(n.type) && planPlayerIdEq(n.playerId, userSession.playerId) ? renderNotifReactions(n) : ''}
         ${read || notifListSelectMode ? '' : '<span class="notif-center__dot" aria-label="Nowe"></span>'}
@@ -5738,6 +5877,8 @@ function focusNotifTarget({ sel, achId }) {
 function openPlanNotification(notifId) {
   const n = planNotifications.find(x => Number(x.id) === Number(notifId));
   if (!n || n.deletedAt) return false;
+  // v433: pytanie o bliską osobę — zostajemy w centrum, tam są guziki
+  if (n.type === 'personal_kin_ask' || n.type === 'personal_kin_added') return openNotifCenterAt(n.id);
   if (!isNotifRead(n)) n.readAt = Date.now();
   notifCenterOpen = false;
   profileOpen = false;
@@ -10432,6 +10573,7 @@ async function finishAuthSession(user, { openProfile = false, initialPin = null 
     render();
     return;
   }
+  rememberKinJoin();
   if (getPendingJoinInvite()) inviteStoreRemove(PENDING_JOIN_KEY);
   if (resolvePendingPlanAfterAuth()) {
     saveState();
@@ -11688,15 +11830,15 @@ function resolveSignupInvite(token) {
   return signupInvites.find(i => i.token === token) || null;
 }
 
-function createSignupInvite() {
-  const token = crypto.randomUUID();
+function createSignupInvite({ kin = false } = {}) {
+  const token = `${kin ? 'k-' : ''}${crypto.randomUUID()}`;
   signupInvites.push({
     token,
     invitedByPlayerId: userSession.playerId || null,
     createdAt: Date.now(),
   });
   signupInvites = mergeSignupInvites(signupInvites, []);
-  saveState();
+  saveState(kin ? { immediatePush: true } : {});
   return token;
 }
 
@@ -12014,6 +12156,16 @@ function getInviteLandingContext() {
     const inv = resolveSignupInvite(join.token);
     const inviter = inv?.invitedByPlayerId ? getPlayer(inv.invitedByPlayerId) : null;
     const inviterName = inviter?.displayName || join.by || '';
+    if (isKinToken(join.token)) {
+      return {
+        kind: 'signup',
+        kin: true,
+        inviterName,
+        bannerTag: 'Zaproszenie od bliskiej osoby',
+        bannerHeadline: `${inviterName || 'Ktoś bliski'} zaprasza!`,
+        bannerSub: 'Załóż konto, a będziesz wiedzieć, jak idzie w badmintonie',
+      };
+    }
     return {
       kind: 'signup',
       inviterName,
@@ -22093,6 +22245,7 @@ function getInviteOnboardingStep() {
 function inviteOnboardingHeadline(ctx) {
   if (ctx.kind === 'guest') return `Przejmij profil gościa „${escAttr(ctx.name)}”`;
   if (ctx.kind === 'plan') return `${escAttr(ctx.organizerName)} zaprasza Cię do gry`;
+  if (ctx.kin) return `${escAttr(ctx.inviterName || 'Ktoś bliski')} chce Ci wysyłać powiadomienia ze swoich meczów`;
   return ctx.inviterName ? `${escAttr(ctx.inviterName)} zaprasza Cię do ligi` : 'Ktoś zaprasza Cię do gry';
 }
 
@@ -25932,6 +26085,7 @@ async function bootstrap() {
     });
     // v409: także kibic bez konta — wcześniej z zapisanymi meczami nigdy nie pytał chmury o nowsze
     if (typeof BadmintonCloud !== 'undefined') BadmintonCloud.startAutoSync?.();
+    kinReadyAtBoot = userSession.loggedIn && !needsPinSetup();
 
     if (userSession.notifications) {
       void refreshPushSubscriptionIfEnabled().then(() => {

@@ -10454,3 +10454,11 @@ body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: 
 .app-tour__fold { right: 42px; }
 .app-tour__card:not(.app-tour__card--welcome) .app-tour__title { padding-right: 38px; }
 .app-tour--inside .app-tour__title { padding-right: 78px !important; }
+/* v433: bliska osoba z linku */
+.notif-kin { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.notif-kin__btn { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1.5px solid var(--border-strong); border-radius: 999px; color: var(--text-secondary); font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+.notif-kin__btn--yes { border-color: var(--personal); background: var(--personal); color: #fff; }
+.notif-kin__btn:active { transform: scale(0.96); }
+.notif-kin__done { font-size: 0.76rem; font-weight: 600; color: var(--personal); }
+.personal-notify__muted { font-size: 0.62rem; color: var(--text-muted); }
+.personal-notify__label--muted button { padding: 6px; border: 0; background: none; color: var(--personal); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
