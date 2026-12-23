@@ -171,6 +171,11 @@ begin
   return case when tg_op = 'DELETE' then old else new end;
 end;
 $$;
+-- W teście konto może założyć każdy, kto ma link, więc kodów nie widzi nikt poza adminem.
+drop policy if exists "venue_notes_select" on public.venue_notes;
+create policy "venue_notes_select" on public.venue_notes for select to authenticated
+  using (not public.test_mode_on() or lower(coalesce(auth.jwt() ->> 'email', '')) in ('krzysi3k.jurczak@gmail.com'));
+
 drop trigger if exists venue_notes_test_guard on public.venue_notes;
 create trigger venue_notes_test_guard before insert or update or delete on public.venue_notes
   for each row execute function public.venue_notes_test_guard();

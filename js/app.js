@@ -6920,7 +6920,9 @@ function renderPlanInfoRows(session) {
         <span class="plan-row__icon">${PLACE_ICON}</span><span class="plan-row__text">${venueName}</span><span class="plan-row__go">Mapa</span>
       </button>`
     : `<div class="plan-row"><span class="plan-row__icon">${PLACE_ICON}</span><span class="plan-row__text">${venueName}</span></div>`;
-  const venueNotes = renderVenueNotes(session.placeId);
+  // v446: kod do wejścia tylko tu i tylko dla zapisanych na grę (w meczu wszyscy już są na korcie)
+  const mine = [session.createdByPlayerId, ...(session.pool || [])].some(id => planPlayerIdEq(id, userSession.playerId));
+  const venueNotes = mine ? renderVenueNotes(session.placeId) : '';
   const court = canManage
     ? `<label class="plan-row"><span class="plan-row__icon">${COURT_ICON}</span><span>Kort</span><input class="plan-row__input" type="text" data-plan-field="court" data-session-id="${session.id}" value="${escAttr(session.court || '')}" maxlength="${MAX_PLAN_COURT_LEN}" placeholder="Wpisz numer po rezerwacji" aria-label="Numer kortu" autocomplete="off" enterkeyhint="done"></label>`
     : `<div class="plan-row"><span class="plan-row__icon">${COURT_ICON}</span><span class="plan-row__text${session.court ? '' : ' plan-row__text--muted'}">${session.court ? `Kort ${escAttr(session.court)}` : 'Numer kortu jeszcze nieznany'}</span></div>`;
@@ -23015,14 +23017,19 @@ async function pushVenueNotes(id, text) {
   }
 }
 
+/** Kod do wejścia sprzed testu nie jest dla testerów (konto może w teście założyć każdy); pilnuje tego też baza. */
+function areVenueNotesHidden(v) {
+  return isTestMode() && !(v.notesAt >= testMode.startedAt);
+}
+
 /** Jedno zapytanie na miejsce, dopiero gdy ktoś na nie patrzy; potem z pamięci telefonu, aż uwagi się zmienią. */
 const venueNotesLoading = new Set();
 async function loadVenueNotes(id) {
   const v = getPlanVenue(id);
-  if (!v?.notesAt || !hasAuthAccount()) return '';
+  if (!v?.notesAt || !hasAuthAccount() || areVenueNotesHidden(v)) return '';
   const hit = readVenueNotesCache()[id];
-  if (hit && hit.at === v.notesAt) return hit.text;
-  if (venueNotesLoading.has(id)) return hit?.text || '';
+  if (hit?.text && hit.at === v.notesAt) return hit.text; // puste = baza odmówiła w czasie testu
+  if (isTestMode() || venueNotesLoading.has(id)) return hit?.text || ''; // w teście uwagi są tylko na telefonie
   venueNotesLoading.add(id);
   try {
     const text = cleanVenueNotes(await BadmintonCloud.getVenueNotes(id));
@@ -23037,9 +23044,9 @@ async function loadVenueNotes(id) {
 
 function renderVenueNotes(id) {
   const v = getPlanVenue(id);
-  if (!v?.notesAt || !hasAuthAccount()) return '';
+  if (!v?.notesAt || !hasAuthAccount() || areVenueNotesHidden(v)) return '';
   const hit = readVenueNotesCache()[id];
-  if (!hit || hit.at !== v.notesAt) {
+  if (!hit?.text || hit.at !== v.notesAt) {
     void loadVenueNotes(id).then(text => {
       if (text) document.querySelectorAll('[data-venue-notes]').forEach(el => { if (el.dataset.venueNotes === id) { el.textContent = text; el.hidden = false; } });
     });
@@ -23060,8 +23067,7 @@ function renderMatchWhere(m) {
       <button type="button" class="match-where__row match-where__place" data-action="match-open-plan-maps" data-place-id="${escAttr(placeId)}" aria-label="Otwórz w Mapach Google: ${escAttr(getPlanVenueName(placeId))}">
         ${PLACE_ICON}<span>${escAttr(getPlanVenueName(placeId))}${meta?.court ? ` · kort&nbsp;${escAttr(meta.court)}` : ''}</span>
       </button>
-      ${canChange && isMatchEditMode(m) ? `<button type="button" class="match-where__change${admin}" data-action="place-open" data-place-ctx="edit" data-match-id="${m.id}">Zmień miejsce</button>` : ''}
-      ${renderVenueNotes(placeId)}`
+      ${canChange && isMatchEditMode(m) ? `<button type="button" class="match-where__change${admin}" data-action="place-open" data-place-ctx="edit" data-match-id="${m.id}">Zmień miejsce</button>` : ''}`
     : canChange ? `
       <button type="button" class="match-where__change${admin}" data-action="place-open" data-place-ctx="edit" data-match-id="${m.id}">+ Dodaj miejsce</button>` : '';
   return `
@@ -23668,7 +23674,7 @@ function renderAdminVenues() {
         <div class="admin-archive__item">
           <strong>Edytuj miejsce</strong>
           <input class="profile-card__input" id="venue-name" type="text" maxlength="60" autocomplete="off" aria-label="Nazwa miejsca" value="${escAttr(v.name)}">
-          ${areVenueNotesOn() ? `<textarea class="profile-card__input place-notes" id="venue-notes" rows="2" maxlength="${MAX_VENUE_NOTES_LEN}" placeholder="Uwagi, np. kod do wejścia. Widzą je tylko zalogowani." aria-label="Uwagi">${escAttr(readVenueNotesCache()[v.id]?.text || '')}</textarea>` : ''}
+          ${areVenueNotesOn() ? `<textarea class="profile-card__input place-notes" id="venue-notes" rows="2" maxlength="${MAX_VENUE_NOTES_LEN}" placeholder="Uwagi, np. kod do wejścia. Widzą je tylko zapisani na grę." aria-label="Uwagi">${escAttr(readVenueNotesCache()[v.id]?.text || '')}</textarea>` : ''}
           <div class="admin-archive__btns"><button class="admin-action" data-action="admin-venue-map" data-venue-id="${escAttr(v.id)}" type="button">${PLACE_ICON}Lokalizacja</button></div>
           <div class="admin-archive__btns">
             <button class="admin-action" data-action="admin-venue-cancel" type="button">Anuluj</button>

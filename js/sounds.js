@@ -29,7 +29,7 @@
     shuttle: [300],                       // start seta
     whistleShort: [130, 90, 130],           // koniec seta
     whistleDouble: [180, 90, 180, 90, 400], // koniec meczu
-    dice: [40, 50, 35, 40, 30],
+    dice: [20, 600, 45, 45, 40, 80, 35, 105, 30, 160, 30], // uderzenia kostek po potrząśnięciu
     ratchet: [25],
     crumple: [60],
     cheer: [70, 60, 70, 60, 220],         // sukcesy
