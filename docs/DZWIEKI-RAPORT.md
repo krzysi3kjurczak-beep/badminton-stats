@@ -87,3 +87,6 @@ Wskazówki techniczne, gdyby pliki weszły:
 ## Zmiany w v429
 - **Wyrzucanie**: płynny świst w dół i miękkie „bum” zamiast szelestu, który przypominał losowanie.
 - **Start seta**: gwizdek i po nim lotka, od razu po ustaleniu serwisu (wcześniej ok. 3,5 s później, po animacji).
+
+## Zmiany w v430
+- **Wibracje** z osobnym przełącznikiem w okienku głośniczka: start seta, koniec seta i meczu, losowanie, usuwanie, sukcesy, bliscy, błędy. Bez punktów i zwykłych kliknięć. Działają też przy wyciszonych dźwiękach. iPhone nie pozwala stronom wibrować, więc tam przełącznika nie ma.

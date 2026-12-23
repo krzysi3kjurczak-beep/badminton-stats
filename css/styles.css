@@ -10421,3 +10421,19 @@ body.referee-ui .toast--success { border-color: rgba(96, 165, 250, 0.5); color: 
 @media (prefers-reduced-motion: reduce) { .shot-gallery__img { animation: none !important; } }
 /* v429: główny wyłączony — przełączniki poniżej zostają na swoich pozycjach, ale szare (nadal klikalne) */
 .sound-panel__row--dim .ui-switch { filter: grayscale(1); }
+/* v430: raport roczny — końcowe miejsca i słowo na koniec roku */
+.month-card__ranks { margin-bottom: 10px; padding: 12px 10px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg-elevated); }
+.month-card__ranks-title { margin: 0 0 8px; font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); }
+.month-card__ranks-row { display: grid; grid-template-columns: repeat(3, 1fr); }
+.month-card__rank { display: flex; flex-direction: column; gap: 1px; }
+.month-card__rank + .month-card__rank { border-left: 1px solid var(--border); }
+.month-card__rank small, .month-card__rank em { font-size: 0.7rem; font-style: normal; color: var(--text-muted); }
+.month-card__rank strong { font-size: 1.6rem; font-weight: 800; line-height: 1.15; }
+.month-card__ranks-team { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); font-size: 0.8rem; color: var(--text-secondary); }
+.month-card__verdict { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; padding: 12px 14px; border-radius: 14px; background: rgba(245, 200, 66, 0.1); text-align: left; }
+.month-card__verdict > span { font-size: 1.7rem; line-height: 1.1; }
+.month-card__verdict strong { font-size: 0.96rem; color: var(--text-primary); }
+.month-card__verdict p { margin: 3px 0 0; font-size: 0.84rem; line-height: 1.45; color: var(--text-secondary); }
+/* v430: wibracje — osobna szara ramka pod dźwiękami */
+.sound-panel__master--vib { margin: 8px 0 0; }
+.sound-panel__master--vib .sound-panel__title { font-size: 0.92rem; }

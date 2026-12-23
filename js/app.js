@@ -478,6 +478,7 @@ function renderSoundPanelHtml() {
       <div class="sound-panel__groups">
         ${SOUND_GROUPS.map(g => row(g.key, g.title, g.sub, !!s[g.key], !s.on)).join('')}
       </div>
+      ${window.BadmintonSounds.canVibrate() ? `<div class="sound-panel__master sound-panel__master--vib">${row('vib', 'Wibracje', '', !!s.vib, false)}</div>` : ''}
     </div>`;
 }
 
@@ -520,7 +521,10 @@ document.addEventListener('click', e => {
     const S = window.BadmintonSounds;
     const key = tog.dataset.soundKey;
     const cur = S.getSettings();
-    if (key === 'on') {
+    if (key === 'vib') {
+      S.setSettings({ vib: !cur.vib });
+      if (!cur.vib) S.vibrate([40, 50, 70]);
+    } else if (key === 'on') {
       const next = !cur.on;
       // v429: główny wyłącznik nie rusza ustawień poniżej — tylko je wyszarza
       S.setSettings({ on: next });
@@ -4874,7 +4878,7 @@ function getPlanNotificationCopy(n) {
   }
   if (n.type === 'yearly_summary') {
     const s = n.meta || {};
-    const body = `${s.played} ${plCountLabel(s.played, { one: 'mecz', few: 'mecze', many: 'meczów' })} · ${s.won} ${plCountLabel(s.won, { one: 'wygrana', few: 'wygrane', many: 'wygranych' })} · ${s.days} ${plCountLabel(s.days, { one: 'dzień gry', few: 'dni gry', many: 'dni gry' })}${s.ach?.length ? ` · ${s.ach.length} ${plCountLabel(s.ach.length, { one: 'odznaka', few: 'odznaki', many: 'odznak' })}` : ''}`;
+    const body = `${s.played} ${plCountLabel(s.played, { one: 'mecz', few: 'mecze', many: 'meczów' })} · ${s.won} ${plCountLabel(s.won, { one: 'wygrana', few: 'wygrane', many: 'wygranych' })} · ${s.days} ${plCountLabel(s.days, { one: 'dzień gry', few: 'dni gry', many: 'dni gry' })}${s.ach?.length ? ` · ${s.ach.length} ${plCountLabel(s.ach.length, { one: 'odznaka', few: 'odznaki', many: 'odznak' })}` : ''}${s.ranks?.combined ? ` · ${s.ranks.combined.r}. miejsce w rankingu` : ''}`;
     return { title: `🎉 Twój rok ${s.year} w badmintonie`, body, bannerHtml: `Twój <strong>rok ${escAttr(s.year)}</strong>: ${escAttr(body)}` };
   }
   if (n.type === 'bug_report') {
@@ -5227,7 +5231,7 @@ function closeNotifCenter() {
 function enterNotifListSelectMode(notifId) {
   notifListSelectMode = true;
   notifListSelectedIds = new Set(notifId == null ? [] : [Number(notifId)]);
-  if (navigator.vibrate) navigator.vibrate(12);
+  window.BadmintonSounds?.vibrate(12);
 }
 
 function exitNotifListSelectMode() {
@@ -9645,6 +9649,7 @@ function runDoublesLineupDraw() {
       draft.lineupDrawing = false;
       applyLineupToDraft(draft, final);
       refreshMatchFormPlayersDOM();
+      window.BadmintonSounds?.vibrate(70); // v430: wynik losowania
       showToast('Wylosowano składy', 'success');
       return;
     }
@@ -11411,11 +11416,77 @@ function computeYearSummary(pid, year) {
     const now = computePlayerAchievements(pid, upto);
     s.ach = ACHIEVEMENTS.filter(a => now.has(a.id) && !prev.has(a.id)).map(a => a.id);
   } catch (_) { s.ach = []; }
+  try { Object.assign(s, computeYearRanks(pid, year)); } catch (_) {}
   return s;
+}
+
+/** v430: końcowe miejsca w rankingach roku (te same listy co w Rankingach) i informacja, czy ktoś grał mało. */
+function computeYearRanks(pid, year) {
+  const pool = matches.filter(m => m.status === 'finished' && Number(matchSeasonYear(m)) === Number(year));
+  const all = players.map(p => ({ p, stats: computePlayerStats(p.id, pool) }));
+  const ranks = {};
+  ['combined', 'singles', 'doubles'].forEach(f => {
+    const list = getPlayerRanking(pool, f, all);
+    const me = list.find(x => Number(x.p.id) === Number(pid));
+    if (me) ranks[f] = { r: me.rank, of: list.length };
+  });
+  const teamList = getTeamRanking(pool);
+  const mine = teamList.filter(x => (x.team.playerIds || []).some(id => Number(id) === Number(pid)));
+  if (mine.length) ranks.team = { r: mine[0].rank, of: teamList.length, id: mine[0].team.id };
+  // mało = najwyżej 5 meczów albo mniej niż ćwierć tego, co najaktywniejszy zawodnik z kontem
+  const count = id => pool.filter(m => playerSideInMatch(id, m)).length;
+  const most = Math.max(0, ...players.filter(p => !p.isGuest).map(p => count(p.id)));
+  const played = count(pid);
+  return { ranks, few: played <= 5 || played < most / 4 };
+}
+
+/** v430: słowo na koniec roku — gratulacje za miejsce, pocieszenie i zachęta, gdy ktoś grał mało. */
+function getYearVerdict(s) {
+  const places = ['combined', 'singles', 'doubles', 'team'].map(k => s.ranks?.[k] && { k, ...s.ranks[k] }).filter(Boolean);
+  const where = { combined: 'w rankingu łącznym', singles: 'w singlu', doubles: 'w deblu', team: 'w rankingu drużyn' };
+  // gratulacje tylko za prawdziwe miejsce: nie za 1. z 1 ani za 3. z 3
+  const best = places.filter(x => (x.r === 1 ? x.of > 1 : x.r <= Math.ceil(x.of / 2))).sort((x, y) => x.r - y.r)[0];
+  const main = s.ranks?.combined;
+  const next = Number(s.year) + 1;
+  const more = `W ${next} zagraj częściej: nawet jeden mecz w tygodniu szybko przesunie Cię w górę.`;
+  if (best?.r === 1) {
+    return { icon: '👑', title: 'Gratulacje, to był Twój rok!', text: `1. miejsce ${where[best.k]}. ${s.few ? `I to mimo niewielu meczów! ${more}` : `Teraz cała liga będzie Cię gonić. Obronisz tytuł w ${next}?`}` };
+  }
+  if (best && best.r <= 3) {
+    return { icon: best.r === 2 ? '🥈' : '🥉', title: 'Gratulacje, kończysz rok na podium!', text: `${best.r}. miejsce ${where[best.k]}. ${s.few ? more : `Do pierwszego miejsca brakuje naprawdę niewiele. Powalcz o nie w ${next}!`}` };
+  }
+  if (s.few) {
+    return { icon: '🏸', title: 'Każdy kiedyś zaczyna!', text: `Tym razem było mało okazji do gry, więc miejscem się nie przejmuj. ${more} Umów się na grę w zakładce Zaplanowane!` };
+  }
+  if (main && main.r <= Math.ceil(main.of / 2)) {
+    return { icon: '💪', title: 'Dobry rok, brawo!', text: `Górna połowa rankingu jest Twoja. Podium w ${next} jest w zasięgu ręki.` };
+  }
+  return { icon: '🌱', title: 'Głowa do góry!', text: `Miejsce to nie wszystko, a za Tobą ${s.played} ${plCountLabel(s.played, { one: 'mecz', few: 'mecze', many: 'meczów' })} doświadczenia. Graj dalej tak regularnie, a w ${next} ranking to pokaże.` };
+}
+
+function renderYearRanks(s) {
+  if (!s.ranks || !Object.keys(s.ranks).length) return '';
+  const cell = (k, label) => {
+    const x = s.ranks[k];
+    return `<div class="month-card__rank"><small>${label}</small><strong class="${x?.r <= 3 ? `rank-card__value--${x.r}` : ''}">${x ? `${x.r}.` : '—'}</strong>${x?.of ? `<em>z ${x.of}</em>` : ''}</div>`;
+  };
+  const team = s.ranks.team ? getTeam(s.ranks.team.id) : null;
+  const v = getYearVerdict(s);
+  return `
+        <div class="month-card__ranks">
+          <p class="month-card__ranks-title">Miejsca w rankingach na koniec ${escAttr(s.year)}</p>
+          <div class="month-card__ranks-row">${cell('combined', 'Łącznie')}${cell('singles', 'Singiel')}${cell('doubles', 'Debel')}</div>
+          ${team ? `<p class="month-card__ranks-team">Najlepsza drużyna: ${escAttr(getTeamDisplayLines(team).title)} <strong class="${s.ranks.team.r <= 3 ? `rank-card__value--${s.ranks.team.r}` : ''}">${s.ranks.team.r}. miejsce</strong></p>` : ''}
+        </div>
+        <div class="month-card__verdict"><span aria-hidden="true">${v.icon}</span><div><strong>${escAttr(v.title)}</strong><p>${escAttr(v.text)}</p></div></div>`;
 }
 
 function renderStatsMonthSummary(s) {
   const yearly = !!s.year && !s.month;
+  // raport wysłany przez starszą wersję nie ma miejsc — policz je przy otwarciu
+  if (yearly && !s.ranks && s.playerId != null) {
+    try { s = { ...s, ...computeYearRanks(s.playerId, s.year) }; } catch (_) {}
+  }
   const name = yearly ? `rok ${s.year}` : monthSummaryName(s.month);
   const pct = s.played ? Math.round((s.won / s.played) * 100) : 0;
   const person = (id, n, label) => {
@@ -11434,6 +11505,7 @@ function renderStatsMonthSummary(s) {
           <span class="month-card__big">${s.won}<small>:${s.lost}</small></span>
           <span class="month-card__hero-label">bilans meczów${s.draw ? ` · remisy: ${s.draw}` : ''}</span>
         </div>
+        ${yearly ? renderYearRanks(s) : ''}
         <div class="month-card__grid">
           ${tile(s.played, plCountLabel(s.played, { one: 'mecz', few: 'mecze', many: 'meczów' }))}
           ${tile(`${pct}%`, 'wygranych', pct >= 50)}
@@ -13190,7 +13262,7 @@ function enterMatchListSelectMode(matchId) {
   matchListSelectMode = true;
   matchListSelectedIds = new Set([matchId]);
   ctxTarget = null;
-  if (navigator.vibrate) navigator.vibrate(12);
+  window.BadmintonSounds?.vibrate(12);
 }
 
 function exitMatchListSelectMode() {
@@ -13323,7 +13395,7 @@ function enterPlanListSelectMode(sessionId) {
   planListSelectMode = true;
   planListSelectedIds = new Set([sessionId]);
   ctxTarget = null;
-  if (navigator.vibrate) navigator.vibrate(12);
+  window.BadmintonSounds?.vibrate(12);
 }
 
 function exitPlanListSelectMode() {
@@ -14644,7 +14716,7 @@ function undoLastLivePoint(m, side) {
     return;
   }
   adjustLiveScore(m, side, -1);
-  if (navigator.vibrate) navigator.vibrate(12);
+  window.BadmintonSounds?.vibrate(12);
   const el = document.querySelector(`.set-play__side--${side.toLowerCase()} .set-play__field`);
   el?.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(6px)' }, { transform: 'translateY(0)' }], { duration: 260, easing: 'ease-out' });
 }
@@ -19756,7 +19828,7 @@ var shotSuppressClick = false;
       shotSuppressClick = true;
       shotSelectMode = true;
       shotSelected = new Set([Number(tile.dataset.shotId)]);
-      if (navigator.vibrate) navigator.vibrate(15);
+      window.BadmintonSounds?.vibrate(15);
       void renderShotGallery();
     }, 550);
   });
@@ -22527,7 +22599,7 @@ const APP_TOUR_STEPS = [
     target: '#profile-btn',
     title: 'Twój profil',
     text: 'Zdjęcie, imię, bezpieczeństwo, powiadomienia i dźwięki. Dotknij, żeby zajrzeć.',
-    inside: 'U góry głośniczek włącza i wycisza dźwięki, a robaczek zgłasza błąd. Niżej ustawisz zdjęcie, PIN i powiadomienia na telefon. W różowej karcie wybierzesz bliskich, którzy dowiedzą się, jak Ci poszło.',
+    inside: 'U góry głośniczek ustawia dźwięki i wibracje, a robaczek zgłasza błąd. Niżej ustawisz zdjęcie, PIN i powiadomienia na telefon. W różowej karcie wybierzesz bliskich, którzy dowiedzą się, jak Ci poszło.',
   },
   {
     target: '.bottom-nav__item[data-tab="stats"]',

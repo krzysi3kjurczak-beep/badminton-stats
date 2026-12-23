@@ -17,7 +17,23 @@
   // najkrótsza przerwa między tym samym dźwiękiem (ms); zgniecenie nie zabrzmi drugi raz przy komunikacie „Usunięto…”
   const MIN_GAP = { ratchet: 25, crumple: 1500 };
   const lastByName = {};
-  const DEFAULTS = { on: true, ui: true, match: true, notif: true };
+  const DEFAULTS = { on: true, ui: true, match: true, notif: true, vib: true };
+  /**
+   * v430: wibracje (ms: drganie, przerwa, drganie…) — osobny przełącznik, działają też przy wyciszonych dźwiękach.
+   * Punkt i zwykłe kliknięcia celowo bez wibracji.
+   */
+  const VIBRATIONS = {
+    shuttle: [200],                       // start seta
+    whistleShort: [80, 70, 80],           // koniec seta
+    whistleDouble: [120, 70, 120, 70, 260], // koniec meczu
+    dice: [16, 60, 14, 45, 12],
+    ratchet: [10],
+    crumple: [28],
+    cheer: [40, 50, 40, 50, 130],         // sukcesy
+    love: [45, 90, 75],                   // uderzenie serca
+    error: [45, 60, 45],
+  };
+  const lastVibByName = {};
 
   let ctx = null;
   let master = null;
@@ -260,10 +276,29 @@
    * Odtwarza dźwięk, jeśli jego grupa jest włączona. `force` — próbka w ustawieniach (gra zawsze).
    * Pop w tym samym momencie co dźwięk konkretnej akcji jest pomijany (bez dublowania).
    */
+  function canVibrate() {
+    return typeof navigator.vibrate === 'function';
+  }
+
+  function vibrate(pattern) {
+    if (!settings.vib || !canVibrate() || document.visibilityState === 'hidden') return false;
+    try { return navigator.vibrate(pattern); } catch (_) { return false; }
+  }
+
+  function vibrateFor(name) {
+    const pattern = VIBRATIONS[name];
+    if (!pattern) return;
+    const now = performance.now();
+    if (now - (lastVibByName[name] ?? -1e9) < (MIN_GAP[name] || 60)) return;
+    lastVibByName[name] = now;
+    vibrate(pattern);
+  }
+
   function play(name, { force = false, ...params } = {}) {
     const fn = SOUNDS[name];
     if (!fn) return false;
     if (!force) {
+      vibrateFor(name); // przed sprawdzeniem wyciszenia — wibracje mają własny przełącznik
       if (!settings.on || !settings[GROUP_OF[name]]) return false;
       if (document.visibilityState === 'hidden') return false;
     }
@@ -284,6 +319,8 @@
     getSettings: () => ({ ...settings }),
     setSettings: saveSettings,
     anyOn,
+    vibrate,
+    canVibrate,
     groupOf: name => GROUP_OF[name],
   };
 })();
