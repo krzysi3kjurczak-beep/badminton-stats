@@ -3,6 +3,7 @@
  * W trakcie seta gra bardzo cichy dźwięk, dzięki czemu telefon oddaje aplikacji guziki sterowania muzyką:
  *   pauza (największy guzik) = punkt dla nas, następny = punkt dla rywali, poprzedni = cofnij punkt.
  * Na opasce zamiast tytułu piosenki jest wynik, a zamiast czasu piosenki czas seta.
+ * v458: pilota łączy się już w widoku meczu, przed pierwszym setem; guziki zaczynają liczyć, gdy ruszy set.
  * Kilka telefonów naraz: każdy gracz klika na swoim po wygranej wymianie. Ten sam punkt z dwóch urządzeń liczy się raz
  * (BadmintonRally w live.js), a pilot działa też w przerwie, żeby telefon w torbie nie zasnął przed kolejnym setem.
  * Co robi który guzik, zmienia się w profilu (karta „Pilot z opaski”, zapis na koncie).
@@ -25,7 +26,7 @@
   }
   let wanted = false;
   try { wanted = localStorage.getItem(KEY) === '1'; } catch (_) {}
-  let audio = null, matchId = null, setN = null, shown = '', shownAt = 0, shownPos = 0, starting = false, blocked = false, endTimer = 0, breakAt = 0, heard = false, probing = null, held = false;
+  let audio = null, matchId = null, setN = null, shown = '', shownAt = 0, shownPos = 0, starting = false, blocked = false, endTimer = 0, breakAt = 0, heard = false, probing = null, held = false, armed = null;
 
   const supported = () => !!media && typeof MediaMetadata === 'function';
   const running = () => !!audio && !audio.paused;
@@ -40,9 +41,12 @@
   /** Seria, w której czekam na swoją grę: pilot zostaje włączony, żeby od razu zadziałał, gdy wejdę na kort. */
   function waitingMatch() {
     const me = Number(userSession.playerId);
-    return matches.find(x => x.status === 'active' && !isMatchArchive(x) && x.date === todayIso()
-      && (isMatchParticipant(x) || (x.presentIds || []).map(Number).includes(me))) || null;
+    const all = matches.filter(x => x.status === 'active' && !isMatchArchive(x) && x.date === todayIso()
+      && (mayUse(x) || (x.presentIds || []).map(Number).includes(me)));
+    return all.find(x => x.id === matchId) || all.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
   }
+  /** Mecz trwa i mogę w nim liczyć z ręki, także przed pierwszym setem i między setami. */
+  const usable = m => !!m && m.status === 'active' && !isMatchArchive(m) && mayUse(m);
   /** „My” = strona zalogowanego gracza; sędzia i osoba spoza meczu mają stronę lewą. */
   const mySide = m => (m.teamB || []).some(id => Number(id) === Number(userSession.playerId)) ? 'B' : 'A';
   const other = side => side === 'A' ? 'B' : 'A';
@@ -103,6 +107,12 @@
     const pair = m.teamA.length > 1;
     if (setPoint) return `Setowa, ${ours ? (pair ? 'my' : 'ty') : (pair ? 'oni' : 'rywal')} ${court}`;
     return `${ours ? (pair ? 'Serwujemy' : 'Serwujesz') : (pair ? 'Serwują' : 'Serwuje')} ${court}`;
+  }
+
+  function putNames(m) {
+    const me = mySide(m);
+    shown = `next${m.id}`;
+    put(`${shortName(m, me)} vs ${shortName(m, other(me))}`, 'Zaraz gramy');
   }
 
   function show(m, force) {
@@ -179,7 +189,7 @@
     starting = true;
     clearTimeout(endTimer); endTimer = 0;
     try {
-      if (m.liveSet) show(m, true); // przed dźwiękiem, żeby na opasce nie mignęła sama nazwa aplikacji
+      if (m.liveSet) show(m, true); else putNames(m); // przed dźwiękiem, żeby na opasce nie mignęła sama nazwa aplikacji
       audio = audio || quietLoop();
       await audio.play();
       blocked = false;
@@ -197,7 +207,7 @@
 
   function stop() {
     clearTimeout(endTimer); endTimer = 0;
-    matchId = null; setN = null; shown = ''; blocked = false; breakAt = 0;
+    matchId = null; setN = null; armed = null; shown = ''; blocked = false; breakAt = 0;
     audio?.pause();
     if (supported()) { setHandlers(false); media.metadata = null; media.playbackState = 'none'; }
   }
@@ -207,7 +217,14 @@
     if (!wanted) { if (matchId != null) stop(); return; }
     const m = currentMatch();
     if (!m) {
+      if (armed != null && matchId == null) { // połączony przed setem
+        const pre = matches.find(x => x.id === armed);
+        if (!usable(pre)) armed = null;
+        else if (!blocked) void start(pre);
+        return;
+      }
       if (matchId == null || endTimer) return;
+      if (setN == null && !running()) { if (!blocked) { const pre = matches.find(x => x.id === matchId); if (usable(pre)) void start(pre); } }
       const done = matches.find(x => x.id === matchId), wait = waitingMatch(), over = !wait;
       if (!breakAt) {
         breakAt = Date.now();
@@ -218,15 +235,13 @@
           put(`${!isMatchParticipant(done) ? 'Koniec seta' : won ? 'Wygrany set' : 'Przegrany set'} ${scoreFor(s, me)}`, `Set ${s.n}`);
         }
       }
-      const bench = !!wait && !isMatchParticipant(wait);
+      const bench = !!wait && !mayUse(wait);
       if (bench && shown !== 'wait' && Date.now() - breakAt > 6000) { // siedzę: guziki nic nie robią
         shown = 'wait';
         put('Czekasz na grę', 'Pilot wstrzymany');
       }
-      if (wait && !bench && wait.id !== matchId && shown !== `next${wait.id}`) { // nowe składy, set jeszcze nie ruszył: od razu nowe nazwy
-        shown = `next${wait.id}`;
-        const me = mySide(wait);
-        put(`${shortName(wait, me)} vs ${shortName(wait, other(me))}`, 'Zaraz gramy');
+      if (wait && !bench && (wait.id !== matchId || setN == null) && shown !== `next${wait.id}`) { // nowe składy, set jeszcze nie ruszył: od razu nowe nazwy
+        putNames(wait);
       }
       // seria trwa: czekamy na kolejny set albo wejście na kort; po ostatnim meczu wynik zostaje na opasce jeszcze chwilę
       if (over || Date.now() - breakAt > (bench ? WAIT_MAX_MS : BREAK_MAX_MS)) endTimer = setTimeout(stop, 6000);
@@ -240,11 +255,15 @@
     if (m.liveSet) show(m);
   }
 
+  /** „Online” dopiero po pierwszym sygnale: strona nie wie, czy opaska jest połączona z telefonem. */
+  const label = () => !wanted ? 'Pilot z opaski: niepołączony' : blocked || !heard ? 'Pilot z opaski: czeka na sygnał' : 'Pilot z opaski: połączony';
+
   function paintButton() {
     document.querySelectorAll('[data-action="pilot"]').forEach(b => {
       b.classList.toggle('set-play__tool--on', wanted);
       b.classList.toggle('set-play__tool--wait', wanted && (blocked || !heard));
       b.setAttribute('aria-pressed', String(wanted));
+      b.setAttribute('aria-label', label());
     });
   }
 
@@ -264,10 +283,10 @@
   }
 
   async function openDialog(m) {
-    const answer = showAppConfirm({ title: 'Pilot z opaski', message: ' ', confirmLabel: wanted ? 'Wyłącz' : 'Włącz', cancelLabel: 'Zamknij' });
+    const answer = showAppConfirm({ title: 'Pilot z opaski', message: ' ', confirmLabel: wanted ? 'Rozłącz' : 'Połącz', cancelLabel: 'Zamknij' });
     const box = document.querySelector('#app-confirm .app-confirm__message');
     if (box) box.outerHTML = `<div class="pilot-guide">
-        <p>Włącz i otwórz na opasce sterowanie muzyką.</p>
+        <p>Połącz i otwórz na opasce sterowanie muzyką.</p>
         ${keysHtml(m)}
         <p class="pilot-guide__hint">Guziki zmienisz w profilu.</p>
         <label class="pilot-guide__skip"><input type="checkbox" id="pilot-skip"${userSession.pilotNoHelp ? ' checked' : ''}><span>Nie pokazuj następnym razem</span></label>
@@ -279,12 +298,14 @@
       saveState({ cloudScope: 'user' });
     }
     if (!ok) return;
-    toggle();
-    if (wanted) void probe();
+    toggle(m);
+    if (wanted) void probe(m);
   }
 
-  function toggle() {
+  function toggle(m) {
     wanted = !wanted;
+    armed = wanted && m ? m.id : null;
+    if (m) tipDone(m); // kto sam łączył lub rozłączał pilota, nie potrzebuje podpowiedzi
     heard = false;
     try { localStorage.setItem(KEY, wanted ? '1' : '0'); } catch (_) {}
     blocked = false;
@@ -296,17 +317,17 @@
     if (!e.target.closest?.('[data-action="pilot"]')) return;
     const m = matches.find(x => x.id === openMatchId);
     if (held) { held = false; return; } // to było przytrzymanie, instrukcja już jest otwarta
-    if (!m?.liveSet || !mayUse(m) || !requireMatchScore(m)) return;
+    if (!usable(m) || !requireMatchScore(m)) return;
     if (!userSession.pilotNoHelp) { void openDialog(m); return; }
-    toggle();
-    showToast(wanted ? 'Pilot włączony. Zrobi się zielony po pierwszym sygnale z opaski.' : 'Pilot wyłączony', 'info');
+    toggle(m);
+    showToast(wanted ? 'Naciśnij guzik muzyki na opasce, wtedy pilot będzie online' : 'Pilot offline', 'info');
   });
   /**
    * Strona nie wie, czy opaska jest połączona z telefonem (przeglądarka tego nie udostępnia),
    * dlatego sprawdzamy to naprawdę: czekamy na naciśnięcie guzika.
    */
-  async function probe() {
-    const answer = showAppConfirm({ title: 'Sprawdź opaskę', message: 'Naciśnij teraz dowolny guzik muzyki na opasce.\nTo próba, punkt się nie doda.', confirmLabel: 'Pomiń', cancelLabel: 'Wyłącz pilota' });
+  async function probe(m) {
+    const answer = showAppConfirm({ title: 'Sprawdź opaskę', message: 'Naciśnij teraz dowolny guzik muzyki na opasce.\nTo próba, punkt się nie doda.', confirmLabel: 'Pomiń', cancelLabel: 'Rozłącz' });
     const text = () => document.querySelector('#app-confirm .app-confirm__message');
     text()?.classList.add('pilot-probe');
     text()?.setAttribute('role', 'status');
@@ -320,7 +341,7 @@
       probing = null;
       clearTimeout(late);
       const t = text();
-      if (t) { t.className = 'app-confirm__message pilot-probe pilot-probe--ok'; t.innerHTML = '<b>Opaska działa.</b><br>Od teraz guziki dodają punkty.'; }
+      if (t) { t.className = 'app-confirm__message pilot-probe pilot-probe--ok'; t.innerHTML = `<b>Pilot online.</b><br>${currentMatch() ? 'Od teraz guziki dodają punkty.' : 'Guziki zaczną dodawać punkty, gdy ruszy set.'}`; }
       if (window.BadmintonSounds?.getSettings().on) sfx('point', { force: true, court: true });
       document.querySelector('#app-confirm .app-confirm__actions')?.remove();
       setTimeout(() => { if (t?.isConnected) dismissAppConfirm(true); }, 1600);
@@ -328,7 +349,7 @@
     const keep = await answer;
     probing = null;
     clearTimeout(late);
-    if (!keep) toggle();
+    if (!keep && wanted) toggle(m);
   }
 
   /** Profil: co robi który guzik i dłuższe wyjaśnienie. */
@@ -337,13 +358,13 @@
     return `
       <div class="profile-card pilot-card">
         <h3 class="profile-card__title">Pilot z opaski</h3>
-        <p>Punkty w secie dodasz z opaski, zegarka lub słuchawek. Pilota włączasz w secie, pod wynikiem. Dotknij guzika, żeby zmienić, co robi:</p>
+        <p>Punkty w secie dodasz z opaski, zegarka lub słuchawek. Pilota połączysz w meczu, u góry, albo w secie pod wynikiem. Dotknij guzika, żeby zmienić, co robi:</p>
         ${keysHtml(null)}
-        <p>Każdy gracz może włączyć pilota na swoim telefonie. Ten sam punkt kliknięty przez kilka osób policzy się raz. Kto siedzi, ma pilota wstrzymanego, a po wejściu na kort działa on znowu sam. Inna muzyka w telefonie się zatrzyma.</p>
+        <p>Każdy gracz może połączyć pilota na swoim telefonie. Ten sam punkt kliknięty przez kilka osób policzy się raz. Kto siedzi, ma pilota wstrzymanego, a po wejściu na kort działa on znowu sam. Inna muzyka w telefonie się zatrzyma.</p>
         <p>Głośność na opasce zmienia głośność dźwięków meczu w telefonie. Gdy mecz jest pokazany na tablecie, dźwięki grają tylko tam, a ich głośność ustawisz ikonką ekranu w widoku meczu.</p>
         <div class="security-row security-row--sub">
-          <span class="security-row__text"><span class="security-row__title">Pokazuj podpowiedź i instrukcję w secie</span></span>
-          ${renderUiSwitch({ on: !userSession.pilotNoHelp, action: 'pilot-help', label: 'Pokazuj instrukcję w secie' })}
+          <span class="security-row__text"><span class="security-row__title">Pokazuj podpowiedź i instrukcję w meczu</span></span>
+          ${renderUiSwitch({ on: !userSession.pilotNoHelp, action: 'pilot-help', label: 'Pokazuj instrukcję w meczu' })}
         </div>
       </div>`;
   }
@@ -378,7 +399,7 @@
     if (!e.target.closest?.('[data-action="pilot"]')) return;
     holdTimer = setTimeout(() => {
       const m = matches.find(x => x.id === openMatchId);
-      if (!m?.liveSet || document.getElementById('app-confirm')) return;
+      if (!usable(m) || document.getElementById('app-confirm')) return;
       held = true;
       void openDialog(m);
     }, 550);
@@ -389,33 +410,47 @@
   setInterval(() => { if (typeof matches !== 'undefined' && (wanted || matchId != null)) sync(); }, 1000); // app.js wczytuje się po tym pliku
 
   const ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="6" width="10" height="12" rx="3"/><path d="M9 6l.6-3.5h4.8L15 6M9 18l.6 3.5h4.8L15 18"/></svg>';
+  /** Na guziku bez napisu: szara opaska = brak sygnału, zielona z falami = działa (fale pokazuje CSS). */
+  const ICON_LIVE = ICON.replace('</svg>', '<path class="pilot-waves" d="M4.3 9.2a5.5 5.5 0 0 0 0 5.6M1.5 7a10 10 0 0 0 0 10M19.7 9.2a5.5 5.5 0 0 1 0 5.6M22.5 7a10 10 0 0 1 0 10"/></svg>');
   /* ---------- podpowiedź dla tych, którzy nie wiedzą, że mogą liczyć z ręki ----------
-     Strona nie wykryje opaski, więc pytamy: raz na mecz, na początku seta, dopóki ktoś nie włączy pilota albo nie wybierze „Nie pokazuj”. */
+     Strona nie wykryje opaski, więc pytamy: raz na mecz, gdy gracz do niego wejdzie (także przed setem), dopóki nie połączy pilota albo nie wybierze „Nie pokazuj”.
+     W kolejnych grach tej samej serii już nie pytamy. */
   const TIP_KEY = 'badminton-pilot-tip';
   let tipSet = '';
+  function tipDone(m) {
+    tipSet = String(m.id);
+    try { localStorage.setItem(TIP_KEY, tipSet); localStorage.setItem(`${TIP_KEY}-day`, todayIso()); } catch (_) {}
+  }
   function closeTip() { document.getElementById('pilot-tip')?.remove(); }
   function offerTip() {
     if (typeof matches === 'undefined') return;
     const el = document.getElementById('pilot-tip');
     const m = matches.find(x => x.id === openMatchId);
-    const inSet = !!m && setPlayOpen && setDetailN == null && hasActiveLiveSet(m) && !!document.querySelector('.set-live');
-    if (el && (!inSet || wanted)) { closeTip(); return; }
-    if (el || !inSet || wanted || userSession.pilotNoHelp || !supported() || window.BadmintonScreen?.active()) return;
+    const inSet = usable(m) && setPlayOpen && setDetailN == null && hasActiveLiveSet(m) && !!document.querySelector('.set-live');
+    const inMatch = usable(m) && !setPlayOpen && !matchInfoOpen && !isMatchEditMode(m) && !!document.querySelector('.match-page:not(.match-page--info-open)');
+    const here = inSet || inMatch;
+    if (el && (!here || wanted || el.dataset.view !== (inSet ? 'set' : 'match'))) { closeTip(); return; }
+    if (el || !here || wanted || userSession.pilotNoHelp || !supported() || window.BadmintonScreen?.active()) return;
     if (!userSession.loggedIn || !isMatchParticipant(m) || !canScoreMatch(m) || isMatchRefereeMode(m) || !window.matchMedia('(pointer: coarse)').matches) return;
     const key = String(m.id);
-    if (tipSet === key || getLiveSetElapsed(m) > 60) return; // nie przeszkadzamy w środku seta
-    try { if (localStorage.getItem(TIP_KEY) === key) return; } catch (_) {}
+    if (tipSet === key || hasActiveLiveSet(m) && getLiveSetElapsed(m) > 60) return; // nie przeszkadzamy w środku seta
+    try { if (localStorage.getItem(TIP_KEY) === key || m.rotationFromMatchId && localStorage.getItem(`${TIP_KEY}-day`) === todayIso()) return; } catch (_) {}
     if (isServePickerTransitioning() || document.querySelector('#app-confirm, #app-alert, #app-tour, #serve-tip, #score-pick, .pick-dialog, #court-alarm')) return;
-    tipSet = key;
-    try { localStorage.setItem(TIP_KEY, key); } catch (_) {}
+    tipDone(m);
     const tip = document.createElement('div');
     tip.id = 'pilot-tip';
     tip.className = 'pilot-tip';
+    tip.dataset.view = inSet ? 'set' : 'match';
     tip.setAttribute('role', 'status');
     tip.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Masz opaskę lub zegarek?</strong><small>Możesz z niej dodawać punkty.</small></span>
-      <button type="button" class="pilot-tip__btn pilot-tip__btn--main" data-pilot-tip="show">Pokaż jak</button>
+      <button type="button" class="pilot-tip__btn pilot-tip__btn--main" data-pilot-tip="show">Połącz pilota</button>
       <button type="button" class="pilot-tip__btn" data-pilot-tip="later">Nie teraz</button>
       <button type="button" class="pilot-tip__btn" data-pilot-tip="never">Nie pokazuj</button>`;
+    if (inMatch && !document.documentElement.classList.contains('land')) { // pod górnym paskiem, żeby nie zasłaniać „Rozpocznij set”
+      const bar = document.querySelector('.match-page__top')?.getBoundingClientRect();
+      tip.style.top = `${Math.max(70, Math.round((bar?.bottom || 0) + 6))}px`;
+      tip.style.bottom = 'auto';
+    }
     document.body.appendChild(tip);
     setTimeout(() => { if (tip.isConnected) tip.remove(); }, 15000);
   }
@@ -426,10 +461,10 @@
     if (what === 'never') {
       userSession.pilotNoHelp = true; // to samo co „Nie pokazuj następnym razem” w okienku pilota, cofnie się w profilu
       saveState({ cloudScope: 'user' });
-      showToast('Pilota włączysz pod wynikiem, a instrukcję w profilu', 'info');
+      showToast('Pilota połączysz u góry meczu, a instrukcję włączysz w profilu', 'info');
     } else if (what === 'show') {
       const m = matches.find(x => x.id === openMatchId);
-      if (m?.liveSet && requireMatchScore(m)) void openDialog(m);
+      if (usable(m) && requireMatchScore(m)) void openDialog(m);
     }
   });
   setInterval(offerTip, 1200);
@@ -437,6 +472,8 @@
   window.BadmintonPilot = {
     icon: ICON,
     profileCard,
-    button: m => supported() && (!m || mayUse(m)) ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}">${ICON}<span>Pilot</span></button>` : '',
+    button: m => supported() && (!m || mayUse(m)) ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}" aria-label="${label()}">${ICON_LIVE}</button>` : '',
+    /** Górny pasek meczu: łączenie przed pierwszym setem i między setami. */
+    matchButton: m => usable(m) && !isMatchEditMode(m) && !window.BadmintonScreen?.active() ? window.BadmintonPilot.button(m) : '',
   };
 })();

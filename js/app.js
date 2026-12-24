@@ -17458,8 +17458,9 @@ function renderMatchDetailPage(rawM) {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>
             ${formReturnLabel(m)}
           </button>`}
-          ${editable && (finished || canDeleteMatch(m) || window.BadmintonScreen?.castButton(m)) ? `
+          ${editable && (finished || canDeleteMatch(m) || window.BadmintonScreen?.castButton(m) || window.BadmintonPilot?.matchButton(m)) ? `
           <div class="match-page__toolbar">
+            ${window.BadmintonPilot?.matchButton(m) || ''}
             ${window.BadmintonScreen?.castButton(m) || ''}
             ${finished ? `<button class="icon-btn${isAdminOnlyMatchEdit(m) ? ' admin-only' : ''}" data-action="edit-match" type="button" aria-label="Edytuj mecz">${EDIT_ICON}</button>` : ''}
             ${canDeleteMatch(m) ? `<button class="icon-btn icon-btn--danger${adminOnlyClass(!matchPermissionsActive() || isMatchCreator(m))}" data-action="delete-match" type="button" aria-label="Usuń mecz">${TRASH_ICON}</button>` : ''}
@@ -26365,7 +26366,7 @@ const APP_TOUR_STEPS = [
   {
     band: true,
     title: 'Punkty z opaski',
-    text: 'Masz opaskę lub zegarek? W trakcie seta dotknij „Pilot” i dodawaj punkty z ręki.\nA ikonka ekranu w meczu pokaże wynik na tablecie lub drugim telefonie.',
+    text: 'Masz opaskę lub zegarek? W meczu dotknij „Pilot” i dodawaj punkty z ręki.\nA ikonka ekranu w meczu pokaże wynik na tablecie lub drugim telefonie.',
   },
   {
     target: '.bottom-nav__item[data-tab="players"]',
@@ -26427,7 +26428,7 @@ const NEWS_STEPS = [
     since: 456,
     band: true,
     title: 'Nowość: punkty z opaski',
-    text: 'Masz opaskę lub zegarek? W trakcie seta dotknij „Pilot” i dodawaj punkty z ręki.\nA ikonka ekranu w meczu pokaże wynik na tablecie lub drugim telefonie.',
+    text: 'Masz opaskę lub zegarek? W meczu dotknij „Pilot” i dodawaj punkty z ręki.\nA ikonka ekranu w meczu pokaże wynik na tablecie lub drugim telefonie.',
   },
   {
     since: 451,
