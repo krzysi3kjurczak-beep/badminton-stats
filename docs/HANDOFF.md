@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v461 (24.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v461`; `index.html` → `APP_CACHE_VER = '461'` |
-| **Skrypty** | `js/app.js?v=461`, `js/cloud.js?v=461`, `js/push.js?v=461`, `css/styles.css?v=461` |
+| **Ostatni push** | v462 (24.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v462`; `index.html` → `APP_CACHE_VER = '462'` |
+| **Skrypty** | `js/app.js?v=462`, `js/cloud.js?v=462`, `js/push.js?v=462`, `css/styles.css?v=462` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -890,6 +890,7 @@ matchSeriesExpanded: Set<seriesId>
 | v459 | Okno „Sprawdź opaskę” ma tylko „Rozłącz” z ikonką (dotknięcie obok je chowa, pilot dalej czeka). Ciemne pole wyboru w instrukcji pilota i w filtrach osi czasu (jak w filtrach meczów). Podpowiedź o opasce bez „Nie pokazuj”: milknie sama po trzech meczach bez połączenia (`badminton-pilot-tip-n` w telefonie), wraca po włączeniu w profilu. |
 | v460 | Dźwięk startu seta 1 (gwizdek + lotka) gra z otwarciem panelu seta i startem zegara (ok. 2,4 s po wyborze serwującego), nie w chwili wyboru. Usunięta zbędna pauza 1,2 s, w której panel był już widoczny, a zegar stał. Kolejne sety bez zmian: dźwięk od razu. Guzik opaski w secie stoi na środku (siatka `1fr auto 1fr`). Dotknięcie szarej, migającej ikonki otwiera okno próby (nie rozłącza); przy ukrytej instrukcji szara ikonka od razu łączy i otwiera próbę. Próba bez punktu tylko przy widocznym oknie `.pilot-probe`; pierwszy sygnał poza oknem pokazuje „Opaska działa”. **Tablet, zmiana składów**: gość dopisany na tablecie nie znika, gdy w tej samej chwili przyjdzie stan z innego telefonu (`BadmintonScreen.keepGuests` w `applyLeagueState`), a nowa gra otwiera się od razu po „Gramy!” (`catchUp({ again: true })`). |
 | v461 | Druga linijka na opasce (`infoLine`) odpowiada na „kto serwuje?”: serwujący widzi „Ty z prawej” (w deblu para „My z prawej”), wszyscy inni i sędzia nazwę, np. „Maciek z lewej” (w deblu nazwę pary). Lotka setowa: „Setowa, ty z prawej”. Jedno zdanie o tym w instrukcji pilota i w profilu. |
+| v462 | Opaska nie pokazuje już lotki setowej (usunięte „Setowa, …”), zawsze tylko kto serwuje i z której strony. Lotka setowa w aplikacji (znaczek, dźwięk, statystyki) bez zmian. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
 | v321 | **Wyjście z apki „wstecz” dwa razy:** na ekranie głównym (`isMainAppUi`) dodatkowy wpis w historii; pierwsze „wstecz” → toast „Naciśnij wstecz jeszcze raz, aby wyjść” (`exitArmedUntil`, 2 s), drugie zamyka apkę. Okienko „Tak/Nie” niemożliwe — strona nie może sama zamknąć PWA |

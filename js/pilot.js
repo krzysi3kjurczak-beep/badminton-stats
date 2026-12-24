@@ -100,12 +100,12 @@
    * W deblu nie ma imienia, bo aplikacja nie wie, kto z pary stanął po prawej na początku seta.
    */
   function infoLine(m) {
-    const ls = m.liveSet, setPoint = getSetShuttleSides(m, ls.scoreA || 0, ls.scoreB || 0).length > 0, server = getLiveServer(m);
-    if (!server) return setPoint ? 'Lotka setowa' : `Set ${ls.n}`;
+    const ls = m.liveSet, server = getLiveServer(m);
+    if (!server) return `Set ${ls.n}`;
     const court = ((server === 'A' ? ls.scoreA : ls.scoreB) || 0) % 2 ? 'z lewej' : 'z prawej', ours = server === mySide(m);
     // odpowiedź na pytanie „kto serwuje?”: ja = „Ty z prawej” (w deblu „My”), wszyscy inni widzą nazwę serwującego
     const who = ours && isMatchParticipant(m) ? (m.teamA.length > 1 ? 'My' : 'Ty') : shortName(m, server);
-    return setPoint ? `Setowa, ${who === 'My' || who === 'Ty' ? who.toLowerCase() : who} ${court}` : `${who} ${court}`;
+    return `${who} ${court}`;
   }
 
   function putNames(m) {
