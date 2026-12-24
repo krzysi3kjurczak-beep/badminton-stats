@@ -66,7 +66,7 @@
     return needsServer() ? [...kept.values()].filter(p => present.has(p.id)) : [];
   }
   function keepGuests() {
-    if (!needsServer()) return;
+    if (starting || !needsServer()) return;
     const draft = rosterRotationDraft;
     (draft?.provisionalGuestIds || []).forEach(id => { const p = getPlayer(id); if (p && !kept.has(id)) kept.set(id, { ...p }); });
     kept.forEach((p, id) => { if (!getPlayer(id)) players.push({ ...p }); });
@@ -168,7 +168,8 @@
       if (guests.length) { const ids = new Set(guests.map(g => g.id)); players = players.filter(p => !ids.has(p.id)); }
       kept.clear();
       starting = false;
-      await BadmintonCloud.catchUp?.();
+      // stan z nową grą mógł przyjść już w trakcie „Gramy!”, zanim cofnęliśmy zmiany robocze, więc bierzemy go jeszcze raz
+      for (let i = 0; i < 8 && !(await BadmintonCloud.catchUp?.({ again: true })); i++) await new Promise(r => setTimeout(r, 300));
       if (!res.taken) wantPick = id; // wybór serwisu zostaje na ekranie, gdy nowa gra wróci z bazy
     } catch (err) {
       starting = false;
@@ -459,5 +460,5 @@
   setInterval(() => { if (!ready()) return; keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
   window.addEventListener('offline', () => closeLink());
 
-  window.BadmintonScreen = { boot, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { boot, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();

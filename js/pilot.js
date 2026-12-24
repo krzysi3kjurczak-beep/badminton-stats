@@ -147,9 +147,12 @@
   function press(key) {
     const btn = keyMap()[key];
     media.playbackState = 'playing';
-    if (!heard) { heard = true; paintButton(); }
-    if (probing) { probing(); return; } // próbne naciśnięcie nie dodaje punktu
+    const first = !heard;
+    if (first) { heard = true; paintButton(); }
+    // próba bez punktu tylko wtedy, gdy okno z tą informacją naprawdę jest na ekranie
+    if (probing && document.querySelector('.pilot-probe')) { probing(); return; }
     const m = currentMatch();
+    if (first) showToast(m ? 'Opaska działa' : 'Opaska działa. Punkty policzy, gdy ruszy set.', 'info');
     if (!m || m.id !== matchId) return;
     const me = mySide(m), on = !!window.BadmintonSounds?.getSettings().on;
     // potwierdzenie słychać z kortu, także przy zgaszonym ekranie; punkt rywali brzmi niżej
@@ -319,9 +322,10 @@
     const m = matches.find(x => x.id === openMatchId);
     if (held) { held = false; return; } // to było przytrzymanie, instrukcja już jest otwarta
     if (!usable(m) || !requireMatchScore(m)) return;
+    if (wanted && noSignal) { void probe(m); return; } // szara, miga: czeka na sygnał, więc pokazujemy próbę zamiast rozłączać
     if (!userSession.pilotNoHelp) { void openDialog(m); return; }
     toggle(m);
-    showToast(wanted ? 'Naciśnij guzik muzyki na opasce, wtedy pilot będzie online' : 'Pilot offline', 'info');
+    if (wanted) void probe(m); else showToast('Opaska rozłączona', 'info');
   });
   /**
    * Strona nie wie, czy opaska jest połączona z telefonem (przeglądarka tego nie udostępnia),
@@ -400,9 +404,10 @@
   });
 
   // przytrzymanie guzika „Pilot” pokazuje instrukcję, gdy jest ukryta
-  let holdTimer = 0;
+  let holdTimer = 0, noSignal = false;
   document.addEventListener('pointerdown', e => {
     held = false;
+    noSignal = wanted && (blocked || !heard); // stan sprzed dotknięcia, bo samo dotknięcie wznawia zatrzymanego pilota
     clearTimeout(holdTimer);
     if (!e.target.closest?.('[data-action="pilot"]')) return;
     holdTimer = setTimeout(() => {

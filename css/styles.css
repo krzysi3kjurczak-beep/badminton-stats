@@ -11120,6 +11120,12 @@ html.screen .court-alarm { zoom: 1.25; }
 /* v456: podpowiedź o opasce na początku seta */
 .app-tour__band { color: var(--accent); }
 .app-tour__band svg { width: 44px; height: 44px; }
+/* v460: opaska dokładnie na środku, choć guziki po bokach mają różną szerokość */
+.set-play__tools { display: grid; grid-template-columns: 1fr auto 1fr; }
+.set-play__tools > :first-child { grid-column: 1; justify-self: start; }
+.set-play__tools > .set-play__tool--pilot { grid-column: 2; }
+.set-play__tools > :last-child { grid-column: 3; justify-self: end; }
+.set-play__tools > * { grid-row: 1; }
 /* v459 */
 .pilot-tip__btn:not(.pilot-tip__btn--main) { grid-column: 3 / 5; padding: 6px 18px; }
 .pilot-off { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }

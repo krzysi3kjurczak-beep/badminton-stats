@@ -406,7 +406,6 @@ function isRefereeUiLocked(m) {
 /* ===== v427/v438: dźwięki (js/sounds.js + nagrania w js/sound-data.js, bez Supabase) ===== */
 let sfxSetStartKey = '';
 let sfxMatchEndAt = 0;
-let sfxServeSetAt = -1e9; // v429: kiedy zabrzmiał start seta przy ustaleniu serwisu
 
 /** v429: start seta — gwizdek, a zaraz po jego końcu lotka. Gra w chwili ustalenia serwisu, a bez losowania od razu na starcie. */
 function sfxSetStart() {
@@ -1734,6 +1733,7 @@ function stripPlayerPrivateFields(p) {
 
 function applyLeagueState(data, opts = {}) {
   if (!data) return;
+  window.BadmintonScreen?.keepGuests(); // v460: gość dopisany przed chwilą na tablecie, zapamiętany, zanim stan z bazy zastąpi listę
   if (Array.isArray(data.players)) data = { ...data, players: data.players.map(stripPlayerPrivateFields) };
   const remoteReset = data.leagueResetAt || 0;
   const forceReplace = remoteReset > leagueResetAt;
@@ -1908,6 +1908,7 @@ function applyLeagueState(data, opts = {}) {
     if (linked) userSession.playerId = linked.id;
   }
   syncUserSessionAvatarFromPlayer();
+  window.BadmintonScreen?.keepGuests();
 }
 
 function migrateLegacySessionAvatar(session) {
@@ -9401,9 +9402,7 @@ function startSetTimer(m, opts = {}) {
   const sfxKey = `${m.id}:${m.liveSet.n}`;
   if (!(m.liveSet.elapsedSec > 0) && sfxSetStartKey !== sfxKey && !isMatchArchive(m)) { 
     sfxSetStartKey = sfxKey;
-    // set po losowaniu serwisu rusza ~3,5 s później (animacja) — dźwięk już był, nie powtarzaj
-    if (performance.now() - sfxServeSetAt > 8000) sfxSetStart();
-    sfxServeSetAt = -1e9;
+    sfxSetStart(); // v460: także po losowaniu serwisu gra dopiero z otwarciem seta i startem zegara
   }
   m.liveSet.status = 'running';
   m.liveSet.lastTickAt = Date.now();
@@ -15032,7 +15031,6 @@ function confirmServeSide(m, side) {
   if (!m?.serveDuel || servePickerPhase) return;
   servePickerChosenSide = side;
   servePickerPhase = 'confirm';
-  if (!isMatchArchive(m)) { sfxServeSetAt = performance.now(); sfxSetStart(); }
   if (openMatchId === m.id) {
     if (!patchServePickerConfirm(side)) patchServePickerOverlay(m);
   } else {
@@ -15046,7 +15044,7 @@ function confirmServeSide(m, side) {
     } else {
       render();
     }
-    servePickerConfirmTimer = setTimeout(() => scheduleFinalizeAfterExpand(m.id, side), SERVE_EXPAND_MS);
+    scheduleFinalizeAfterExpand(m.id, side); // v460: bez drugiej pauzy, w której panel już był widoczny, a zegar stał
   }, SERVE_CONFIRM_MS);
 }
 

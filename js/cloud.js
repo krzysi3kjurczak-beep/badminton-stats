@@ -755,7 +755,8 @@
    * v409: doprowadza urządzenie do zgodności z chmurą — wysyła zaległe zmiany, potem pobiera nowsze.
    * Działa też bez logowania (kibic). Bez zmian w chmurze kosztuje jedno małe zapytanie o updated_at.
    */
-  async function catchUp() {
+  /** again: zastosuj stan z bazy także wtedy, gdy już raz przyszedł (tablet cofnął swoje robocze zmiany). */
+  async function catchUp({ again = false } = {}) {
     if (catchUpRunning || applyingRemoteLeague || !hooks?.applyLeagueState || !isConfigured() || !navigator.onLine) return false;
     if (!getClient()) return false;
     catchUpRunning = true;
@@ -768,7 +769,7 @@
       }
       const row = await pullFromLeague();
       let applied = false;
-      if (row?.payload && (parseCloudTime(row.updated_at) !== processedUpdatedAtMs || (isReadOnlyDevice() && !spectatorReplaced))) {
+      if (row?.payload && (parseCloudTime(row.updated_at) !== processedUpdatedAtMs || again || (isReadOnlyDevice() && !spectatorReplaced))) {
         if (isReadOnlyDevice()) {
           applied = applySpectatorRow(row);
         } else {
