@@ -364,6 +364,8 @@
   /** Nie nadpisuj lokalnych zmian starszym stanem z chmury (merge=false kasuje mecze spoza payloadu). */
   function resolveLeagueApplyMode(cloudReset, localReset, cloudUpdatedAt, leagueLocalUpdatedAt, localLeague, cloudPayload) {
     if (cloudReset > localReset && !isEmptyLeaguePayload(cloudPayload)) return { apply: true, merge: false };
+    // v455: zmiany zrobione bez internetu na starym stanie meczu ustępują chmurze (scalanie: cloudWins)
+    if (!isEmptyLeaguePayload(cloudPayload) && hooks?.hasStaleEdits?.(cloudPayload)) return { apply: true, merge: true };
     // v328: usunięcia z chmury zawsze trafiają na urządzenie (inaczej stara kopia „bogatsza” wskrzeszała usunięte mecze)
     const unseenDeletes = hasUnseenCloudTombstones(localLeague, cloudPayload);
     // v409: „bogatsza” kopia nie zwalnia z pobrania — mogła powstać dawno i nie znać nowych meczów z chmury
@@ -587,6 +589,40 @@
     return updatedAt;
   }
 
+  /** v455: kanał na żywo bez zapisu w bazie (obecność tabletu z ekranem meczu, głośność). */
+  function openLiveChannel(name, config) {
+    const sb = isConfigured() ? getClient() : null;
+    return sb ? sb.channel(name, { config }) : null;
+  }
+  function closeLiveChannel(channel) {
+    try { getClient()?.removeChannel(channel); } catch (_) {}
+  }
+
+  function cachedMatch(id) {
+    const m = leagueRowCache?.payload?.matches?.find(x => Number(x.id) === Number(id));
+    return m ? cloneJson(m) : null;
+  }
+  function cachedMatchAt(id) {
+    return leagueRowCache?.payload?.matches?.find(x => Number(x.id) === Number(id))?.updatedAt || 0;
+  }
+  /** Zmiana, która i tak jest już w drodze do bazy z innego urządzenia: nie wysyłamy jej drugi raz. */
+  function keepClean(change) {
+    const clean = isLocalLeagueClean();
+    change();
+    if (clean) markLeagueSynced();
+  }
+  /** v455: ktoś zapisał ligę w tej samej chwili bez naszego punktu → wyślij go jeszcze raz. */
+  let lostTimer = null;
+  function guardOwnEdits() {
+    if (lostTimer) return;
+    lostTimer = setTimeout(() => {
+      lostTimer = null;
+      if (!leagueRowCache || !hooks?.hasLostEdits?.(leagueRowCache.payload)) return;
+      if (currentUser) { markUnsent(); flushPush().catch(() => {}); } else void pushRefereeGuestMatch();
+      guardOwnEdits();
+    }, 2000);
+  }
+
   function unsubscribeLeague() {
     const sb = getClient();
     if (leagueChannel && sb) {
@@ -620,6 +656,7 @@
           return;
         }
         rememberLeagueRow(row);
+        guardOwnEdits();
         if (isReadOnlyDevice()) {
           applySpectatorRow(row);
           return;
@@ -1333,6 +1370,7 @@
         p_notifications: ref.notifications || [],
       });
       if (error) throw error;
+      hooks.onRefereeGuestPushed?.(ref);
       setSyncMeta({ lastLeaguePushedAt: Date.now(), leagueCloudUpdatedAt: data || null });
       markSent(mutationSeq);
       setStatus('synced');
@@ -1442,6 +1480,11 @@
     syncAfterLogin,
     syncLeagueForSpectator,
     subscribeSpectatorLeague,
+    openLiveChannel,
+    closeLiveChannel,
+    cachedMatch,
+    cachedMatchAt,
+    keepClean,
     refreshLeagueFromCloud,
     catchUp,
     startAutoSync,

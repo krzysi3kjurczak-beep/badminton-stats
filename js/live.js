@@ -1,0 +1,146 @@
+/*
+ * v455: natychmiastowe punkty. Zapis całej ligi trwa około sekundy, więc zmiana w meczu leci też osobno,
+ * małą wiadomością na żywo (kanał `mecz-ID`, bez zapisu w bazie) do każdego, kto ma ten mecz na ekranie, także kibica i tabletu.
+ * Baza dalej jest źródłem prawdy: jeśli w 20 s nie potwierdzi zmiany, urządzenie wraca do stanu z chmury.
+ * Online ma pierwszeństwo: punkt dodany bez internetu do starego wyniku przepada, jeśli mecz w tym czasie zmienił się w chmurze (cloudWins).
+ * Pilnuje też, żeby własny punkt nie przepadł, gdy ktoś w tej samej chwili zapisał ligę bez niego (hasLostEdits).
+ */
+(() => {
+  const CONFIRM_MS = 20000, OWN_MS = 10 * 60 * 1000, OFFLINE_MS = 8000, PENDING_KEY = 'badminton-unsent-matches';
+  const FIELDS = ['sets', 'scoreA', 'scoreB', 'liveSet', 'serveDuel', 'matchClock', 'matchTiming', 'warmupStartedAt'];
+  const own = new Map(); // mecz → ostatnia własna zmiana
+  // mecz → { base: wersja, od której zaczęliśmy, since: kiedy, at: ostatnia zmiana }, dopóki chmura tego nie ma
+  let pending = {};
+  try { pending = JSON.parse(localStorage.getItem(PENDING_KEY) || '{}') || {}; } catch (_) {}
+  function savePending() { try { localStorage.setItem(PENDING_KEY, JSON.stringify(pending)); } catch (_) {} }
+  function openEdit(id) {
+    const p = pending[id];
+    if (p && BadmintonCloud.cachedMatchAt?.(id) >= p.at) { delete pending[id]; savePending(); return null; }
+    return p || null;
+  }
+
+  /** Nasza wersja powstała bez internetu na starym stanie, a mecz w chmurze poszedł dalej. */
+  function isStale(local, remote) {
+    const p = local && remote && pending[local.id], rT = remote?.updatedAt || 0;
+    return !!p && local.updatedAt === p.at && rT > p.base && rT < p.at && Date.now() - p.since >= OFFLINE_MS;
+  }
+  const hasStaleEdits = payload => Object.keys(pending).some(id => isStale(matches.find(x => Number(x.id) === Number(id)), payload?.matches?.find(x => Number(x.id) === Number(id))));
+  /** true = zostaje wersja z chmury. */
+  function cloudWins(local, remote) {
+    const p = pending[local.id];
+    if (!p) return false;
+    const stale = isStale(local, remote);
+    if (!stale && (remote.updatedAt || 0) < p.at) return false;
+    delete pending[local.id];
+    savePending();
+    if (!stale) return false; // chmura ma już naszą albo nowszą wersję
+    own.delete(Number(local.id));
+    setTimeout(() => showToast('Wynik zmienił się w tym czasie na innym urządzeniu. Zostaje wersja z internetu.', 'warn'), 300);
+    return true;
+  }
+
+  let link = null, retryAt = 0, sendTimer = 0;
+
+  function liveMatch() {
+    const ok = m => m && m.status === 'active' && !isMatchArchive(m);
+    const open = matches.find(x => x.id === openMatchId);
+    if (ok(open)) return open;
+    return matches.find(m => ok(m) && hasActiveLiveSet(m) && isMatchParticipant(m)) || null;
+  }
+
+  function close() {
+    if (link) BadmintonCloud.closeLiveChannel(link.ch);
+    link = null;
+  }
+
+  function keep() {
+    if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.openLiveChannel || authBootstrapPending) return;
+    const id = navigator.onLine && document.visibilityState !== 'hidden' ? liveMatch()?.id ?? null : link?.id ?? null;
+    if (link && (link.id !== id || !navigator.onLine)) close();
+    if (id == null || link || !navigator.onLine || Date.now() < retryAt) return;
+    const ch = BadmintonCloud.openLiveChannel(`mecz-${id}`, { broadcast: { self: false } });
+    if (!ch) return;
+    const mine = link = { id, ch, on: false };
+    ch.on('broadcast', { event: 'm' }, x => receive(x.payload));
+    ch.subscribe(status => {
+      if (link !== mine) return;
+      if (status === 'SUBSCRIBED') {
+        mine.on = true;
+        void BadmintonCloud.catchUp?.(); // to, co przyszło przed połączeniem
+      } else { retryAt = Date.now() + 5000; close(); }
+    });
+  }
+
+  /** Każda zmiana meczu na tym urządzeniu (woła touchMatchUpdated). */
+  function touched(m, before = 0) {
+    if (!m?.id) return;
+    if (m.status === 'active' || pending[m.id]) {
+      const p = openEdit(m.id);
+      pending[m.id] = { base: p ? p.base : before, since: p ? p.since : Date.now(), at: m.updatedAt };
+      const ids = Object.keys(pending);
+      if (ids.length > 30) delete pending[ids[0]];
+      savePending();
+    }
+    own.set(Number(m.id), m.updatedAt);
+    if (own.size > 40) own.delete(own.keys().next().value);
+    if (!link?.on || Number(link.id) !== Number(m.id)) return;
+    clearTimeout(sendTimer);
+    sendTimer = setTimeout(() => { // po dokończeniu całej zmiany
+      const now = matches.find(x => Number(x.id) === Number(m.id));
+      if (!now || now.status !== 'active' || !link?.on || Number(link.id) !== Number(now.id)) return;
+      const d = { id: now.id, u: now.updatedAt };
+      for (const k of FIELDS) d[k] = now[k] ?? null;
+      try { void link.ch.send({ type: 'broadcast', event: 'm', payload: d }); } catch (_) {} // baza i tak dostanie zmianę zwykłą drogą
+    }, 0);
+  }
+
+  const num = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+  function valid(d) {
+    return d && Number.isFinite(d.u) && d.u < Date.now() + 864e5 && Array.isArray(d.sets) && d.sets.length < 60
+      && d.sets.every(s => s && num(s.n, 99) && num(s.scoreA ?? 0, 99) && num(s.scoreB ?? 0, 99))
+      && num(d.scoreA ?? 0, 99) && num(d.scoreB ?? 0, 99)
+      && (d.liveSet === null || (d.liveSet && num(d.liveSet.n, 99) && num(d.liveSet.scoreA ?? 0, 99) && num(d.liveSet.scoreB ?? 0, 99)));
+  }
+
+  function put(id, next) {
+    const i = matches.findIndex(x => Number(x.id) === Number(id));
+    if (i < 0) return;
+    const before = captureMatchSyncSnapshot();
+    BadmintonCloud.keepClean(() => { matches[i] = next(matches[i]); });
+    if (before && Number(openMatchId) === Number(id)) {
+      pendingRemoteMatchUi = mergeRemoteMatchUi(pendingRemoteMatchUi, reconcileRemoteMatchView(before, matches[i]));
+    }
+    applyLeagueStateUiFromCloud();
+  }
+
+  function receive(d) {
+    const m = d && matches.find(x => Number(x.id) === Number(d.id));
+    if (!m || m.status !== 'active' || !valid(d) || d.u <= (m.updatedAt || 0)) return;
+    put(d.id, cur => {
+      const remote = { ...cur, updatedAt: d.u };
+      for (const k of FIELDS) if (d[k] == null) delete remote[k]; else remote[k] = d[k];
+      return mergeMatchByUpdatedAt(cur, remote);
+    });
+    setTimeout(() => {
+      const now = matches.find(x => Number(x.id) === Number(d.id)), cloud = BadmintonCloud.cachedMatch(d.id);
+      if (!now || !cloud || now.updatedAt !== d.u || (cloud.updatedAt || 0) >= d.u || !navigator.onLine) return;
+      put(d.id, () => cloud);
+    }, CONFIRM_MS);
+  }
+
+  /** Czy w chmurze brakuje zmiany zrobionej tutaj (ktoś zapisał ligę w tej samej chwili). */
+  function hasLostEdits(payload) {
+    const lost = (payload?.matches || []).some(c => {
+      const at = own.get(Number(c.id));
+      if (!at || Date.now() - at > OWN_MS || (c.updatedAt || 0) >= at) return false;
+      const m = matches.find(x => Number(x.id) === Number(c.id));
+      return !!m && m.updatedAt === at;
+    });
+    if (lost) window.BadmintonScreen?.resend();
+    return lost;
+  }
+
+  setInterval(keep, 700);
+  window.addEventListener('offline', close);
+  window.BadmintonLive = { touched, hasLostEdits, hasStaleEdits, cloudWins };
+})();

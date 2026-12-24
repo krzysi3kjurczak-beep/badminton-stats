@@ -165,6 +165,7 @@ function requireMatchDelete(m) {
 
 function canEditMatch(m) {
   if (!m) return false;
+  if (window.BadmintonScreen?.canControl(m)) return true; // v455: tablet z linkiem do tego meczu
   if (isSpectatorReadOnly()) return false;
   if (isMatchRefereeMode(m)) return false;
   if (!matchPermissionsActive()) return true;
@@ -1206,7 +1207,11 @@ function normalizeMatch(m) {
 }
 
 function touchMatchUpdated(m) {
-  if (m) m.updatedAt = Date.now();
+  // v455: zawsze później niż stan, na którym pracujemy, więc spóźniony zegar w telefonie nie gubi punktu
+  const before = m?.updatedAt || 0;
+  if (m) m.updatedAt = Math.max(Date.now(), before + 1);
+  window.BadmintonScreen?.touched(m);
+  window.BadmintonLive?.touched(m, before);
 }
 
 function touchPlayerUpdated(p) {
@@ -1602,6 +1607,9 @@ function mergeMatchByUpdatedAt(local, remote) {
   const lT = local.updatedAt || 0;
   const rT = remote.updatedAt || 0;
 
+  // v455: zmiany zrobione bez internetu nie nadpisują meczu, który w tym czasie toczył się dalej online
+  if (window.BadmintonLive?.cloudWins(local, remote)) return finalizeMergedMatch(null, remote, remote);
+
   if (local.status === 'finished' && remote.status === 'active') {
     return finalizeMergedMatch(local, remote, { ...local, updatedAt: Math.max(lT, rT) });
   }
@@ -1640,7 +1648,7 @@ function mergeMatchByUpdatedAt(local, remote) {
     servePickerPhase || isLiveSettling() || (isServeDuelActive(local) && servePickerMatchId === local.id)
     || (setPlayOpen && hasActiveLiveSet(local))
   );
-  if (openProtected && lT >= rT - 1000 && !(remoteCanceledLive || remoteCanceledServe)) {
+  if (openProtected && lT >= rT && !(remoteCanceledLive || remoteCanceledServe)) {
     return finalizeMergedMatch(local, remote, { ...local, updatedAt: Math.max(lT, rT) });
   }
 
@@ -1890,7 +1898,7 @@ function applyLeagueState(data, opts = {}) {
   matches = matches.map(m => scrubGhostLiveSet(repairStaleLiveMatchState(m)));
 
   if (syncSnap) {
-    pendingRemoteMatchUi = reconcileRemoteMatchView(syncSnap, matches.find(x => x.id === openMatchId));
+    pendingRemoteMatchUi = mergeRemoteMatchUi(pendingRemoteMatchUi, reconcileRemoteMatchView(syncSnap, matches.find(x => x.id === openMatchId)));
   }
 
   const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
@@ -2005,6 +2013,8 @@ function exportUserState() {
       pinHash: userSession.pinHash || null,
       pinKey: userSession.pinKey || null,
       tourDoneAt: userSession.tourDoneAt || null,
+      pilotNoHelp: !!userSession.pilotNoHelp,
+      pilotMap: userSession.pilotMap || null,
     },
   };
 }
@@ -2033,6 +2043,8 @@ function exportPersistedState() {
       pinHash: userSession.pinHash || null,
       pinKey: userSession.pinKey || null,
       tourDoneAt: userSession.tourDoneAt || null,
+      pilotNoHelp: !!userSession.pilotNoHelp,
+      pilotMap: userSession.pilotMap || null,
     },
   };
 }
@@ -2356,6 +2368,7 @@ function getRefereeLinkToken(matchId) {
 }
 
 function getRefereeGuestPushPayload() {
+  if (window.BadmintonScreen?.active()) return window.BadmintonScreen.pushPayload();
   const matchId = getRefereeSession()?.matchId;
   if (!matchId) return null;
   const m = matches.find(x => x.id === matchId);
@@ -7373,7 +7386,7 @@ function reconcileCloudAuthSession(cloudSessionUser) {
 }
 
 function isRefereeLeaguePushActive() {
-  return isRefereeLinkSession() || isRefereeFlowActive() || isMatchRefereeMode();
+  return isRefereeLinkSession() || isRefereeFlowActive() || isMatchRefereeMode() || !!window.BadmintonScreen?.active();
 }
 
 function shouldDeferLeagueCloudPush() {
@@ -8087,6 +8100,7 @@ function isServeDuelActive(m) {
 function isServeDuelStarter(m) {
   if (!m?.serveDuel) return false;
   if (canRefereeScore(m)) return true;
+  if (window.BadmintonScreen?.canControl(m) && servePickerMatchId === m.id) return true;
   const starterId = m.serveDuel.startedByPlayerId;
   if (starterId == null) return false;
   return userSession.playerId === starterId;
@@ -9295,6 +9309,7 @@ let wakeLockPending = false;
 
 function shouldKeepScreenOn() {
   if (document.hidden) return false;
+  if (window.BadmintonScreen?.active()) return true;
   if (setPlayOpen || servePickerMatchId != null) return true;
   if (currentTab !== 'matches' || !openMatchId || profileOpen) return false;
   const m = matches.find(x => Number(x.id) === Number(openMatchId));
@@ -9859,6 +9874,7 @@ function createMatchFromRotationDraft() {
   source.rosterRotationNextMatchId = nextId;
   touchMatchUpdated(match);
   touchMatchUpdated(source);
+  window.BadmintonScreen?.carry(match);
   matches.unshift(match);
   matchSeriesExpanded.add(seriesId);
   closeRosterRotationForm(false);
@@ -14464,7 +14480,7 @@ function ensureServeDuel(m, starterPlayerId = null) {
 }
 
 function startServeDuel(m) {
-  if (!canRefereeControlMatch(m) && !userSession.playerId) {
+  if (!canRefereeControlMatch(m) && !userSession.playerId && !window.BadmintonScreen?.canControl(m)) {
     showToast('Zaloguj się, aby rozpocząć set', 'warn');
     return;
   }
@@ -15808,6 +15824,16 @@ function captureMatchSyncSnapshot() {
   };
 }
 
+/** v455: dwa stany z chmury przed jednym odświeżeniem ekranu: koniec albo start seta z pierwszego nie może przepaść. */
+function mergeRemoteMatchUi(prev, next) {
+  if (!prev || prev.matchId !== openMatchId || next.liveSetStarted || next.liveSetEnded) return { ...next, matchId: openMatchId };
+  const out = { ...next, matchId: openMatchId };
+  for (const k of Object.keys(prev)) if (prev[k] != null && prev[k] !== false && !out[k]) out[k] = prev[k];
+  const live = !!matches.find(x => x.id === openMatchId)?.liveSet;
+  if (live) { out.closeSetPlay = out.liveSetEnded = false; out.endedSetN = null; } else { out.mountSetPlay = out.liveSetStarted = false; }
+  return out;
+}
+
 function reconcileRemoteMatchView(before, m) {
   if (!before || !m) return {};
   const liveSetEnded = before.liveSetN != null && !m.liveSet;
@@ -16940,6 +16966,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
         ${readonly ? '' : `
         <div class="set-play__tools${ls.scoreA || ls.scoreB ? '' : ' set-play__tools--off'}">
           <button class="set-play__tool" data-action="live-undo-point" type="button">${LIVE_UNDO_ICON}<span>Cofnij punkt</span></button>
+          ${window.BadmintonPilot?.button() || ''}
           <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść</span></button>
         </div>`}
       </div></div>`;
@@ -17282,8 +17309,9 @@ function renderMatchDetailPage(rawM) {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>
             ${formReturnLabel(m)}
           </button>`}
-          ${editable && (finished || canDeleteMatch(m)) ? `
+          ${editable && (finished || canDeleteMatch(m) || window.BadmintonScreen?.castButton(m)) ? `
           <div class="match-page__toolbar">
+            ${window.BadmintonScreen?.castButton(m) || ''}
             ${finished ? `<button class="icon-btn${isAdminOnlyMatchEdit(m) ? ' admin-only' : ''}" data-action="edit-match" type="button" aria-label="Edytuj mecz">${EDIT_ICON}</button>` : ''}
             ${canDeleteMatch(m) ? `<button class="icon-btn icon-btn--danger${adminOnlyClass(!matchPermissionsActive() || isMatchCreator(m))}" data-action="delete-match" type="button" aria-label="Usuń mecz">${TRASH_ICON}</button>` : ''}
           </div>` : ''}
@@ -19210,6 +19238,7 @@ function createMatchFromDraft() {
   }
   touchMatchUpdated(match);
   const plan = draft.fromPlanId ? linkMatchToPlan(match, draft.fromPlanId) : null;
+  window.BadmintonScreen?.carry(match);
   matches.unshift(match);
   saveState();
   if (match.status === 'active' && !isMatchArchive(match)) sfx('whistle'); // v427: gwizdek na start meczu
@@ -25079,6 +25108,8 @@ function renderProfile() {
 
       ${renderProfileNotificationsCard()}
 
+      ${window.BadmintonPilot?.profileCard() || ''}
+
       <button class="btn btn--full profile-logout" data-action="logout" type="button">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
         Wyloguj się
@@ -29468,9 +29499,12 @@ async function bootstrap() {
         getState: exportPersistedState,
         getLeagueState: exportLeagueState,
         getRefereeGuestPush: getRefereeGuestPushPayload,
+        hasStaleEdits: payload => !!window.BadmintonLive?.hasStaleEdits(payload),
+        hasLostEdits: payload => !!window.BadmintonLive?.hasLostEdits(payload),
+        onRefereeGuestPushed: ref => window.BadmintonScreen?.pushed(ref),
         getUserState: exportUserState,
         isTestAccount: () => isTestMode() && !!userSession.playerId && !isFromBeforeTest('players', userSession.playerId),
-        isReadOnly: () => isSpectatorMode() && !isRefereeLeaguePushActive(),
+        isReadOnly: () => isSpectatorMode() && (!isRefereeLeaguePushActive() || !!window.BadmintonScreen?.active()),
         applyState: applyPersistedState,
         applyLeagueState,
         applyUserState,
@@ -29746,6 +29780,7 @@ setInterval(() => {
 
 // v350: start dopiero tutaj — wcześniej loadState() sięgał po stałe zdefiniowane niżej w pliku,
 // wyjątek kasował całą pamięć lokalną (w tym PIN) przy każdym uruchomieniu.
+window.BadmintonScreen?.boot();
 parseWatchFromUrl();
 parseRefereeFromUrl();
 resolvePendingWatchOnBoot();

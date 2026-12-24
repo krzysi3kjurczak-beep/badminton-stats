@@ -42,6 +42,7 @@
   const lastVibByName = {};
 
   let ctx = null;
+  let master = null; // głośność w aplikacji (v455: ekran meczu na tablecie ustawia ją telefon)
   let lastPlayAt = 0;
 
   function readSettings() {
@@ -74,6 +75,9 @@
     if (!AC) return null;
     try {
       ctx = new AC({ latencyHint: 'interactive' });
+      master = ctx.createGain();
+      master.gain.value = settings.vol ?? 1;
+      master.connect(ctx.destination);
     } catch (_) {
       return null;
     }
@@ -123,7 +127,7 @@
       const src = c.createBufferSource();
       src.buffer = buf;
       src.playbackRate.value = (alt ? 0.88 : 1) * (1 + (Math.random() * 2 - 1) * (VARY[name] || 0));
-      src.connect(c.destination);
+      src.connect(master);
       src.start(Math.max(at, c.currentTime));
       lastSrc[name] = src;
     }).catch(() => {});
@@ -155,11 +159,14 @@
 
   function play(name, { force = false, group = GROUP_OF[name], ...params } = {}) {
     if (!DATA[name]) return false;
+    // v455: gdy mecz jest na tablecie, dźwięki meczu grają tylko tam (`court` = pilot z opaski, reszta `force` to próbki w ustawieniach)
+    const elsewhere = GROUP_OF[name] === 'match' && (!force || params.court) && !/^court/.test(name) && !!window.BadmintonScreen?.mutesPhone();
     if (!force) {
       vibrateFor(name); // przed sprawdzeniem wyciszenia — wibracje mają własny przełącznik
       if (!settings.on || !settings[group]) return false;
       if (document.visibilityState === 'hidden') return false;
     }
+    if (elsewhere) return false;
     const now = performance.now();
     if (name === 'pop' && now - lastPlayAt < 120) return false;
     if (!force && now - (lastByName[name] ?? -1e9) < (MIN_GAP[name] || 60)) return false;
@@ -179,6 +186,11 @@
     getSettings: () => ({ ...settings }),
     setSettings: saveSettings,
     anyOn,
+    ready: () => ctx?.state === 'running',
+    setVolume(v) {
+      saveSettings({ vol: Math.min(1, Math.max(0, Number(v) || 0)) });
+      if (master) master.gain.value = settings.vol;
+    },
     vibrate,
     canVibrate,
     groupOf: name => GROUP_OF[name],

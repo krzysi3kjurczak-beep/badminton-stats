@@ -1,0 +1,319 @@
+/*
+ * v455: ekran meczu na drugim urządzeniu (tablet na statywie).
+ * Telefon pokazuje link i kod QR; urządzenie z tym linkiem ma tylko ten mecz: samo przechodzi do seta, po secie do podsumowania,
+ * a po meczu do następnego meczu tej samej ekipy. Można na nim liczyć punkty, zacząć i zakończyć set oraz zakończyć mecz.
+ * Bez logowania zapisuje przez istniejącą funkcję referee_save_match z kodem z linku (tak jak sędzia bez konta), więc nic nowego w bazie.
+ * Kto ma link, może zmieniać wynik tego meczu.
+ */
+(() => {
+  const KEY = 'badminton-screen';
+  const FOLLOW_MS = 12 * 60 * 60 * 1000;
+  let session = null, touchedAt = 0, liveN = null, lastMatchId = null, ownAt = 0, heardState = null;
+  try { session = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (_) {}
+
+  const active = () => !!session;
+
+  function boot() {
+    const q = new URLSearchParams(location.search), id = parseInt(q.get('ekran') || '', 10);
+    if (id) {
+      session = { matchId: id, token: q.get('k') || '' };
+      try { sessionStorage.setItem(KEY, JSON.stringify(session)); } catch (_) {}
+      history.replaceState({}, document.title, location.pathname);
+    }
+    if (!session) return;
+    document.documentElement.classList.add('screen');
+    try { sessionStorage.setItem(PENDING_WATCH_KEY, String(session.matchId)); } catch (_) {}
+  }
+
+  /** Mecz z linku, a gdy się skończył: nowszy trwający mecz z tym samym kodem. */
+  function target() {
+    if (!session) return null;
+    const own = matches.find(x => Number(x.id) === Number(session.matchId)) || null;
+    if (own?.status === 'active' || !session.token) return own;
+    const next = matches.filter(x => x.refereeToken === session.token && x.status === 'active' && !isMatchArchive(x))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+    if (!next) return own;
+    session = { ...session, matchId: next.id };
+    try { sessionStorage.setItem(KEY, JSON.stringify(session)); } catch (_) {}
+    if (!userSession.loggedIn) setWatchSession({ matchId: next.id, name: null, joinedAt: Date.now() });
+    return next;
+  }
+
+  /** Czy to urządzenie może zmieniać wynik tego meczu (zgodny kod, mecz trwa, nie ma sędziego z kontem). */
+  function canControl(m) {
+    return !!session && !!m && !!session.token && m.refereeToken === session.token && m.status === 'active'
+      && !m.refereePlayerId && Number(m.id) === Number(session.matchId);
+  }
+
+  function touched(m) { if (canControl(m) || (session && Number(m?.id) === Number(session.matchId))) touchedAt = ownAt = m.updatedAt || 0; }
+
+  /** Wysyłamy tylko to, co zmieniono na tym ekranie, a nie każdy nowy stan z chmury. */
+  function pushPayload() {
+    if (!session?.token || !touchedAt) return null;
+    const m = matches.find(x => Number(x.id) === Number(session.matchId));
+    if (!m || m.refereePlayerId || m.refereeToken !== session.token || (m.updatedAt || 0) !== touchedAt) return null;
+    return { match: JSON.parse(JSON.stringify(m)), token: session.token, notifications: planNotifications.filter(n => Number(n.matchId) === Number(m.id)).slice(-40) };
+  }
+  function pushed(ref) { if (ref?.match?.updatedAt === touchedAt || !ref) touchedAt = 0; }
+
+  function sync() {
+    if (!session || authBootstrapPending) return;
+    const m = target();
+    if (!m) return;
+    if (isServePickerTransitioning() || document.querySelector('#score-pick, #app-confirm')) return;
+    if (Number(openMatchId) !== Number(m.id) || currentTab !== 'matches' || profileOpen || rolePickerOpen) {
+      profileOpen = false; rolePickerOpen = false; notifCenterOpen = false;
+      openMatch(m.id);
+      render();
+    }
+    if (lastMatchId !== m.id) { lastMatchId = m.id; liveN = null; }
+    const live = hasActiveLiveSet(m);
+    playRemote(m, live);
+    if (live) {
+      liveN = m.liveSet.n;
+      if (!canShowServePicker(m) && (!setPlayOpen || setDetailN != null || editSetN != null)) {
+        setPlayOpen = true; setDetailN = null; editSetN = null; matchInfoOpen = false;
+        render();
+      }
+    } else if (m.status !== 'active') {
+      liveN = null;
+      if (setPlayOpen) { setPlayOpen = false; setDetailN = null; render(); }
+    } else if (liveN != null) {
+      const done = (m.sets || []).some(s => s.n === liveN && s.status !== 'live');
+      if (done && setDetailN == null) { openFinishedSetDetail(liveN, m); render(); }
+      liveN = null;
+    }
+    paintBar(live);
+  }
+
+  /** Dźwięki tego, co zmieniono na telefonie albo opasce (własne kliknięcia grają od razu, przy guziku). */
+  function playRemote(m, live) {
+    const now = { id: m.id, status: m.status, n: live ? m.liveSet.n : 0, a: live ? m.liveSet.scoreA || 0 : 0, b: live ? m.liveSet.scoreB || 0 : 0 };
+    const was = heardState;
+    heardState = now;
+    if (!was || was.id !== now.id || (m.updatedAt || 0) === ownAt) return;
+    if (was.status === 'active' && now.status === 'finished') sfx('whistleDouble');
+    else if (was.n && !now.n) sfx('whistleShort');
+    else if (now.n && was.n !== now.n) { sfx('whistle'); sfx('shuttle', { delay: 0.7 }); }
+    else if (now.a + now.b > was.a + was.b) {
+      sfx('point', { alt: now.b > was.b });
+      if (getSetShuttleSides(m, now.a, now.b).length) setTimeout(() => sfx('setPoint'), 250);
+    } else if (now.a + now.b < was.a + was.b) sfx('undo');
+  }
+
+  /* ---------- połączenie telefon–tablet (kanał na żywo, bez zapisów w bazie) ---------- */
+  let link = null, screens = [], retryAt = 0, tracked = '';
+
+  /** Telefon: trwający mecz pokazany na ekranie. */
+  function sharedMatch() {
+    const ok = x => x?.screenOn && x.refereeToken && x.status === 'active' && !isMatchArchive(x) && canEditMatch(x) && Date.now() - (x.createdAt || 0) < FOLLOW_MS;
+    const open = matches.find(x => x.id === openMatchId);
+    return ok(open) ? open : matches.find(ok) || null;
+  }
+
+  function closeLink() {
+    if (link) BadmintonCloud.closeLiveChannel(link.ch);
+    link = null; tracked = '';
+    setScreens([]);
+  }
+  function setScreens(list) {
+    const before = screens.length;
+    screens = list;
+    if (!!before !== !!list.length) paintCast();
+  }
+
+  function keepLink() {
+    if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.openLiveChannel || authBootstrapPending) return;
+    const token = session ? session.token : userSession.loggedIn ? sharedMatch()?.refereeToken : null;
+    if (link && (link.token !== token || !navigator.onLine)) closeLink();
+    if (!token || !navigator.onLine || Date.now() < retryAt) return;
+    if (!link) {
+      const ch = BadmintonCloud.openLiveChannel(`ekran-${token}`, { broadcast: { self: false } });
+      if (!ch) return;
+      const mine = link = { token, ch, on: false };
+      if (!session) ch.on('presence', { event: 'sync' }, () => { if (link === mine) setScreens(Object.values(ch.presenceState()).flat().filter(x => x.role === 'screen')); });
+      else {
+        ch.on('broadcast', { event: 'vol' }, x => { window.BadmintonSounds?.setVolume(x.payload?.v); sfx('point', { force: true }); announce(); });
+        ch.on('broadcast', { event: 'stop' }, () => exit());
+      }
+      ch.subscribe(status => {
+        if (link !== mine) return;
+        if (status === 'SUBSCRIBED') { mine.on = true; tracked = ''; announce(); }
+        else if (status !== 'SUBSCRIBED') { retryAt = Date.now() + 5000; closeLink(); }
+      });
+    }
+    announce();
+  }
+  /** Tablet mówi, że jest i czy gra dźwięki (przeglądarka pozwala na nie dopiero po dotknięciu ekranu). */
+  function announce() {
+    if (!session || !link?.on) return;
+    const s = window.BadmintonSounds?.getSettings() || {}, me = { role: 'screen', sound: !!(window.BadmintonSounds?.ready() && s.on && s.match), vol: s.vol ?? 1 };
+    const key = JSON.stringify(me);
+    if (key === tracked) return;
+    tracked = key;
+    void link.ch.track(me);
+  }
+  const connected = () => screens.length > 0;
+  const mutesPhone = () => !session && screens.some(x => x.sound);
+  function paintCast() {
+    document.querySelectorAll('.icon-btn--cast').forEach(b => {
+      b.classList.toggle('icon-btn--cast-on', connected());
+      b.setAttribute('aria-label', connected() ? 'Mecz jest na tablecie' : 'Pokaż mecz na tablecie');
+    });
+  }
+
+  const FULL = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+  function paintBar(live) {
+    let bar = document.getElementById('screen-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'screen-bar';
+      bar.className = 'screen-bar';
+      bar.innerHTML = `<span class="screen-bar__name">${CAST}<span>Ekran meczu</span></span>
+        ${document.documentElement.requestFullscreen ? `<button data-action="screen-full" type="button" aria-label="Pełny ekran">${FULL}</button>` : ''}
+        <button data-action="screen-exit" type="button">Wyjdź</button>`;
+      document.getElementById('app').appendChild(bar);
+      const tip = document.createElement('p');
+      tip.className = 'screen-tap';
+      tip.textContent = 'Dotknij ekranu, żeby włączyć dźwięk';
+      document.getElementById('app').appendChild(tip);
+    }
+    document.documentElement.classList.toggle('screen--set', live);
+    document.documentElement.classList.toggle('screen--mute', !window.BadmintonSounds?.ready());
+  }
+
+  // Na tym ekranie działają tylko guziki meczu i seta; reszta aplikacji jest niedostępna.
+  const ALLOWED = ['play-set', 'resume-set-play', 'end-match', 'pick-server', 'draw-server', 'cancel-serve-picker-backdrop',
+    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'pause-set-timer', 'resume-set-timer', 'screen-exit', 'screen-full'];
+  const ALLOWED_BOX = '#app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .serve-picker-layer, .set-play__field, #test-mode-intro';
+  function allowed(t) {
+    if (!t?.closest) return true;
+    if (t.closest(ALLOWED_BOX)) return true;
+    const el = t.closest('[data-action], button, a, input, [role="button"]');
+    if (!el) return true;
+    const act = el.dataset.action;
+    return ALLOWED.includes(act) || (act === 'close-set-play' && !document.querySelector('.set-live'));
+  }
+  for (const type of ['click', 'pointerdown', 'touchstart', 'contextmenu']) {
+    window.addEventListener(type, e => {
+      if (!session || allowed(e.target)) return;
+      e.stopImmediatePropagation();
+      if (type === 'click' || type === 'contextmenu') e.preventDefault();
+    }, { capture: true, passive: false });
+  }
+
+  function exit() {
+    closeLink();
+    session = null; touchedAt = 0; liveN = null;
+    try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PENDING_WATCH_KEY); sessionStorage.removeItem(WATCH_SESSION_KEY); } catch (_) {}
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    if (!userSession.loggedIn) clearSessionRole();
+    document.documentElement.classList.remove('screen', 'screen--set');
+    setTimeout(() => location.reload(), 400); // chwilę później: obsługa „wstecz” zmienia historię po każdym kliknięciu i anulowałaby odświeżenie
+  }
+
+  /* ---------- telefon: pokaż na tablecie ---------- */
+
+  const CAST = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/><path d="M3 12.5a7.5 7.5 0 0 1 7.5 7.5M3 16.5a3.5 3.5 0 0 1 3.5 3.5"/><path d="M3 20h.010"/></svg>';
+
+  const canShare = m => !session && !!m && userSession.loggedIn && hasAuthAccount() && isMatchActive(m) && !isMatchArchive(m) && !isMatchEditMode(m) && canEditMatch(m);
+  const castButton = m => canShare(m) ? `<button class="icon-btn icon-btn--cast${connected() ? ' icon-btn--cast-on' : ''}${isAdminOnlyMatchEdit(m) ? ' admin-only' : ''}" data-action="screen-share" type="button" aria-label="${connected() ? 'Mecz jest na tablecie' : 'Pokaż mecz na tablecie'}">${CAST}</button>` : '';
+
+  function screenUrl(m) {
+    if (!m.screenOn) {
+      m.screenOn = true;
+      if (!m.refereeToken) m.refereeToken = newRefereeToken();
+      touchMatchUpdated(m);
+      saveState({ immediatePush: true });
+    }
+    return `${getAppShareUrl()}?ekran=${m.id}&k=${ensureRefereeToken(m)}`;
+  }
+
+  /** Następny mecz tej samej ekipy dostaje ten sam kod, więc tablet sam na niego przejdzie. */
+  function carry(match) {
+    if (!match || match.status !== 'active' || match.refereeToken) return;
+    const ids = getMatchPlayerIds(match), now = Date.now();
+    const prev = matches.filter(x => x.id !== match.id && x.screenOn && x.refereeToken && now - (x.createdAt || 0) < FOLLOW_MS
+      && (Number(x.createdByPlayerId) === Number(match.createdByPlayerId) || getMatchPlayerIds(x).filter(id => ids.includes(id)).length >= 2))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+    if (!prev || matches.some(x => x.id !== match.id && x.status === 'active' && !isMatchArchive(x) && x.refereeToken === prev.refereeToken && x.id !== prev.id)) return;
+    match.refereeToken = prev.refereeToken;
+    match.screenOn = true;
+  }
+
+  function loadQr() {
+    if (window.qrcode) return Promise.resolve(window.qrcode);
+    return new Promise((ok, no) => {
+      const s = document.createElement('script');
+      s.src = 'js/vendor/qrcode.js';
+      s.onload = () => ok(window.qrcode);
+      s.onerror = no;
+      document.head.appendChild(s);
+    });
+  }
+
+  /** Tablet już pokazuje mecz: głośność i rozłączenie. */
+  async function openConnected(m) {
+    const vol = Math.round((screens[0]?.vol ?? 1) * 100), silent = !mutesPhone();
+    const answer = showAppConfirm({ title: 'Mecz jest na tablecie', message: ' ', confirmLabel: 'Gotowe', cancelLabel: 'Rozłącz tablet' });
+    const box = document.querySelector('#app-confirm .app-confirm__message');
+    if (box) box.outerHTML = `<div class="screen-share screen-share--on">
+        <p>${silent ? 'Dotknij ekranu tabletu, żeby włączyć na nim dźwięk. Na razie dźwięki meczu grają w telefonie.' : 'Dźwięki meczu grają teraz tylko na tablecie.'}</p>
+        <label class="screen-vol"><span>Głośność tabletu</span><input type="range" id="screen-vol" min="0" max="100" step="5" value="${vol}"></label>
+        <button class="screen-share__copy" id="screen-again" type="button">Pokaż kod jeszcze raz</button>
+      </div>`;
+    let again = false, off = false;
+    document.querySelector('#app-confirm .app-confirm__actions [data-action="app-confirm-cancel"]')?.addEventListener('click', () => { off = true; }, true);
+    document.getElementById('screen-vol')?.addEventListener('change', e => { void link?.ch.send({ type: 'broadcast', event: 'vol', payload: { v: Number(e.target.value) / 100 } }); });
+    document.getElementById('screen-again')?.addEventListener('click', () => { again = true; dismissAppConfirm(true); });
+    await answer;
+    if (again) { void openShare(m); return; }
+    if (off) void link?.ch.send({ type: 'broadcast', event: 'stop', payload: {} });
+  }
+
+  async function openShare(m) {
+    const url = screenUrl(m);
+    const answer = showAppConfirm({ title: 'Pokaż na tablecie', message: ' ', confirmLabel: navigator.share ? 'Wyślij link' : 'Kopiuj link', cancelLabel: 'Zamknij' });
+    const box = document.querySelector('#app-confirm .app-confirm__message');
+    if (box) {
+      box.outerHTML = `<div class="screen-share">
+        <div class="screen-share__qr" id="screen-qr" role="img" aria-label="Kod QR z linkiem do ekranu meczu"></div>
+        <div class="screen-share__text">
+          <p>Zeskanuj kod aparatem tabletu albo wyślij na niego link. Tablet pokaże tylko ten mecz i sam przejdzie do seta. Logowanie nie jest potrzebne.</p>
+          <p>Punkty i koniec seta można klikać na tablecie i na telefonie. Kolejny mecz tej ekipy pojawi się sam.</p>
+          <p>Kto ma ten link, może zmieniać wynik.</p>
+          ${navigator.share ? '<button class="screen-share__copy" data-action="screen-copy" type="button">Kopiuj link</button>' : ''}
+        </div></div>`;
+      document.querySelector('[data-action="screen-copy"]')?.addEventListener('click', () => void copy(url));
+    }
+    loadQr().then(make => {
+      const q = make(0, 'M'), el = document.getElementById('screen-qr');
+      q.addData(url); q.make();
+      if (el) el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 12, scalable: true });
+    }).catch(() => document.getElementById('screen-qr')?.remove());
+    if (!(await answer)) return;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Ekran meczu', url }); } catch (err) { if (err?.name !== 'AbortError') void copy(url); }
+    } else void copy(url);
+  }
+  async function copy(url) {
+    try { await navigator.clipboard.writeText(url); showToast('Link skopiowany', 'success'); } catch (_) { showToast('Nie udało się skopiować linku', 'error'); }
+  }
+
+  document.addEventListener('click', e => {
+    const act = e.target.closest?.('[data-action^="screen-"]')?.dataset.action;
+    if (act === 'screen-share') {
+      const m = matches.find(x => x.id === openMatchId);
+      if (canShare(m)) void (connected() ? openConnected(m) : openShare(m));
+    } else if (act === 'screen-full') {
+      if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => {});
+    } else if (act === 'screen-exit') {
+      showAppConfirm({ title: 'Wyjść z ekranu meczu?', message: 'Mecz trwa dalej na telefonach. Żeby wrócić, zeskanuj kod jeszcze raz.', confirmLabel: 'Wyjdź' }).then(ok => { if (ok) exit(); });
+    }
+  });
+  setInterval(() => { if (session) sync(); }, 300);
+  setInterval(keepLink, 1500);
+  window.addEventListener('offline', () => closeLink());
+
+  window.BadmintonScreen = { boot, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, resend: () => { if (session) touchedAt = ownAt; } };
+})();
