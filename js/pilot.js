@@ -103,10 +103,9 @@
     const ls = m.liveSet, setPoint = getSetShuttleSides(m, ls.scoreA || 0, ls.scoreB || 0).length > 0, server = getLiveServer(m);
     if (!server) return setPoint ? 'Lotka setowa' : `Set ${ls.n}`;
     const court = ((server === 'A' ? ls.scoreA : ls.scoreB) || 0) % 2 ? 'z lewej' : 'z prawej', ours = server === mySide(m);
-    if (!isMatchParticipant(m)) return `${setPoint ? 'Setowa, ' : ''}${shortName(m, server)} ${court}`; // sędzia
-    const pair = m.teamA.length > 1;
-    if (setPoint) return `Setowa, ${ours ? (pair ? 'my' : 'ty') : (pair ? 'oni' : 'rywal')} ${court}`;
-    return `${ours ? (pair ? 'Serwujemy' : 'Serwujesz') : (pair ? 'Serwują' : 'Serwuje')} ${court}`;
+    // odpowiedź na pytanie „kto serwuje?”: ja = „Ty z prawej” (w deblu „My”), wszyscy inni widzą nazwę serwującego
+    const who = ours && isMatchParticipant(m) ? (m.teamA.length > 1 ? 'My' : 'Ty') : shortName(m, server);
+    return setPoint ? `Setowa, ${who === 'My' || who === 'Ty' ? who.toLowerCase() : who} ${court}` : `${who} ${court}`;
   }
 
   function putNames(m) {
@@ -291,6 +290,7 @@
     if (box) box.outerHTML = `<div class="pilot-guide">
         <p>Połącz i otwórz na opasce sterowanie muzyką.</p>
         ${keysHtml(m)}
+        <p>Po punkcie zobaczysz na opasce wynik oraz kto serwuje i z której strony, np.&nbsp;„Ty&nbsp;z&nbsp;prawej”.</p>
         <p class="pilot-guide__hint">Guziki zmienisz w profilu.</p>
         <label class="pilot-guide__skip"><input type="checkbox" class="match-filters__draws-cb" id="pilot-skip"${userSession.pilotNoHelp ? ' checked' : ''}><span>Nie pokazuj następnym razem</span></label>
       </div>`;
@@ -371,6 +371,7 @@
         <h3 class="profile-card__title">Pilot z opaski</h3>
         <p>Punkty w secie dodasz z opaski, zegarka lub słuchawek. Pilota połączysz w meczu, u góry, albo w secie pod wynikiem. Dotknij guzika, żeby zmienić, co robi:</p>
         ${keysHtml(null)}
+        <p>Po punkcie zobaczysz na opasce wynik oraz kto serwuje i z której strony, np.&nbsp;„Ty&nbsp;z&nbsp;prawej”.</p>
         <p>Każdy gracz może połączyć pilota na swoim telefonie. Ten sam punkt kliknięty przez kilka osób policzy się raz. Kto siedzi, ma pilota wstrzymanego, a po wejściu na kort działa on znowu sam. Inna muzyka w telefonie się zatrzyma.</p>
         <p>Głośność na opasce zmienia głośność dźwięków meczu w telefonie. Gdy mecz jest pokazany na tablecie, dźwięki grają tylko tam, a ich głośność ustawisz ikonką ekranu w widoku meczu.</p>
         <div class="security-row security-row--sub">

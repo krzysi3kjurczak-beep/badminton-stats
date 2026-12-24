@@ -11019,7 +11019,7 @@ html.screen .overlay-layer { padding: max(10px, env(safe-area-inset-top, 0px)) m
 .pilot-guide__hint { color: var(--text-muted); font-size: .82rem; }
 .pilot-guide .pilot-guide__key { cursor: default; }
 .land .pilot-guide { align-content: center; }
-.land .pilot-guide__keys { grid-row: 1 / span 3; }
+.land .pilot-guide__keys { grid-row: 1 / span 4; }
 .pilot-card p { margin: 0 0 12px; color: var(--text-secondary); font-size: .88rem; line-height: 1.4; }
 
 .screen-tap { display: none; }
