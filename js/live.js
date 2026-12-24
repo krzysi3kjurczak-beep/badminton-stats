@@ -42,6 +42,7 @@
   let link = null, retryAt = 0, sendTimer = 0;
 
   function liveMatch() {
+    if (typeof matches === 'undefined') return null; // wolny start: app.js jeszcze się wczytuje
     const ok = m => m && m.status === 'active' && !isMatchArchive(m);
     const open = matches.find(x => x.id === openMatchId);
     if (ok(open)) return open;
@@ -76,7 +77,7 @@
     if (!m?.id) return;
     if (m.status === 'active' || pending[m.id]) {
       const p = openEdit(m.id);
-      pending[m.id] = { base: p ? p.base : before, since: p ? p.since : Date.now(), at: m.updatedAt };
+      pending[m.id] = { base: p ? p.base : Math.ceil(before), since: p ? p.since : Date.now(), at: m.updatedAt };
       const ids = Object.keys(pending);
       if (ids.length > 30) delete pending[ids[0]];
       savePending();
@@ -90,13 +91,16 @@
       if (!now || now.status !== 'active' || !link?.on || Number(link.id) !== Number(now.id)) return;
       const d = { id: now.id, u: now.updatedAt };
       for (const k of FIELDS) d[k] = now[k] ?? null;
+      d.names = { A: now.teamMeta?.A?.name || '', B: now.teamMeta?.B?.name || '' };
       try { void link.ch.send({ type: 'broadcast', event: 'm', payload: d }); } catch (_) {} // baza i tak dostanie zmianę zwykłą drogą
     }, 0);
   }
 
   const num = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+  // kanał jest otwarty dla każdego z linkiem, więc teksty stamtąd nie mogą nieść znaczników strony
+  const plain = v => typeof v === 'string' ? !/[<>]/.test(v) : !v || typeof v !== 'object' || Object.values(v).every(plain);
   function valid(d) {
-    return d && Number.isFinite(d.u) && d.u < Date.now() + 864e5 && Array.isArray(d.sets) && d.sets.length < 60
+    return d && plain(d) && Number.isFinite(d.u) && d.u < Date.now() + 864e5 && Array.isArray(d.sets) && d.sets.length < 60
       && d.sets.every(s => s && num(s.n, 99) && num(s.scoreA ?? 0, 99) && num(s.scoreB ?? 0, 99))
       && num(d.scoreA ?? 0, 99) && num(d.scoreB ?? 0, 99)
       && (d.liveSet === null || (d.liveSet && num(d.liveSet.n, 99) && num(d.liveSet.scoreA ?? 0, 99) && num(d.liveSet.scoreB ?? 0, 99)));
@@ -117,13 +121,19 @@
     const m = d && matches.find(x => Number(x.id) === Number(d.id));
     if (!m || m.status !== 'active' || !valid(d) || d.u <= (m.updatedAt || 0)) return;
     put(d.id, cur => {
-      const remote = { ...cur, updatedAt: d.u };
+      // wiadomość nie niesie całego meczu (np. nazwy drużyny, sędziego), więc jest o ułamek starsza od pełnego zapisu z bazy,
+      // który przyjdzie za chwilę z tym samym czasem i uzupełni resztę
+      const remote = { ...cur, updatedAt: d.u - 0.5 };
       for (const k of FIELDS) if (d[k] == null) delete remote[k]; else remote[k] = d[k];
+      for (const s of ['A', 'B']) {
+        const name = clampPlayerOrTeamName(String(d.names?.[s] || ''));
+        if (name && cur.teamMeta?.[s] && name !== cur.teamMeta[s].name) remote.teamMeta = { ...(remote.teamMeta || {}), [s]: { ...cur.teamMeta[s], name } };
+      }
       return mergeMatchByUpdatedAt(cur, remote);
     });
     setTimeout(() => {
       const now = matches.find(x => Number(x.id) === Number(d.id)), cloud = BadmintonCloud.cachedMatch(d.id);
-      if (!now || !cloud || now.updatedAt !== d.u || (cloud.updatedAt || 0) >= d.u || !navigator.onLine) return;
+      if (!now || !cloud || now.updatedAt !== d.u - 0.5 || (cloud.updatedAt || 0) >= d.u || !navigator.onLine) return;
       put(d.id, () => cloud);
     }, CONFIRM_MS);
   }
@@ -139,6 +149,40 @@
     if (lost) window.BadmintonScreen?.resend();
     return lost;
   }
+
+  /* ---------- jedna wymiana = jeden punkt, kto by go nie kliknął ----------
+     Między dwoma prawdziwymi punktami mija zwykle kilkanaście sekund (lotka wraca do serwującego i jest następna wymiana).
+     Opaska: każdy punkt dla którejkolwiek strony, od kogokolwiek (także tej samej osoby), przez 5 s od policzonego to ta sama wymiana.
+     Każdy dodany punkt włącza blokadę na nowo, a cofnięcie kasuje ją dla wszystkich.
+     Cofnięcie: przez 5 s od innej osoby, 2 s własne. Plus na ekranie i w telefonie: chroni tylko przed punktem dodanym właśnie gdzie indziej. */
+  const RALLY = { band: 5000, undo: { theirs: 5000, mine: 2000 }, screen: 4000 };
+  let mark = null, lastPt = null, lastUndo = null;
+  function look(m, mine = false) {
+    const ls = m?.liveSet;
+    if (!ls) { mark = null; return; }
+    const now = { id: m.id, n: ls.n, A: ls.scoreA || 0, B: ls.scoreB || 0 };
+    if (mark && mark.id === now.id && mark.n === now.n) {
+      const dA = now.A - mark.A, dB = now.B - mark.B, at = Date.now();
+      if (dA > 0 || dB > 0) { lastPt = { side: dB > 0 ? 'B' : 'A', at, mine }; lastUndo = null; }
+      else if (dA < 0 || dB < 0) { lastUndo = { side: dB < 0 ? 'B' : 'A', at, mine }; lastPt = null; }
+    } else { lastPt = lastUndo = null; }
+    mark = now;
+  }
+  /** Czy to kliknięcie dotyczy wymiany, która już jest policzona. what: 'A' | 'B' | 'undo', from: 'band' | 'screen' */
+  function repeated(m, what, from) {
+    look(m);
+    const now = Date.now();
+    if (what === 'undo') {
+      if (!lastUndo) return false;
+      if (from === 'screen') return !lastUndo.mine && now - lastUndo.at < RALLY.screen;
+      return now - lastUndo.at < (lastUndo.mine ? RALLY.undo.mine : RALLY.undo.theirs);
+    }
+    if (!lastPt) return false;
+    if (from === 'screen') return !lastPt.mine && lastPt.side === what && now - lastPt.at < RALLY.screen;
+    return now - lastPt.at < RALLY.band;
+  }
+  setInterval(() => { const m = liveMatch(); if (m) look(m); }, 250);
+  window.BadmintonRally = { look, repeated, sincePoint: () => lastPt ? Date.now() - lastPt.at : Infinity };
 
   setInterval(keep, 700);
   window.addEventListener('offline', close);

@@ -454,8 +454,9 @@
       showAppConfirm({ title: 'Wyjść z ekranu meczu?', message: 'Mecz trwa dalej na telefonach. Żeby wrócić, zeskanuj kod jeszcze raz.', confirmLabel: 'Wyjdź' }).then(ok => { if (ok) exit(); });
     }
   });
-  setInterval(() => { if (session) sync(); }, 300);
-  setInterval(() => { keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
+  const ready = () => typeof matches !== 'undefined'; // app.js wczytuje się po tym pliku
+  setInterval(() => { if (ready() && session) sync(); }, 300);
+  setInterval(() => { if (!ready()) return; keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
   window.addEventListener('offline', () => closeLink());
 
   window.BadmintonScreen = { boot, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };

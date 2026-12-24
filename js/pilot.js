@@ -4,15 +4,18 @@
  *   pauza (największy guzik) = punkt dla nas, następny = punkt dla rywali, poprzedni = cofnij punkt.
  * Na opasce zamiast tytułu piosenki jest wynik, a zamiast czasu piosenki czas seta.
  * Kilka telefonów naraz: każdy gracz klika na swoim po wygranej wymianie. Ten sam punkt z dwóch urządzeń liczy się raz
- * (SAME_RALLY_MS), a pilot działa też w przerwie, żeby telefon w torbie nie zasnął przed kolejnym setem.
+ * (BadmintonRally w live.js), a pilot działa też w przerwie, żeby telefon w torbie nie zasnął przed kolejnym setem.
  * Co robi który guzik, zmienia się w profilu (karta „Pilot z opaski”, zapis na koncie).
  * Włącznik pamiętany tylko na tym telefonie (localStorage); punkty idą tą samą drogą co plus, więc bez dodatkowych zapisów.
  */
 (() => {
   const KEY = 'badminton-pilot';
-  const SAME_TAP_MS = 700; // drugie kliknięcie tego samego guzika w tym czasie to przypadek
-  const SAME_RALLY_MS = 5000; // tyle najkrócej trwa wymiana: szybszy taki sam punkt z innego urządzenia to ta sama wymiana
   const BREAK_MAX_MS = 25 * 60 * 1000;
+  const NOTE_MS = 2000;
+  let noteTimer = 0;
+  const UNDO_LAST_MS = 3000; // tyle opaską można cofnąć punkt kończący seta; dopiero potem gwizdek na wszystkich urządzeniach
+  let ending = null; // { key, at, mine }
+  const WAIT_MAX_MS = 90 * 60 * 1000; // ławka w serii debla
   const media = navigator.mediaSession;
   const DEFAULT_MAP = { prev: 'undo', pause: 'me', next: 'them' };
   /** Ustawienie guzików jest na koncie (profil); zepsuty lub niepełny zapis = domyślne. */
@@ -22,16 +25,23 @@
   }
   let wanted = false;
   try { wanted = localStorage.getItem(KEY) === '1'; } catch (_) {}
-  let audio = null, matchId = null, setN = null, shown = '', shownAt = 0, shownPos = 0, last = { btn: '', at: 0 }, starting = false, blocked = false, endTimer = 0, seen = null, foreign = { btn: '', at: 0 }, breakAt = 0, heard = false, probing = null, held = false;
+  let audio = null, matchId = null, setN = null, shown = '', shownAt = 0, shownPos = 0, starting = false, blocked = false, endTimer = 0, breakAt = 0, heard = false, probing = null, held = false;
 
   const supported = () => !!media && typeof MediaMetadata === 'function';
   const running = () => !!audio && !audio.paused;
 
   /** Zawsze ten sam set, nawet gdy ktoś w trakcie zajrzy do innej zakładki. */
   function currentMatch() {
-    const open = matches.find(x => x.id === openMatchId);
-    const m = open && hasActiveLiveSet(open) ? open : matches.find(x => x.id === matchId);
-    return m && hasActiveLiveSet(m) && canScoreMatch(m) ? m : null;
+    const live = matches.filter(x => x.status === 'active' && hasActiveLiveSet(x) && mayUse(x) && canScoreMatch(x));
+    return live.find(x => x.id === openMatchId) || live.find(x => x.id === matchId) || live.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
+  }
+  /** Opaska liczy tylko u grających i u sędziego. Kto czeka albo tylko patrzy (także admin i założyciel meczu), ma ją wstrzymaną. */
+  const mayUse = m => isMatchParticipant(m) || isMatchRefereeMode(m);
+  /** Seria, w której czekam na swoją grę: pilot zostaje włączony, żeby od razu zadziałał, gdy wejdę na kort. */
+  function waitingMatch() {
+    const me = Number(userSession.playerId);
+    return matches.find(x => x.status === 'active' && !isMatchArchive(x) && x.date === todayIso()
+      && (isMatchParticipant(x) || (x.presentIds || []).map(Number).includes(me))) || null;
   }
   /** „My” = strona zalogowanego gracza; sędzia i osoba spoza meczu mają stronę lewą. */
   const mySide = m => (m.teamB || []).some(id => Number(id) === Number(userSession.playerId)) ? 'B' : 'A';
@@ -65,29 +75,63 @@
     return a;
   }
 
+  /** Tytuł i druga linijka na opasce. Drugą linijkę też ustawiamy zawsze: pusta pokazałaby nazwę strony. */
+  function put(title, artist) {
+    media.metadata = new MediaMetadata({ title, artist, artwork: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }] });
+  }
+  const scoreFor = (row, me) => me === 'A' ? `${row.scoreA || 0}:${row.scoreB || 0}` : `${row.scoreB || 0}:${row.scoreA || 0}`;
+
+  /** Set jest wygrany, ale jeszcze otwarty (punkt z opaski). Zamyka go ta opaska, a gdy zniknie, po chwili inna. */
+  function closeSet(m) {
+    const ls = m.liveSet, key = `${m.id}/${ls.n}/${ls.scoreA}:${ls.scoreB}`;
+    if (!isLiveSetEnding(m)) { ending = null; return; }
+    if (ending?.key !== key) ending = { key, at: Date.now(), mine: false };
+    if (Date.now() - ending.at < UNDO_LAST_MS + (ending.mine ? 0 : 5000)) return;
+    ending = null;
+    tryAutoFinishLiveSetIfComplete(m);
+  }
+
+  /**
+   * Druga linijka w trakcie seta: kto serwuje i z której strony kortu (parzysty wynik serwujących = prawa).
+   * W deblu nie ma imienia, bo aplikacja nie wie, kto z pary stanął po prawej na początku seta.
+   */
+  function infoLine(m) {
+    const ls = m.liveSet, setPoint = getSetShuttleSides(m, ls.scoreA || 0, ls.scoreB || 0).length > 0, server = getLiveServer(m);
+    if (!server) return setPoint ? 'Lotka setowa' : `Set ${ls.n}`;
+    const court = ((server === 'A' ? ls.scoreA : ls.scoreB) || 0) % 2 ? 'z lewej' : 'z prawej', ours = server === mySide(m);
+    if (!isMatchParticipant(m)) return `${setPoint ? 'Setowa, ' : ''}${shortName(m, server)} ${court}`; // sędzia
+    const pair = m.teamA.length > 1;
+    if (setPoint) return `Setowa, ${ours ? (pair ? 'my' : 'ty') : (pair ? 'oni' : 'rywal')} ${court}`;
+    return `${ours ? (pair ? 'Serwujemy' : 'Serwujesz') : (pair ? 'Serwują' : 'Serwuje')} ${court}`;
+  }
+
   function show(m, force) {
     const me = mySide(m), ls = m.liveSet, pts = s => (s === 'A' ? ls.scoreA : ls.scoreB) || 0;
-    const title = `${shortName(m, me)} ${pts(me)}:${pts(other(me))} ${shortName(m, other(me))}`;
+    const last = isLiveSetEnding(m), key = `${ls.n}/${ls.scoreA}:${ls.scoreB}`;
+    const title = last ? `Koniec seta? ${scoreFor(ls, me)}` : `${shortName(m, me)} ${pts(me)}:${pts(other(me))} ${shortName(m, other(me))}`;
+    const artist = last ? 'Pomyłka? Cofnij' : infoLine(m);
+    const text = `${key} ${title} ${artist}`;
     const pos = getLiveSetElapsed(m), drift = Math.abs(shownPos + (Date.now() - shownAt) / 1000 - pos);
-    if (force || title !== shown) {
-      media.metadata = new MediaMetadata({ title, artist: `Set ${ls.n}`, artwork: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }] });
+    if (force || text !== shown) {
+      put(title, artist);
     }
-    if (force || title !== shown || drift > 5) {
+    if (force || text !== shown || drift > 5) {
       try { media.setPositionState({ duration: 3600 * (Math.floor(pos / 3600) + 1), position: pos, playbackRate: 1 }); } catch (_) {}
       shownAt = Date.now(); shownPos = pos;
     }
-    shown = title;
+    shown = text;
   }
 
-  /** Zauważa punkty dodane gdzie indziej (drugi telefon, plus na ekranie). */
-  function watchScore(m, own) {
-    const ls = m.liveSet, now = { n: ls.n, A: ls.scoreA || 0, B: ls.scoreB || 0 };
-    if (!own && seen && seen.n === now.n) {
-      const dA = now.A - seen.A, dB = now.B - seen.B;
-      if (dA > 0 || dB > 0) foreign = { btn: dA > 0 ? 'A' : 'B', at: Date.now() };
-      else if (dA < 0 || dB < 0) foreign = { btn: 'undo', at: Date.now() };
-    }
-    seen = now;
+  /** Na 2 s zamiast wyniku: to naciśnięcie nic nie dodało. Nowy punkt w tym czasie od razu wraca z wynikiem. */
+  function flash(m, text) {
+    const ls = m.liveSet;
+    show(m);
+    clearTimeout(noteTimer);
+    put(`${text} ${scoreFor(ls, mySide(m))}`, infoLine(m));
+    noteTimer = setTimeout(() => {
+      const now = currentMatch();
+      if (now && now.id === matchId && running() && shown) show(now, true);
+    }, NOTE_MS);
   }
 
   function press(key) {
@@ -97,16 +141,13 @@
     if (probing) { probing(); return; } // próbne naciśnięcie nie dodaje punktu
     const m = currentMatch();
     if (!m || m.id !== matchId) return;
-    const now = Date.now();
-    if (key === last.btn && now - last.at < SAME_TAP_MS) return;
-    last = { btn: key, at: now };
     const me = mySide(m), on = !!window.BadmintonSounds?.getSettings().on;
     // potwierdzenie słychać z kortu, także przy zgaszonym ekranie; punkt rywali brzmi niżej
-    watchScore(m);
     const what = btn === 'undo' ? 'undo' : btn === 'me' ? me : other(me);
-    if (foreign.btn === what && now - foreign.at < SAME_RALLY_MS) {
-      foreign = { btn: '', at: 0 };
-      if (on) sfx(btn === 'undo' ? 'undo' : 'point', { force: true, court: true, alt: btn === 'them' }); // punkt już jest, więc tylko potwierdzamy
+    if (window.BadmintonRally.repeated(m, what, 'band')) {
+      // punkt tej wymiany już jest: potwierdzamy dźwiękiem, ale nie dodajemy drugi raz
+      if (on) sfx(btn === 'undo' ? 'undo' : 'point', { force: true, court: true, alt: btn === 'them' });
+      flash(m, btn === 'undo' ? 'Już cofnięte' : 'Już policzone');
       return;
     }
     if (btn === 'undo') {
@@ -116,10 +157,13 @@
     } else {
       const side = what;
       if (on) sfx('point', { force: true, court: true, alt: side !== me });
-      adjustLiveScore(m, side, 1);
+      adjustLiveScore(m, side, 1, { hold: true });
+      if (isLiveSetEnding(m)) {
+        ending = { key: `${m.id}/${m.liveSet.n}/${m.liveSet.scoreA}:${m.liveSet.scoreB}`, at: Date.now(), mine: true };
+        setTimeout(sync, UNDO_LAST_MS + 30);
+      }
       if (m.liveSet) showLiveUndoChip(m, side);
     }
-    if (m.liveSet) watchScore(m, true);
     sync();
   }
 
@@ -135,6 +179,7 @@
     starting = true;
     clearTimeout(endTimer); endTimer = 0;
     try {
+      if (m.liveSet) show(m, true); // przed dźwiękiem, żeby na opasce nie mignęła sama nazwa aplikacji
       audio = audio || quietLoop();
       await audio.play();
       blocked = false;
@@ -152,7 +197,7 @@
 
   function stop() {
     clearTimeout(endTimer); endTimer = 0;
-    matchId = null; setN = null; shown = ''; blocked = false; seen = null; breakAt = 0;
+    matchId = null; setN = null; shown = ''; blocked = false; breakAt = 0;
     audio?.pause();
     if (supported()) { setHandlers(false); media.metadata = null; media.playbackState = 'none'; }
   }
@@ -163,26 +208,36 @@
     const m = currentMatch();
     if (!m) {
       if (matchId == null || endTimer) return;
-      const done = matches.find(x => x.id === matchId), over = !done || done.status !== 'active' || !canScoreMatch(done);
+      const done = matches.find(x => x.id === matchId), wait = waitingMatch(), over = !wait;
       if (!breakAt) {
         breakAt = Date.now();
         const s = done?.sets?.find(x => x.n === setN && x.status !== 'live');
         if (s && running()) {
-          const me = mySide(done), p = x => x === 'A' ? s.scoreA : s.scoreB;
+          const me = mySide(done), won = (s.scoreA > s.scoreB) === (me === 'A');
           shown = '';
-          media.metadata = new MediaMetadata({ title: `Koniec ${p(me)}:${p(other(me))}`, artist: `Set ${s.n}` });
+          put(`${!isMatchParticipant(done) ? 'Koniec seta' : won ? 'Wygrany set' : 'Przegrany set'} ${scoreFor(s, me)}`, `Set ${s.n}`);
         }
       }
-      // mecz trwa: czekamy na kolejny set; po meczu wynik zostaje na opasce jeszcze chwilę
-      if (over || Date.now() - breakAt > BREAK_MAX_MS) endTimer = setTimeout(stop, 6000);
+      const bench = !!wait && !isMatchParticipant(wait);
+      if (bench && shown !== 'wait' && Date.now() - breakAt > 6000) { // siedzę: guziki nic nie robią
+        shown = 'wait';
+        put('Czekasz na grę', 'Pilot wstrzymany');
+      }
+      if (wait && !bench && wait.id !== matchId && shown !== `next${wait.id}`) { // nowe składy, set jeszcze nie ruszył: od razu nowe nazwy
+        shown = `next${wait.id}`;
+        const me = mySide(wait);
+        put(`${shortName(wait, me)} vs ${shortName(wait, other(me))}`, 'Zaraz gramy');
+      }
+      // seria trwa: czekamy na kolejny set albo wejście na kort; po ostatnim meczu wynik zostaje na opasce jeszcze chwilę
+      if (over || Date.now() - breakAt > (bench ? WAIT_MAX_MS : BREAK_MAX_MS)) endTimer = setTimeout(stop, 6000);
       return;
     }
     if (breakAt) { breakAt = 0; shown = ''; }
     if (endTimer) { clearTimeout(endTimer); endTimer = 0; shown = ''; }
     if (!running()) { if (!blocked) void start(m); return; }
     matchId = m.id; setN = m.liveSet.n;
-    watchScore(m);
-    show(m);
+    closeSet(m);
+    if (m.liveSet) show(m);
   }
 
   function paintButton() {
@@ -241,7 +296,7 @@
     if (!e.target.closest?.('[data-action="pilot"]')) return;
     const m = matches.find(x => x.id === openMatchId);
     if (held) { held = false; return; } // to było przytrzymanie, instrukcja już jest otwarta
-    if (!m?.liveSet || !requireMatchScore(m)) return;
+    if (!m?.liveSet || !mayUse(m) || !requireMatchScore(m)) return;
     if (!userSession.pilotNoHelp) { void openDialog(m); return; }
     toggle();
     showToast(wanted ? 'Pilot włączony. Zrobi się zielony po pierwszym sygnale z opaski.' : 'Pilot wyłączony', 'info');
@@ -284,7 +339,7 @@
         <h3 class="profile-card__title">Pilot z opaski</h3>
         <p>Punkty w secie dodasz z opaski, zegarka lub słuchawek. Pilota włączasz w secie, pod wynikiem. Dotknij guzika, żeby zmienić, co robi:</p>
         ${keysHtml(null)}
-        <p>Każdy gracz może włączyć pilota na swoim telefonie. Ten sam punkt kliknięty przez kilka osób policzy się raz. Inna muzyka w telefonie się zatrzyma.</p>
+        <p>Każdy gracz może włączyć pilota na swoim telefonie. Ten sam punkt kliknięty przez kilka osób policzy się raz. Kto siedzi, ma pilota wstrzymanego, a po wejściu na kort działa on znowu sam. Inna muzyka w telefonie się zatrzyma.</p>
         <p>Głośność na opasce zmienia głośność dźwięków meczu w telefonie. Gdy mecz jest pokazany na tablecie, dźwięki grają tylko tam, a ich głośność ustawisz ikonką ekranu w widoku meczu.</p>
         <div class="security-row security-row--sub">
           <span class="security-row__text"><span class="security-row__title">Pokazuj podpowiedź i instrukcję w secie</span></span>
@@ -331,7 +386,7 @@
   for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => clearTimeout(holdTimer));
   document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-action="pilot"]')) e.preventDefault(); });
   document.addEventListener('pointerup', () => { if (wanted && blocked) { blocked = false; sync(); } });
-  setInterval(() => { if (wanted || matchId != null) sync(); }, 1000);
+  setInterval(() => { if (typeof matches !== 'undefined' && (wanted || matchId != null)) sync(); }, 1000); // app.js wczytuje się po tym pliku
 
   const ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="6" width="10" height="12" rx="3"/><path d="M9 6l.6-3.5h4.8L15 6M9 18l.6 3.5h4.8L15 18"/></svg>';
   /* ---------- podpowiedź dla tych, którzy nie wiedzą, że mogą liczyć z ręki ----------
@@ -340,6 +395,7 @@
   let tipSet = '';
   function closeTip() { document.getElementById('pilot-tip')?.remove(); }
   function offerTip() {
+    if (typeof matches === 'undefined') return;
     const el = document.getElementById('pilot-tip');
     const m = matches.find(x => x.id === openMatchId);
     const inSet = !!m && setPlayOpen && setDetailN == null && hasActiveLiveSet(m) && !!document.querySelector('.set-live');
@@ -381,6 +437,6 @@
   window.BadmintonPilot = {
     icon: ICON,
     profileCard,
-    button: () => supported() ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}">${ICON}<span>Pilot</span></button>` : '',
+    button: m => supported() && (!m || mayUse(m)) ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}">${ICON}<span>Pilot</span></button>` : '',
   };
 })();

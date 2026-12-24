@@ -1210,7 +1210,7 @@ function normalizeMatch(m) {
 function touchMatchUpdated(m) {
   // v455: zawsze później niż stan, na którym pracujemy, więc spóźniony zegar w telefonie nie gubi punktu
   const before = m?.updatedAt || 0;
-  if (m) m.updatedAt = Math.max(Date.now(), before + 1);
+  if (m) m.updatedAt = Math.max(Date.now(), Math.floor(before) + 1);
   window.BadmintonScreen?.touched(m);
   window.BadmintonLive?.touched(m, before);
 }
@@ -15536,7 +15536,7 @@ document.addEventListener('click', e => {
   if (!t) return;
   const m = matches.find(x => x.id === openMatchId);
   if (!m?.liveSet || !requireMatchScore(m)) return;
-  if (t.dataset.action === 'live-undo-point') undoLiveSetPoint(m);
+  if (t.dataset.action === 'live-undo-point') { if (!isRepeatedPoint(m, 'undo')) undoLiveSetPoint(m); }
   else clearLiveSetScore(m);
 });
 
@@ -15666,10 +15666,28 @@ function undoLastLivePoint(m, side) {
   }, true);
 })();
 
-function adjustLiveScore(m, side, delta) {
+/** v457: ktoś na innym urządzeniu właśnie dodał (cofnął) ten sam punkt. */
+function isRepeatedPoint(m, what) {
+  if (!window.BadmintonRally?.repeated(m, what, 'screen')) return false;
+  showToast(what === 'undo' ? 'Ten punkt cofnięto przed chwilą na innym urządzeniu' : 'Ten punkt dodano przed chwilą na innym urządzeniu', 'info');
+  return true;
+}
+
+function isLiveSetEnding(m) {
+  const ls = m?.liveSet;
+  return !!ls && ls.scoreA !== ls.scoreB && isSetComplete(ls.scoreA || 0, ls.scoreB || 0, getMatchSetPoints(m));
+}
+
+/** hold: ostatni punkt seta z opaski nie kończy go od razu, bo opaską można go jeszcze cofnąć (kończy js/pilot.js). */
+function adjustLiveScore(m, side, delta, { hold = false } = {}) {
   if (!m.liveSet) return;
+  if (delta > 0 && isLiveSetEnding(m)) { // set już wygrany, czeka na zamknięcie: nic nie dopisujemy
+    if ((window.BadmintonRally?.sincePoint() ?? Infinity) > 4000) tryAutoFinishLiveSetIfComplete(m);
+    return;
+  }
   const key = side === 'A' ? 'scoreA' : 'scoreB';
   const before = { a: m.liveSet.scoreA || 0, b: m.liveSet.scoreB || 0 };
+  window.BadmintonRally?.look(m);
   m.liveSet[key] = Math.max(0, (m.liveSet[key] || 0) + delta);
   const liveRow = m.sets?.find(s => s.n === m.liveSet.n);
   if (liveRow) {
@@ -15678,8 +15696,9 @@ function adjustLiveScore(m, side, delta) {
     liveRow.scoreB = m.liveSet.scoreB;
   }
   if (delta > 0) m.liveSet.lastPt = side;
+  window.BadmintonRally?.look(m, true);
   touchMatchUpdated(m);
-  if (delta > 0 && tryAutoFinishLiveSetIfComplete(m)) return;
+  if (delta > 0 && !(hold && isLiveSetEnding(m)) && tryAutoFinishLiveSetIfComplete(m)) return;
   // v438: następna wymiana może skończyć seta (lotka setowa) — za każdym razem, także przy kolejnych
   if (delta > 0 && !isMatchArchive(m) && getSetShuttleSides(m, m.liveSet.scoreA, m.liveSet.scoreB).length) setTimeout(() => sfx('setPoint'), 250);
   saveState({ immediatePush: true });
@@ -17096,7 +17115,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
         ${readonly ? '' : `
         <div class="set-play__tools${ls.scoreA || ls.scoreB ? '' : ' set-play__tools--off'}">
           <button class="set-play__tool" data-action="live-undo-point" type="button">${LIVE_UNDO_ICON}<span>Cofnij punkt</span></button>
-          ${window.BadmintonPilot?.button() || ''}
+          ${window.BadmintonPilot?.button(m) || ''}
           <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść</span></button>
         </div>`}
       </div></div>`;
@@ -28504,14 +28523,14 @@ content?.addEventListener('click', async e => {
 
   if (e.target.closest('[data-action="score-a-plus"]')) {
     const m = matches.find(x => x.id === openMatchId);
-    if (!m || !requireMatchScore(m)) return;
+    if (!m || !requireMatchScore(m) || isRepeatedPoint(m, 'A')) return;
     adjustLiveScore(m, 'A', 1);
     showLiveUndoChip(m, 'A');
     return;
   }
   if (e.target.closest('[data-action="score-b-plus"]')) {
     const m = matches.find(x => x.id === openMatchId);
-    if (!m || !requireMatchScore(m)) return;
+    if (!m || !requireMatchScore(m) || isRepeatedPoint(m, 'B')) return;
     adjustLiveScore(m, 'B', 1);
     showLiveUndoChip(m, 'B');
     return;
