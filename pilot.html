@@ -28,43 +28,49 @@ button:focus-visible{outline:3px solid #3dd68c;outline-offset:3px}
 .last{min-height:58px;padding:14px;border-radius:14px;background:#1a222d;text-align:center;font-weight:600}
 h2{margin:24px 0 8px;font-size:1.02rem}
 ul{list-style:none;margin:0;padding:0}
-.map li,.log li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid rgba(255,255,255,.08)}
-.map li{display:grid;grid-template-columns:1.1fr 1.1fr 2em}.map .n{text-align:right}
-.map .n{color:#7f90a8}.map .got .n{color:#3dd68c;font-weight:700}
+.log li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid rgba(255,255,255,.08)}
 .log li{font-size:.92rem;color:#a9b7ca}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
 .row button{min-height:48px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#1a222d}
 ol{margin:0;padding-left:22px;color:#a9b7ca}ol li{margin-bottom:8px}
+.clock{margin:16px 0 -6px;text-align:center;font-size:2.6rem;font-weight:700;font-variant-numeric:tabular-nums}
+.pick label{display:flex;gap:12px;align-items:flex-start;padding:12px;margin-bottom:8px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:#1a222d;color:#a9b7ca}
+.pick label:has(:checked){border-color:#3dd68c}.pick b{display:block;color:#eef2f7}.pick input{width:20px;height:20px;margin:2px 0 0;accent-color:#3dd68c;flex:none}
+.names{display:grid;grid-template-columns:1fr 1fr;gap:10px;color:#a9b7ca}.names input{display:block;width:100%;min-height:46px;margin-top:4px;padding:0 12px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#1a222d;color:#eef2f7;font:inherit}
 @media (orientation:landscape) and (max-height:520px){.side b{font-size:34vh}}
 </style>
 </head>
 <body>
-<h1>Pilot: test opaski</h1>
-<p>Sprawdzamy, czy Mi Band potrafi dodawać punkty. To tylko próba, wynik nigdzie się nie zapisuje.</p>
+<h1>Pilot: test opaski 2</h1>
+<p>Sprawdzamy wygodniejsze guziki, czas seta i nazwy na opasce. To tylko próba, wynik nigdzie się nie zapisuje.</p>
 <button class="main" id="go" type="button">Włącz pilota</button>
 <div class="state" id="state" role="status">Pilot wyłączony</div>
 
+<div class="clock" id="clock">00:00</div>
 <div class="score">
-  <div class="side" id="sa"><b id="a">0</b><span>My</span></div>
-  <div class="side" id="sb"><b id="b">0</b><span>Rywale</span></div>
+  <div class="side" id="sa"><b id="a">0</b><span id="la">My</span></div>
+  <div class="side" id="sb"><b id="b">0</b><span id="lb">Rywale</span></div>
 </div>
 <div class="last" id="last" aria-live="polite">Czekam na pierwszy sygnał</div>
 
-<h2>Co robi guzik na opasce</h2>
-<ul class="map">
-  <li id="m-next"><b>Następny utwór</b><span>punkt dla nas</span><span class="n">0</span></li>
-  <li id="m-prev"><b>Poprzedni utwór</b><span>punkt dla rywali</span><span class="n">0</span></li>
-  <li id="m-undo"><b>Pauza</b><span>cofnij punkt</span><span class="n">0</span></li>
-  <li id="m-other"><b>Inny guzik</b><span>tylko pokazuję</span><span class="n">0</span></li>
-</ul>
+<h2>Ustawienie guzików</h2>
+<div class="pick">
+  <label><input type="radio" name="lay" value="three" checked><span><b>Trzy guziki</b>Duży (pauza): punkt dla nas. Górny: punkt dla rywali. Dolny: cofnij.</span></label>
+  <label><input type="radio" name="lay" value="flip"><span><b>Trzy guziki, odwrócone</b>Duży (pauza): punkt dla nas. Dolny: punkt dla rywali. Górny: cofnij.</span></label>
+  <label><input type="radio" name="lay" value="one"><span><b>Tylko duży guzik</b>Raz: punkt dla nas. Dwa razy szybko: punkt dla rywali. Górny lub dolny: cofnij.</span></label>
+</div>
 
-<h2>Jak sprawdzić</h2>
+<h2>Nazwy na opasce</h2>
+<div class="names"><label>My<input id="na" maxlength="27" value="Krzysiek" autocomplete="off"></label><label>Rywale<input id="nb" maxlength="27" value="Anna" autocomplete="off"></label></div>
+
+<h2>Co sprawdzić tym razem</h2>
 <ol>
-  <li>Wyłącz Spotify i inną muzykę, potem naciśnij „Włącz pilota”.</li>
-  <li>Na opasce otwórz muzykę. Powinien tam być tytuł z wynikiem, np. „My 0 : 0 Rywale”.</li>
-  <li>Naciśnij następny, poprzedni i pauzę. Każdy odebrany sygnał telefon potwierdza dźwiękiem.</li>
-  <li>Zgaś ekran telefonu i spróbuj jeszcze raz.</li>
-  <li>Połóż telefon i odejdź na długość kortu. Sprawdź, czy dalej słychać potwierdzenie.</li>
+  <li>Czy duży guzik (pauza) dodaje punkt.</li>
+  <li>Które ustawienie guzików jest wygodniejsze, gdy klikasz w biegu.</li>
+  <li>Czy na opasce czas „piosenki” zgadza się z zegarem seta na tej stronie i nie wraca do zera.</li>
+  <li>Czy mieszczą się nazwy obu stron.</li>
+  <li>Czy działa ze zgaszonym ekranem telefonu i z drugiego końca kortu.</li>
+  <li>Włącz trening na opasce i sprawdź, czy da się z niego przejść do muzyki.</li>
 </ol>
 
 <h2>Odebrane sygnały</h2>
@@ -78,7 +84,10 @@ ol{margin:0;padding-left:22px;color:#a9b7ca}ol li{margin-bottom:8px}
 (() => {
   const $ = id => document.getElementById(id);
   const ms = navigator.mediaSession;
-  let on = false, stopping = false, pts = [], log = [], counts = { next: 0, prev: 0, undo: 0, other: 0 }, audio, ctx, lock, startedAt = 0;
+  let on = false, stopping = false, pts = [], log = [], counts = {}, tapTimer = 0, lastSig = '', lastAt = 0, audio, ctx, lock, startedAt = 0;
+  const layout = () => document.querySelector('[name=lay]:checked').value;
+  const short = n => { n = n.trim() || '?'; return n.length > 9 ? n.slice(0, 8).trim() + '.' : n; };
+  const elapsed = () => startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
   const score = s => pts.filter(x => x === s).length;
 
   // Bardzo cichy dźwięk w pętli: bez grającego dźwięku telefon nie oddaje stronie guzików muzyki
@@ -103,7 +112,7 @@ ol{margin:0;padding-left:22px;color:#a9b7ca}ol li{margin-bottom:8px}
   function beep(kind) {
     if (!ctx) return;
     ctx.resume?.();
-    const tones = { next: [880, 1320], prev: [440, 330], undo: [600], other: [250] }[kind];
+    const tones = { A: [880, 1320], B: [440, 330], undo: [600], other: [250] }[kind];
     tones.forEach((f, i) => {
       const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + i * .13;
       o.frequency.value = f; g.gain.setValueAtTime(.5, t); g.gain.exponentialRampToValueAtTime(.001, t + .22);
@@ -121,24 +130,39 @@ ol{margin:0;padding-left:22px;color:#a9b7ca}ol li{margin-bottom:8px}
   }
   function paint() {
     $('a').textContent = score('A'); $('b').textContent = score('B');
-    for (const k in counts) { const li = $('m-' + k); li.querySelector('.n').textContent = counts[k]; li.classList.toggle('got', counts[k] > 0); }
-    if (ms && 'MediaMetadata' in window) ms.metadata = new MediaMetadata({ title: `My ${score('A')} : ${score('B')} Rywale`, artist: 'Badminton App', artwork: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }] });
+    $('la').textContent = $('na').value.trim() || 'My'; $('lb').textContent = $('nb').value.trim() || 'Rywale';
+    if (!on || !ms) return;
+    if ('MediaMetadata' in window) ms.metadata = new MediaMetadata({ title: `${short($('na').value)} ${score('A')}:${score('B')} ${short($('nb').value)}`, artist: 'Badminton App', artwork: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }] });
+    // „długość piosenki” = pełne godziny, „pozycja” = czas seta; inaczej opaska pokazuje 20-sekundową pętlę
+    try { const t = elapsed(); ms.setPositionState({ duration: 3600 * (Math.floor(t / 3600) + 1), position: t, playbackRate: 1 }); } catch (_) {}
   }
-  function signal(kind, name) {
-    counts[kind]++;
-    let msg = name;
-    if (kind === 'next') { pts.push('A'); msg = 'Punkt dla nas'; }
-    if (kind === 'prev') { pts.push('B'); msg = 'Punkt dla rywali'; }
-    if (kind === 'undo') msg = pts.pop() ? 'Cofnięty punkt' : 'Pauza (nie ma czego cofnąć)';
+  function act(what, name) {
+    let msg = { A: 'Punkt dla nas', B: 'Punkt dla rywali' }[what] || name;
+    if (what === 'A' || what === 'B') pts.push(what);
+    if (what === 'undo') msg = pts.pop() ? 'Cofnięty punkt' : 'Nie ma czego cofnąć';
     $('last').textContent = msg;
-    add(`${name}: ${msg === name ? 'odebrany' : msg.toLowerCase()}`, kind);
-    const el = kind === 'next' ? $('sa') : kind === 'prev' ? $('sb') : null;
+    add(`${name}: ${what === 'other' ? 'odebrany' : msg.toLowerCase()}`, what);
+    const el = what === 'A' ? $('sa') : what === 'B' ? $('sb') : null;
     if (el) { el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 500); }
-    beep(kind); paint();
+    beep(what); paint();
+  }
+  function signal(sig, name) {
+    counts[name] = (counts[name] || 0) + 1;
+    const now = Date.now(), twice = sig === lastSig && now - lastAt < 700;
+    if (sig === 'other') { act('other', name); return; }
+    if (layout() === 'one') {
+      if (sig !== 'mid') { act('undo', name); return; }
+      if (tapTimer) { clearTimeout(tapTimer); tapTimer = 0; act('B', 'Duży guzik 2 razy'); return; }
+      tapTimer = setTimeout(() => { tapTimer = 0; act('A', 'Duży guzik'); }, 700);
+      return;
+    }
+    if (twice) { add(`${name}: pominięty (za szybko po poprzednim)`, 'sys'); return; }
+    lastSig = sig; lastAt = now;
+    act(sig === 'mid' ? 'A' : sig === (layout() === 'flip' ? 'next' : 'prev') ? 'B' : 'undo', name);
   }
   const media = {
     nexttrack: ['next', 'Następny utwór'], previoustrack: ['prev', 'Poprzedni utwór'],
-    pause: ['undo', 'Pauza'], play: ['undo', 'Odtwarzaj'],
+    pause: ['mid', 'Pauza'], play: ['mid', 'Odtwarzaj'],
     seekforward: ['other', 'Przewiń do przodu'], seekbackward: ['other', 'Przewiń do tyłu'], stop: ['other', 'Stop'],
   };
   async function keepAwake() { try { lock = await navigator.wakeLock?.request('screen'); } catch (_) {} }
@@ -152,7 +176,7 @@ ol{margin:0;padding-left:22px;color:#a9b7ca}ol li{margin-bottom:8px}
     for (const [act, [kind, name]] of Object.entries(media)) {
       try { ms.setActionHandler(act, () => { ms.playbackState = 'playing'; signal(kind, name); }); } catch (_) {}
     }
-    ms.playbackState = 'playing'; on = true; startedAt = startedAt || Date.now(); paint(); beep('undo'); keepAwake();
+    ms.playbackState = 'playing'; on = true; startedAt = startedAt || Date.now(); paint(); beep('undo'); tick(); keepAwake();
     $('go').textContent = 'Wyłącz pilota'; $('go').classList.add('on');
     state('Pilot działa. Otwórz muzykę na opasce.', 'ok');
   }
@@ -162,20 +186,24 @@ ol{margin:0;padding-left:22px;color:#a9b7ca}ol li{margin-bottom:8px}
     ms.playbackState = 'none'; ms.metadata = null;
     $('go').textContent = 'Włącz pilota'; $('go').classList.remove('on'); state('Pilot wyłączony');
   }
+  function tick() { const t = elapsed(); $('clock').textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; }
+  setInterval(tick, 500);
+  document.querySelectorAll('[name=lay]').forEach(x => x.addEventListener('change', () => { clearTimeout(tapTimer); tapTimer = 0; lastSig = ''; add(`Ustawienie: ${x.parentElement.querySelector('b').textContent.toLowerCase()}`, 'sys'); }));
+  $('na').addEventListener('change', paint); $('nb').addEventListener('change', paint);
   $('go').addEventListener('click', () => { on ? stop() : start(); });
   $('reset').addEventListener('click', () => {
-    pts = []; log = []; counts = { next: 0, prev: 0, undo: 0, other: 0 }; $('last').textContent = 'Czekam na pierwszy sygnał';
-    $('log').innerHTML = '<li>Jeszcze nic</li>'; const keep = ms?.metadata; paint(); if (!on && ms) ms.metadata = keep;
+    pts = []; log = []; counts = {}; startedAt = on ? Date.now() : 0; $('last').textContent = 'Czekam na pierwszy sygnał';
+    $('log').innerHTML = '<li>Jeszcze nic</li>'; paint(); tick();
   });
   $('copy').addEventListener('click', async () => {
-    const txt = ['Test pilota', navigator.userAgent, `Następny ${counts.next}, poprzedni ${counts.prev}, pauza ${counts.undo}, inne ${counts.other}`,
+    const txt = ['Test pilota', navigator.userAgent, `Ustawienie: ${{ one: 'tylko duży guzik', flip: 'trzy guziki odwrócone', three: 'trzy guziki' }[layout()]}, czas ${$('clock').textContent}, wynik ${score('A')}:${score('B')}`, Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ') || 'brak sygnałów',
       ...log.map(e => `${e.t} ${e.text}${e.off ? ' (ekran zgaszony)' : ''}`)].join('\n');
     try { await navigator.clipboard.writeText(txt); $('copy').textContent = 'Skopiowane'; } catch (_) { $('copy').textContent = 'Nie udało się'; }
     setTimeout(() => { $('copy').textContent = 'Kopiuj wynik testu'; }, 1800);
   });
   // guziki Bluetooth, które działają jak klawiatura
   document.addEventListener('keydown', e => {
-    if (e.repeat || (e.target.closest?.('button') && /^(Enter| |Tab)$/.test(e.key))) return;
+    if (e.target.matches?.('input') || e.repeat || (e.target.closest?.('button') && /^(Enter| |Tab)$/.test(e.key))) return;
     if (/^(MediaTrack|MediaPlay|MediaPause|MediaStop)/.test(e.key)) return; // to samo przyjdzie z odtwarzacza
     signal('other', `Klawisz ${e.key === ' ' ? 'spacja' : e.key}`);
   });
