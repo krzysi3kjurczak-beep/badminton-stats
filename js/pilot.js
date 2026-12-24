@@ -289,7 +289,7 @@
         <p>Połącz i otwórz na opasce sterowanie muzyką.</p>
         ${keysHtml(m)}
         <p class="pilot-guide__hint">Guziki zmienisz w profilu.</p>
-        <label class="pilot-guide__skip"><input type="checkbox" id="pilot-skip"${userSession.pilotNoHelp ? ' checked' : ''}><span>Nie pokazuj następnym razem</span></label>
+        <label class="pilot-guide__skip"><input type="checkbox" class="match-filters__draws-cb" id="pilot-skip"${userSession.pilotNoHelp ? ' checked' : ''}><span>Nie pokazuj następnym razem</span></label>
       </div>`;
     const skip = document.getElementById('pilot-skip');
     const ok = await answer;
@@ -305,6 +305,7 @@
   function toggle(m) {
     wanted = !wanted;
     armed = wanted && m ? m.id : null;
+    if (wanted) tipCount(0);
     if (m) tipDone(m); // kto sam łączył lub rozłączał pilota, nie potrzebuje podpowiedzi
     heard = false;
     try { localStorage.setItem(KEY, wanted ? '1' : '0'); } catch (_) {}
@@ -327,7 +328,13 @@
    * dlatego sprawdzamy to naprawdę: czekamy na naciśnięcie guzika.
    */
   async function probe(m) {
-    const answer = showAppConfirm({ title: 'Sprawdź opaskę', message: 'Naciśnij teraz dowolny guzik muzyki na opasce.\nTo próba, punkt się nie doda.', confirmLabel: 'Pomiń', cancelLabel: 'Rozłącz' });
+    const answer = showAppConfirm({ title: 'Sprawdź opaskę', message: 'Naciśnij teraz dowolny guzik muzyki na opasce.\nTo próba, punkt się nie doda.', cancelLabel: `${ICON_OFF}<span>Rozłącz</span>` });
+    // jeden guzik: okno zamyka sygnał z opaski albo „Rozłącz”; dotknięcie obok i „wstecz” tylko je chowają, pilot dalej czeka
+    let off = false;
+    document.querySelector('#app-confirm [data-action="app-confirm-ok"]')?.remove();
+    const offBtn = document.querySelector('#app-confirm .app-confirm__actions .btn');
+    offBtn?.classList.add('pilot-off');
+    offBtn?.addEventListener('click', () => { off = true; });
     const text = () => document.querySelector('#app-confirm .app-confirm__message');
     text()?.classList.add('pilot-probe');
     text()?.setAttribute('role', 'status');
@@ -346,10 +353,10 @@
       document.querySelector('#app-confirm .app-confirm__actions')?.remove();
       setTimeout(() => { if (t?.isConnected) dismissAppConfirm(true); }, 1600);
     };
-    const keep = await answer;
+    await answer;
     probing = null;
     clearTimeout(late);
-    if (!keep && wanted) toggle(m);
+    if (off && wanted) toggle(m);
   }
 
   /** Profil: co robi który guzik i dłuższe wyjaśnienie. */
@@ -377,6 +384,7 @@
   document.addEventListener('click', e => {
     if (e.target.closest?.('[data-action="pilot-help"]')) {
       userSession.pilotNoHelp = !userSession.pilotNoHelp;
+      if (!userSession.pilotNoHelp) tipCount(0);
       saveState({ cloudScope: 'user' });
       repaintCard();
       return;
@@ -410,13 +418,22 @@
   setInterval(() => { if (typeof matches !== 'undefined' && (wanted || matchId != null)) sync(); }, 1000); // app.js wczytuje się po tym pliku
 
   const ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="6" width="10" height="12" rx="3"/><path d="M9 6l.6-3.5h4.8L15 6M9 18l.6 3.5h4.8L15 18"/></svg>';
+  const ICON_OFF = ICON.replace('</svg>', '<path d="M4 4l16 16"/></svg>');
   /** Na guziku bez napisu: szara opaska = brak sygnału, zielona z falami = działa (fale pokazuje CSS). */
   const ICON_LIVE = ICON.replace('</svg>', '<path class="pilot-waves" d="M4.3 9.2a5.5 5.5 0 0 0 0 5.6M1.5 7a10 10 0 0 0 0 10M19.7 9.2a5.5 5.5 0 0 1 0 5.6M22.5 7a10 10 0 0 1 0 10"/></svg>');
   /* ---------- podpowiedź dla tych, którzy nie wiedzą, że mogą liczyć z ręki ----------
-     Strona nie wykryje opaski, więc pytamy: raz na mecz, gdy gracz do niego wejdzie (także przed setem), dopóki nie połączy pilota albo nie wybierze „Nie pokazuj”.
+     Strona nie wykryje opaski, więc pytamy: raz na mecz, gdy gracz do niego wejdzie (także przed setem), dopóki nie połączy pilota.
+     Kto trzy razy nie skorzystał, pewnie nie ma opaski: wtedy podpowiedź sama milknie (wróci po włączeniu w profilu).
      W kolejnych grach tej samej serii już nie pytamy. */
   const TIP_KEY = 'badminton-pilot-tip';
   let tipSet = '';
+  const tipCount = add => {
+    try {
+      const n = add === 0 ? 0 : (Number(localStorage.getItem(`${TIP_KEY}-n`)) || 0) + (add || 0);
+      if (add != null) localStorage.setItem(`${TIP_KEY}-n`, String(n));
+      return n;
+    } catch (_) { return 0; }
+  };
   function tipDone(m) {
     tipSet = String(m.id);
     try { localStorage.setItem(TIP_KEY, tipSet); localStorage.setItem(`${TIP_KEY}-day`, todayIso()); } catch (_) {}
@@ -429,23 +446,23 @@
     const inSet = usable(m) && setPlayOpen && setDetailN == null && hasActiveLiveSet(m) && !!document.querySelector('.set-live');
     const inMatch = usable(m) && !setPlayOpen && !matchInfoOpen && !isMatchEditMode(m) && !!document.querySelector('.match-page:not(.match-page--info-open)');
     const here = inSet || inMatch;
-    if (el && (!here || wanted || el.dataset.view !== (inSet ? 'set' : 'match'))) { closeTip(); return; }
+    if (el && (!here || wanted || el.dataset.view !== `${inSet ? 'set' : 'match'}-${m.id}`)) { closeTip(); return; }
     if (el || !here || wanted || userSession.pilotNoHelp || !supported() || window.BadmintonScreen?.active()) return;
     if (!userSession.loggedIn || !isMatchParticipant(m) || !canScoreMatch(m) || isMatchRefereeMode(m) || !window.matchMedia('(pointer: coarse)').matches) return;
     const key = String(m.id);
-    if (tipSet === key || hasActiveLiveSet(m) && getLiveSetElapsed(m) > 60) return; // nie przeszkadzamy w środku seta
+    if (tipCount() >= 3 || tipSet === key || hasActiveLiveSet(m) && getLiveSetElapsed(m) > 60) return; // nie przeszkadzamy w środku seta
     try { if (localStorage.getItem(TIP_KEY) === key || m.rotationFromMatchId && localStorage.getItem(`${TIP_KEY}-day`) === todayIso()) return; } catch (_) {}
     if (isServePickerTransitioning() || document.querySelector('#app-confirm, #app-alert, #app-tour, #serve-tip, #score-pick, .pick-dialog, #court-alarm')) return;
     tipDone(m);
+    tipCount(1);
     const tip = document.createElement('div');
     tip.id = 'pilot-tip';
     tip.className = 'pilot-tip';
-    tip.dataset.view = inSet ? 'set' : 'match';
+    tip.dataset.view = `${inSet ? 'set' : 'match'}-${m.id}`;
     tip.setAttribute('role', 'status');
     tip.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Masz opaskę lub zegarek?</strong><small>Możesz z niej dodawać punkty.</small></span>
       <button type="button" class="pilot-tip__btn pilot-tip__btn--main" data-pilot-tip="show">Połącz pilota</button>
-      <button type="button" class="pilot-tip__btn" data-pilot-tip="later">Nie teraz</button>
-      <button type="button" class="pilot-tip__btn" data-pilot-tip="never">Nie pokazuj</button>`;
+      <button type="button" class="pilot-tip__btn" data-pilot-tip="later">Nie teraz</button>`;
     if (inMatch && !document.documentElement.classList.contains('land')) { // pod górnym paskiem, żeby nie zasłaniać „Rozpocznij set”
       const bar = document.querySelector('.match-page__top')?.getBoundingClientRect();
       tip.style.top = `${Math.max(70, Math.round((bar?.bottom || 0) + 6))}px`;
@@ -458,11 +475,7 @@
     const what = e.target.closest?.('[data-pilot-tip]')?.dataset.pilotTip;
     if (!what) return;
     closeTip();
-    if (what === 'never') {
-      userSession.pilotNoHelp = true; // to samo co „Nie pokazuj następnym razem” w okienku pilota, cofnie się w profilu
-      saveState({ cloudScope: 'user' });
-      showToast('Pilota połączysz u góry meczu, a instrukcję włączysz w profilu', 'info');
-    } else if (what === 'show') {
+    if (what === 'show') {
       const m = matches.find(x => x.id === openMatchId);
       if (usable(m) && requireMatchScore(m)) void openDialog(m);
     }

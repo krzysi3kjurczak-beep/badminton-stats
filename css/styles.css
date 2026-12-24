@@ -8909,7 +8909,7 @@ html, body { overscroll-behavior-x: none; }
 @keyframes filterBubbleIn { from { opacity: 0; } }
 .match-filters-toggle--active { background: #17212b; border-color: rgba(61, 214, 140, 0.6); }
 .match-filters__draws { min-height: 32px; cursor: pointer; }
-.match-filters__draws-cb {
+.match-timeline__filter-cb, .match-filters__draws-cb {
   -webkit-appearance: none;
   appearance: none;
   width: 20px;
@@ -8919,10 +8919,11 @@ html, body { overscroll-behavior-x: none; }
   background: rgba(255, 255, 255, 0.04);
   cursor: pointer;
 }
-.match-filters__draws-cb:checked {
+.match-timeline__filter-cb:checked, .match-filters__draws-cb:checked {
   border-color: var(--accent);
   background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f1419' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l4 4L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
 }
+.match-timeline__filter-cb { width: 18px; height: 18px; }
 
 /* 7, 10, 11: wybór osób */
 .present-picker { gap: 7px; }
@@ -11119,6 +11120,10 @@ html.screen .court-alarm { zoom: 1.25; }
 /* v456: podpowiedź o opasce na początku seta */
 .app-tour__band { color: var(--accent); }
 .app-tour__band svg { width: 44px; height: 44px; }
+/* v459 */
+.pilot-tip__btn:not(.pilot-tip__btn--main) { grid-column: 3 / 5; padding: 6px 18px; }
+.pilot-off { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.pilot-off svg { width: 20px; height: 20px; }
 /* v458: guzik pilota bez napisu: szary = brak sygnału (miga, gdy czeka), zielony z falami = opaska działa */
 #app .set-play__tool--pilot { justify-content: center; min-width: 52px; min-height: 40px; padding: 6px 12px; }
 #app .set-play__tool--pilot svg { width: 24px; height: 24px; }
