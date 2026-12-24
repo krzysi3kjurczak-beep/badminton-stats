@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f1419">
+<title>Pilot – test opaski</title>
+<link rel="icon" href="icons/icon-32.png">
+<!-- Samodzielna strona testowa: sprawdza, co telefon odbiera z opaski lub guzika Bluetooth.
+     Nie łączy się z Supabase, nie czyta i nie zapisuje danych aplikacji. -->
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:560px;min-height:100vh;padding:20px 16px calc(28px + env(safe-area-inset-bottom));background:#0f1419;color:#eef2f7;font:16px/1.45 system-ui,sans-serif}
+h1{margin:0 0 4px;font-size:1.3rem}
+p{margin:0 0 14px;color:#a9b7ca}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid #3dd68c;outline-offset:3px}
+.main{width:100%;min-height:58px;border:0;border-radius:14px;background:#3dd68c;color:#08130d;font-weight:700;font-size:1.1rem}
+.main.on{background:#232d3b;color:#eef2f7}
+.state{margin:10px 0 0;text-align:center;font-size:.92rem;color:#a9b7ca}
+.state.ok{color:#3dd68c}.state.bad{color:#ff9248}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}
+.side{border:1px solid rgba(255,255,255,.12);border-radius:16px;background:#1a222d;text-align:center;padding:12px 6px 14px}
+.side b{display:block;font-size:clamp(4.5rem,27vw,8.5rem);line-height:1.05;font-variant-numeric:tabular-nums}
+.side span{color:#a9b7ca}
+.side.hit{border-color:#3dd68c;background:#17362a}
+.last{min-height:58px;padding:14px;border-radius:14px;background:#1a222d;text-align:center;font-weight:600}
+h2{margin:24px 0 8px;font-size:1.02rem}
+ul{list-style:none;margin:0;padding:0}
+.map li,.log li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid rgba(255,255,255,.08)}
+.map li{display:grid;grid-template-columns:1.1fr 1.1fr 2em}.map .n{text-align:right}
+.map .n{color:#7f90a8}.map .got .n{color:#3dd68c;font-weight:700}
+.log li{font-size:.92rem;color:#a9b7ca}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.row button{min-height:48px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#1a222d}
+ol{margin:0;padding-left:22px;color:#a9b7ca}ol li{margin-bottom:8px}
+@media (orientation:landscape) and (max-height:520px){.side b{font-size:34vh}}
+</style>
+</head>
+<body>
+<h1>Pilot: test opaski</h1>
+<p>Sprawdzamy, czy Mi Band potrafi dodawać punkty. To tylko próba, wynik nigdzie się nie zapisuje.</p>
+<button class="main" id="go" type="button">Włącz pilota</button>
+<div class="state" id="state" role="status">Pilot wyłączony</div>
+
+<div class="score">
+  <div class="side" id="sa"><b id="a">0</b><span>My</span></div>
+  <div class="side" id="sb"><b id="b">0</b><span>Rywale</span></div>
+</div>
+<div class="last" id="last" aria-live="polite">Czekam na pierwszy sygnał</div>
+
+<h2>Co robi guzik na opasce</h2>
+<ul class="map">
+  <li id="m-next"><b>Następny utwór</b><span>punkt dla nas</span><span class="n">0</span></li>
+  <li id="m-prev"><b>Poprzedni utwór</b><span>punkt dla rywali</span><span class="n">0</span></li>
+  <li id="m-undo"><b>Pauza</b><span>cofnij punkt</span><span class="n">0</span></li>
+  <li id="m-other"><b>Inny guzik</b><span>tylko pokazuję</span><span class="n">0</span></li>
+</ul>
+
+<h2>Jak sprawdzić</h2>
+<ol>
+  <li>Wyłącz Spotify i inną muzykę, potem naciśnij „Włącz pilota”.</li>
+  <li>Na opasce otwórz muzykę. Powinien tam być tytuł z wynikiem, np. „My 0 : 0 Rywale”.</li>
+  <li>Naciśnij następny, poprzedni i pauzę. Każdy odebrany sygnał telefon potwierdza dźwiękiem.</li>
+  <li>Zgaś ekran telefonu i spróbuj jeszcze raz.</li>
+  <li>Połóż telefon i odejdź na długość kortu. Sprawdź, czy dalej słychać potwierdzenie.</li>
+</ol>
+
+<h2>Odebrane sygnały</h2>
+<ul class="log" id="log"><li>Jeszcze nic</li></ul>
+<div class="row">
+  <button id="copy" type="button">Kopiuj wynik testu</button>
+  <button id="reset" type="button">Zacznij od nowa</button>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const ms = navigator.mediaSession;
+  let on = false, stopping = false, pts = [], log = [], counts = { next: 0, prev: 0, undo: 0, other: 0 }, audio, ctx, lock, startedAt = 0;
+  const score = s => pts.filter(x => x === s).length;
+
+  // Bardzo cichy dźwięk w pętli: bez grającego dźwięku telefon nie oddaje stronie guzików muzyki
+  function quietLoop() {
+    const rate = 8000, n = rate * 20, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    str(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(6 * Math.sin(i * 2 * Math.PI * 40 / rate)), true);
+    const a = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
+    a.loop = true;
+    a.addEventListener('pause', () => {
+      if (!on || stopping) return;
+      add('Telefon zatrzymał dźwięk pilota', 'sys');
+      state('Telefon zatrzymał pilota. Naciśnij „Włącz ponownie”.', 'bad');
+      $('go').textContent = 'Włącz ponownie'; $('go').classList.remove('on'); on = false;
+    });
+    return a;
+  }
+  function beep(kind) {
+    if (!ctx) return;
+    ctx.resume?.();
+    const tones = { next: [880, 1320], prev: [440, 330], undo: [600], other: [250] }[kind];
+    tones.forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + i * .13;
+      o.frequency.value = f; g.gain.setValueAtTime(.5, t); g.gain.exponentialRampToValueAtTime(.001, t + .22);
+      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + .24);
+    });
+  }
+  function state(t, cls = '') { $('state').textContent = t; $('state').className = 'state ' + cls; }
+  function time() { return new Date().toLocaleTimeString('pl-PL'); }
+  function add(text, kind) {
+    log.unshift({ t: time(), text, off: document.hidden, kind });
+    $('log').replaceChildren(...log.slice(0, 30).map(e => {
+      const li = document.createElement('li'), s = document.createElement('span'), b = document.createElement('span');
+      s.textContent = e.text + (e.off ? ' (ekran zgaszony)' : ''); b.textContent = e.t; li.append(s, b); return li;
+    }));
+  }
+  function paint() {
+    $('a').textContent = score('A'); $('b').textContent = score('B');
+    for (const k in counts) { const li = $('m-' + k); li.querySelector('.n').textContent = counts[k]; li.classList.toggle('got', counts[k] > 0); }
+    if (ms && 'MediaMetadata' in window) ms.metadata = new MediaMetadata({ title: `My ${score('A')} : ${score('B')} Rywale`, artist: 'Badminton App', artwork: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }] });
+  }
+  function signal(kind, name) {
+    counts[kind]++;
+    let msg = name;
+    if (kind === 'next') { pts.push('A'); msg = 'Punkt dla nas'; }
+    if (kind === 'prev') { pts.push('B'); msg = 'Punkt dla rywali'; }
+    if (kind === 'undo') msg = pts.pop() ? 'Cofnięty punkt' : 'Pauza (nie ma czego cofnąć)';
+    $('last').textContent = msg;
+    add(`${name}: ${msg === name ? 'odebrany' : msg.toLowerCase()}`, kind);
+    const el = kind === 'next' ? $('sa') : kind === 'prev' ? $('sb') : null;
+    if (el) { el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 500); }
+    beep(kind); paint();
+  }
+  const media = {
+    nexttrack: ['next', 'Następny utwór'], previoustrack: ['prev', 'Poprzedni utwór'],
+    pause: ['undo', 'Pauza'], play: ['undo', 'Odtwarzaj'],
+    seekforward: ['other', 'Przewiń do przodu'], seekbackward: ['other', 'Przewiń do tyłu'], stop: ['other', 'Stop'],
+  };
+  async function keepAwake() { try { lock = await navigator.wakeLock?.request('screen'); } catch (_) {} }
+  async function start() {
+    if (!ms) { state('Ta przeglądarka nie obsługuje guzików muzyki. Otwórz stronę w Chrome.', 'bad'); return; }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ctx = ctx || new AC(); audio = audio || quietLoop(); stopping = false;
+      await audio.play();
+    } catch (e) { state('Telefon nie pozwolił włączyć dźwięku. Spróbuj jeszcze raz.', 'bad'); return; }
+    for (const [act, [kind, name]] of Object.entries(media)) {
+      try { ms.setActionHandler(act, () => { ms.playbackState = 'playing'; signal(kind, name); }); } catch (_) {}
+    }
+    ms.playbackState = 'playing'; on = true; startedAt = startedAt || Date.now(); paint(); beep('undo'); keepAwake();
+    $('go').textContent = 'Wyłącz pilota'; $('go').classList.add('on');
+    state('Pilot działa. Otwórz muzykę na opasce.', 'ok');
+  }
+  function stop() {
+    stopping = true; on = false; audio.pause(); lock?.release?.(); lock = null;
+    for (const act in media) { try { ms.setActionHandler(act, null); } catch (_) {} }
+    ms.playbackState = 'none'; ms.metadata = null;
+    $('go').textContent = 'Włącz pilota'; $('go').classList.remove('on'); state('Pilot wyłączony');
+  }
+  $('go').addEventListener('click', () => { on ? stop() : start(); });
+  $('reset').addEventListener('click', () => {
+    pts = []; log = []; counts = { next: 0, prev: 0, undo: 0, other: 0 }; $('last').textContent = 'Czekam na pierwszy sygnał';
+    $('log').innerHTML = '<li>Jeszcze nic</li>'; const keep = ms?.metadata; paint(); if (!on && ms) ms.metadata = keep;
+  });
+  $('copy').addEventListener('click', async () => {
+    const txt = ['Test pilota', navigator.userAgent, `Następny ${counts.next}, poprzedni ${counts.prev}, pauza ${counts.undo}, inne ${counts.other}`,
+      ...log.map(e => `${e.t} ${e.text}${e.off ? ' (ekran zgaszony)' : ''}`)].join('\n');
+    try { await navigator.clipboard.writeText(txt); $('copy').textContent = 'Skopiowane'; } catch (_) { $('copy').textContent = 'Nie udało się'; }
+    setTimeout(() => { $('copy').textContent = 'Kopiuj wynik testu'; }, 1800);
+  });
+  // guziki Bluetooth, które działają jak klawiatura
+  document.addEventListener('keydown', e => {
+    if (e.repeat || (e.target.closest?.('button') && /^(Enter| |Tab)$/.test(e.key))) return;
+    if (/^(MediaTrack|MediaPlay|MediaPause|MediaStop)/.test(e.key)) return; // to samo przyjdzie z odtwarzacza
+    signal('other', `Klawisz ${e.key === ' ' ? 'spacja' : e.key}`);
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && on) keepAwake(); });
+})();
+</script>
+</body>
+</html>
