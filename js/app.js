@@ -133,6 +133,7 @@ function isMatchParticipant(m) {
 }
 
 function canCreateMatch() {
+  if (window.BadmintonScreen?.startingNext()) return true;
   if (isSpectatorMode() || isMatchSpectatorMode() || isMatchRefereeMode()) return false;
   if (!matchPermissionsActive()) return true;
   return hasAuthAccount();
@@ -3796,6 +3797,7 @@ const NOTIFICATION_TYPE_CATEGORIES = {
   monthly_summary: 'progress',
   yearly_summary: 'progress',
   bug_report: 'referee',
+  admin_match_started: 'referee',
   bug_reply: 'referee',
   guest_request: 'referee',
   guest_reply: 'referee',
@@ -4076,6 +4078,18 @@ function queuePersonal(m, type, pid, to, key, meta = {}) {
   });
 }
 
+/** v456: admin widzi, że ktoś gra: start meczu, którego nie zaczął, w którym nie gra, nie sędziuje i nie jest na hali.
+    Kolejne gry tej samej serii (zmiana składów) to dalej ta sama gra, więc bez nowego powiadomienia. */
+function notifyAdminsMatchStarted(m, plan = null) {
+  if (!m || m.status !== 'active' || isMatchArchive(m)) return;
+  const there = new Set([m.createdByPlayerId, m.refereePlayerId, ...getMatchPlayerIds(m), ...(m.presentIds || []),
+    ...(plan ? getPlanSessionParticipantIds(plan) : [])].filter(id => id != null).map(Number));
+  queueLeagueNotification({
+    playerIds: getAdminPlayerIds().filter(id => !there.has(id)),
+    type: 'admin_match_started', matchId: m.id, fromPlayerId: m.createdByPlayerId, dedupeKey: `admin-start-${m.id}`,
+  });
+}
+
 function notifyPersonalStart(m) {
   if (m.status !== 'active') return;
   forEachPersonalWatch(m, (pid, to) => {
@@ -4262,6 +4276,7 @@ function joinPolishList(names) {
 }
 
 function renderPersonalDoneButton(m) {
+  if (window.BadmintonScreen?.active()) return ''; // v456: na wspólnym ekranie nie wiadomo, czyi to bliscy
   const s = getPersonalDoneState(m);
   if (!s) return '';
   // v381: krótko — jedna osoba z imienia, kilka = „bliskich”
@@ -5158,6 +5173,12 @@ function getPlanNotificationCopy(n) {
       bannerHtml: `<strong>${escAttr(fromName)}</strong> odwołał/a zaplanowaną grę`,
     };
   }
+  if (n.type === 'admin_match_started') {
+    const m = findNotifMatch(n.matchId);
+    const who = m ? `${formatTeam(m.teamA, getTeamMeta(m, 'A'), m)} vs ${formatTeam(m.teamB, getTeamMeta(m, 'B'), m)}` : fromName;
+    const where = m?.placeId ? ` · ${getPlanVenueName(m.placeId)}` : '';
+    return { title: 'Ktoś zaczął grać', body: `${who}${where}`, bannerHtml: `<strong>${escAttr(who)}</strong>${escAttr(where)}` };
+  }
   if (n.type === 'plan_started') {
     return {
       title: 'Mecz rozpoczęty',
@@ -5565,7 +5586,7 @@ function getPlanNotificationIcon(type) {
   if (type === 'plan_reminder_24h' || type === 'plan_reminder_2h') return CLOCK_ICON;
   if (type === 'plan_updated') return EDIT_ICON;
   if (type === 'plan_cancelled') return TRASH_ICON;
-  if (type === 'plan_started') {
+  if (type === 'plan_started' || type === 'admin_match_started') {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>';
   }
   if (type === 'rank_up') {
@@ -9309,7 +9330,7 @@ let wakeLockPending = false;
 
 function shouldKeepScreenOn() {
   if (document.hidden) return false;
-  if (window.BadmintonScreen?.active()) return true;
+  if (window.BadmintonScreen?.active()) return window.BadmintonScreen.awake();
   if (setPlayOpen || servePickerMatchId != null) return true;
   if (currentTab !== 'matches' || !openMatchId || profileOpen) return false;
   const m = matches.find(x => Number(x.id) === Number(openMatchId));
@@ -9554,6 +9575,7 @@ function isDoublesMatch(m) {
 }
 
 function canUseRosterRotation(m) {
+  if (window.BadmintonScreen?.canControl(m)) return window.BadmintonScreen.canStartNext();
   if (!m || !hasAuthAccount()) return false;
   if (isAppAdmin()) return true;
   if (isMatchParticipant(m) || isMatchCreator(m)) return true;
@@ -9611,9 +9633,9 @@ function rosterRotationDraftFromMatch(m) {
     const name = meta?.name?.trim() || '';
     return name && name !== formatTeamLabel(ids) ? name : '';
   };
-  // v341: zmiana składów zaczyna od pustych miejsc — najpierw „Kto jest na hali?”, potem Losuj / Ułóż ręcznie
   void autoName;
   draft.presentIds = getSeriesPresentIds(m);
+  proposeRotationLineup(draft); // v456: od razu gotowa propozycja
   return draft;
 }
 
@@ -10075,6 +10097,8 @@ function getSeriesMatches(m) {
 }
 
 function getSeriesPresentIds(m) {
+  // v456: kto wyszedł w trakcie serii, nie wraca przy następnej zmianie; liczy się lista z ostatniej gry
+  if (m?.presentIds?.length) return normalizePresentIds(m.presentIds, getMatchPlayerIds(m));
   const series = getSeriesMatches(m);
   const ids = [];
   series.forEach(x => {
@@ -10147,6 +10171,94 @@ function computeFairDoublesLineup(draft) {
   return Math.random() < 0.5 ? best : [best[1], best[0]];
 }
 
+const LINEUP_SPLITS = [[0, 1, 2, 3], [0, 2, 1, 3], [0, 3, 1, 2]];
+
+/** Wszystkie możliwe składy z obecnych (kto gra i w jakich parach). */
+function eachDoublesLineup(pool, visit) {
+  const n = pool.length;
+  for (let a = 0; a < n - 3; a++) for (let b = a + 1; b < n - 2; b++) for (let c = b + 1; c < n - 1; c++) for (let d = c + 1; d < n; d++) {
+    const four = [pool[a], pool[b], pool[c], pool[d]];
+    LINEUP_SPLITS.forEach(([p, q, r, t]) => visit([[four[p], four[q]], [four[r], four[t]]]));
+  }
+}
+
+function lineupKey(lineup) {
+  return lineup?.every(p => p?.[0] && p?.[1]) ? lineup.map(p => pairKey(Number(p[0]), Number(p[1]))).sort().join('|') : '';
+}
+
+function draftLineup(draft) {
+  const s = draft?.slots || {};
+  return [[s.a1, s.a2], [s.b1, s.b2]];
+}
+
+/** Ile gier z rzędu każdy siedzi albo gra i jaką część gier, przy których był, zagrał (spóźniony nie nadrabia całego wieczoru). */
+function getLineupLoad(draft, pool) {
+  const rounds = getLineupHistoryMatches(draft).filter(isDoublesMatch).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.id - b.id);
+  const opponents = new Map();
+  rounds.forEach(m => m.teamA.forEach(a => m.teamB.forEach(b => { const k = pairKey(a, b); opponents.set(k, (opponents.get(k) || 0) + 1); })));
+  const load = new Map();
+  pool.forEach(id => {
+    let there = 0; let played = 0; let waits = 0; let streak = 0;
+    rounds.forEach(m => {
+      const plays = getMatchPlayerIds(m).includes(id);
+      if (!plays && !(m.presentIds || []).map(Number).includes(id)) return;
+      there += 1;
+      if (plays) { played += 1; streak += 1; waits = 0; } else { waits += 1; streak = 0; }
+    });
+    // kto dopiero przyszedł, traktowany jest jak ktoś, kto przesiedział jedną grę
+    load.set(id, there ? { waits, streak, share: played / there } : { waits: rounds.length ? 1 : 0, streak: 0, share: 0.5 });
+  });
+  return { load, opponents };
+}
+
+/** v456: najlepszy następny skład: grają ci, którzy siedzieli, schodzą ci, którzy grają najdłużej, pary i rywale jak najrzadziej powtarzani. */
+function suggestDoublesLineup(draft) {
+  const pool = getDrawPool(draft);
+  if (pool.length < 4) return null;
+  const { partners, lastPairs } = getLineupHistory(draft);
+  const { load, opponents } = getLineupLoad(draft, pool);
+  let best = null; let bestCost = Infinity;
+  eachDoublesLineup(pool, lineup => {
+    const plays = new Set(lineup.flat());
+    let cost = Math.random();
+    pool.forEach(id => {
+      const l = load.get(id);
+      if (plays.has(id)) cost += l.streak * 60 + l.share * 150;
+      else cost += l.waits * l.waits * 5000;
+    });
+    lineup.forEach(p => { const k = pairKey(p[0], p[1]); cost += (partners.get(k) || 0) * 40 + (lastPairs.includes(k) ? 400 : 0); });
+    lineup[0].forEach(a => lineup[1].forEach(b => { cost += (opponents.get(pairKey(a, b)) || 0) * 6; }));
+    if (cost < bestCost) { bestCost = cost; best = lineup; }
+  });
+  return Math.random() < 0.5 ? best : [best[1], best[0]];
+}
+
+/** „Losuj inne”: prawdziwy los spośród wszystkich składów z obecnych, tylko inny niż ten na ekranie. */
+function drawOtherLineup(draft) {
+  const now = lineupKey(draftLineup(draft));
+  const all = [];
+  eachDoublesLineup(getDrawPool(draft), l => { if (lineupKey(l) !== now) all.push(l); });
+  if (!all.length) return null;
+  const l = all[Math.floor(Math.random() * all.length)];
+  return Math.random() < 0.5 ? l : [l[1], l[0]];
+}
+
+function proposeRotationLineup(draft) {
+  const lineup = suggestDoublesLineup(draft);
+  draft.suggestedKey = lineupKey(lineup);
+  draft.drawnKey = '';
+  if (!lineup) return;
+  draft.lineupOpen = true;
+  draft.leftSlots = {};
+  applyLineupToDraft(draft, lineup);
+}
+
+/** suggested / drawn / own: skąd wziął się skład na ekranie. */
+function lineupSource(draft) {
+  const k = lineupKey(draftLineup(draft));
+  return k && k === draft.suggestedKey ? 'suggested' : k && k === draft.drawnKey ? 'drawn' : 'own';
+}
+
 function randomDoublesLineup(draft) {
   const pool = shuffleList(getDrawPool(draft));
   if (pool.length < 4) return null;
@@ -10166,7 +10278,7 @@ let lineupDrawTimer = null;
 function runDoublesLineupDraw() {
   const draft = getDoublesMatchDraft();
   if (!draft || draft.lineupDrawing) return;
-  const final = computeFairDoublesLineup(draft);
+  const final = draft.rotationSourceId != null ? drawOtherLineup(draft) : computeFairDoublesLineup(draft);
   if (!final) {
     appAlert('Zaznacz co najmniej 4 osoby, które są na hali i nie grają w innym meczu.', 'warn');
     return;
@@ -10186,9 +10298,10 @@ function runDoublesLineupDraw() {
     if (i >= frames) {
       draft.lineupDrawing = false;
       applyLineupToDraft(draft, final);
+      draft.drawnKey = lineupKey(final);
       refreshMatchFormPlayersDOM();
       window.BadmintonSounds?.vibrate(70); // v430: wynik losowania
-      showToast('Wylosowano składy', 'success');
+      if (draft.rotationSourceId == null) showToast('Wylosowano składy', 'success'); // przy zmianie składów mówi o tym nagłówek
       return;
     }
     applyLineupToDraft(draft, randomDoublesLineup(draft));
@@ -10218,10 +10331,16 @@ function getPresentPickerCandidates(draft) {
 function renderPresentPicker(draft) {
   if (draft.type !== 'doubles') return '';
   const isRotation = draft.rotationSourceId != null;
-  const open = isRotation || !!draft.presentOpen;
+  const open = !!draft.presentOpen || (isRotation && getDrawPool(draft).length < 4);
   const present = new Set(normalizePresentIds(draft.presentIds));
   const busy = getDraftBusyPlayerIds(draft);
   const pool = getDrawPool(draft);
+  if (!open && isRotation) {
+    return `
+    <button class="present-picker__bar" data-action="toggle-present-picker" type="button">
+      <span>Na hali: <strong>${pool.length} ${plCountLabel(pool.length, { one: 'osoba', few: 'osoby', many: 'osób' })}</strong></span><span class="present-picker__bar-go">Zmień</span>
+    </button>`;
+  }
   if (!open) {
     return `
     <div class="present-picker__open-row">
@@ -10259,7 +10378,7 @@ function renderPresentPicker(draft) {
       <div class="pick-grid__section">Goście</div>
       <div class="pick-grid">${guests.map(tile).join('')}${addTile}</div>
       ${draft.presentGuestError ? `<p class="new-match__error">${escAttr(draft.presentGuestError)}</p>` : ''}
-      ${enough
+      ${isRotation && enough ? '<button class="btn btn--secondary btn--full" data-action="present-done" type="button">Gotowe</button>' : enough
         ? `<div class="present-picker__actions">
              <button class="btn btn--primary present-picker__draw" data-action="draw-doubles-lineup" type="button"${draft.lineupDrawing ? ' disabled' : ''}>${DICE_ICON} Losuj składy</button>
              <button class="btn btn--rotation present-picker__manual" data-action="present-manual" type="button">Ułóż ręcznie</button>
@@ -10285,7 +10404,9 @@ function confirmPresentGuest() {
     return;
   }
   if (res.created) trackProvisionalDraftGuest(draft, res.player.id);
+  const own = draft.rotationSourceId == null || (lineupSource(draft) === 'own' && !!lineupKey(draftLineup(draft)));
   draft.presentIds = normalizePresentIds([...(draft.presentIds || []), res.player.id]);
+  if (!own) proposeRotationLineup(draft); // nowy gość od razu wchodzi do propozycji
   draft.presentGuestOpen = false;
   draft.presentGuestName = '';
   draft.presentGuestError = '';
@@ -10338,6 +10459,15 @@ function renderNewMatchPlayersSection(draft) {
   const isDoubles = draft.type === 'doubles';
   if (isDoubles) {
     const showTeams = draftShowsLineup(draft);
+    if (draft.rotationSourceId != null) {
+      const ok = getDrawPool(draft).length >= 4;
+      const from = lineupSource(draft);
+      const title = draft.lineupDrawing ? 'Losowanie…' : { suggested: 'Proponowane składy', drawn: 'Wylosowane składy', own: 'Twój wybór' }[from];
+      return `${renderPresentPicker(draft)}${ok && showTeams ? `
+        <div class="lineup-head"><strong>${title}</strong>${from === 'suggested' || draft.lineupDrawing ? '' : '<button type="button" class="lineup-head__back" data-action="lineup-suggest">Wróć do propozycji</button>'}</div>
+        ${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}${renderLineupRest(draft)}
+        <button type="button" class="lineup-other" data-action="draw-doubles-lineup"${draft.lineupDrawing ? ' disabled' : ''}>${DICE_ICON}<span>Losuj inne</span></button>` : ''}`;
+    }
     return `${renderPresentPicker(draft)}${showTeams ? `${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}${renderLineupRest(draft)}` : ''}`;
   }
   const openSlot = ['a1', 'b1'].includes(draft.openPlayerPickerSlot) ? draft.openPlayerPickerSlot : null;
@@ -19244,6 +19374,7 @@ function createMatchFromDraft() {
   if (match.status === 'active' && !isMatchArchive(match)) sfx('whistle'); // v427: gwizdek na start meczu
   if (plan) notifyPlanMatchStarted(plan, match.id, userSession.playerId);
   notifyPersonalStart(match);
+  notifyAdminsMatchStarted(match, plan);
   if (match.status === 'active') {
     if (matchFilters.drawsOnly) matchFilters.drawsOnly = false;
     if (matchFilters.winnerIds.length) matchFilters.winnerIds = [];
@@ -23326,6 +23457,8 @@ function getLiveCourtEnd(m) {
 function hearsCourtAlarm(m) {
   const ref = getRefereeSession();
   const group = getCourtGroup(m);
+  const screenId = window.BadmintonScreen?.matchId(); // v456: drugi ekran dzwoni za cały mecz
+  if (screenId != null) return group.some(x => Number(x.id) === Number(screenId));
   if (ref && group.some(x => Number(x.id) === Number(ref.matchId))) return true;
   const me = Number(userSession.playerId);
   if (!me || !userSession.loggedIn || isSpectatorReadOnly()) return false;
@@ -23642,7 +23775,7 @@ function renderCourtEdit(m) {
           <span class="plan-field__icon" aria-hidden="true">${CLOCK_ICON}</span>
           ${renderTimeField('court-edit-time', time, 'Do której macie kort?')}
         </div>
-        <div class="court-chips">${[[15, '+15 min'], [30, '+30 min'], [60, '+1 godz.']].map(([n, l]) => `<button type="button" class="court-chip" data-action="court-add" data-min="${n}">${l}</button>`).join('')}</div>
+        <div class="court-chips court-chips--two">${[[30, '+30 min'], [60, '+1 godz.']].map(([n, l]) => `<button type="button" class="court-chip" data-action="court-add" data-min="${n}">${l}</button>`).join('')}</div>
         <button type="button" class="btn btn--primary btn--full" data-action="court-save">Zapisz</button>
         ${at ? '<button type="button" class="btn btn--outline btn--full place-back" data-action="court-off">Wyłącz budzik</button>' : ''}
       </div>
@@ -23700,7 +23833,15 @@ document.addEventListener('click', e => {
     setCourtAlarm(m, 0);
     render();
     showToast('Budzik wyłączony', 'success');
-  } else if (act === 'court-alarm-ok') stopCourtAlarm();
+  } else if (act === 'court-extend') {
+    const m = matches.find(x => Number(x.id) === Number(el.dataset.matchId));
+    if (!m || !courtRing || !requireMatchEdit(getCourtLatest(m))) return;
+    const at = courtRing.at + Number(el.dataset.min) * 60000;
+    stopCourtAlarm();
+    setCourtAlarm(m, at); // budzik u wszystkich znika, bo zmieniła się godzina
+    render();
+    showToast(`Kort do ${hhmm(at)}`, 'success');
+  } else if (act === 'court-alarm-ok') ackCourtAlarm();
 });
 
 /* ---------- dzwonienie ---------- */
@@ -23724,12 +23865,26 @@ function stopCourtAlarm() {
   document.getElementById('court-alarm')?.remove();
 }
 
+/** v456: OK na jednym urządzeniu wycisza budzik na wszystkich (`courtAlarm.ack`). */
+function ackCourtAlarm() {
+  if (!courtRing) return;
+  const { id, key } = courtRing;
+  stopCourtAlarm();
+  const m = matches.find(x => Number(x.id) === Number(id));
+  const alarm = m && getCourtAlarm(m);
+  if (!alarm || alarm.ack === key || !canEditMatch(getCourtLatest(m))) return;
+  const last = getCourtLatest(m);
+  last.courtAlarm = { ...alarm, ack: key };
+  touchMatchUpdated(last);
+  saveState({ immediatePush: true });
+}
+
 function ringCourtAlarm({ m, at }, kind) {
   stopCourtAlarm();
   const end = kind === 'end';
   const sound = end ? 'courtEnd' : 'courtWarn';
   const timers = [];
-  courtRing = { sound, timers, id: m.id, at };
+  courtRing = { sound, timers, id: m.id, at, key: `${at}:${kind}` };
   const min = Math.max(1, Math.round((at - Date.now()) / 60000));
   const box = document.createElement('div');
   box.id = 'court-alarm';
@@ -23738,11 +23893,11 @@ function ringCourtAlarm({ m, at }, kind) {
   box.innerHTML = `
     <span class="court-alarm__icon">${CLOCK_ICON}</span>
     <span class="court-alarm__text"><strong>${end ? 'Koniec czasu na korcie' : `Za ${min} min koniec czasu`}</strong><small>Kort macie do ${hhmm(at)}</small></span>
-    ${canEditMatch(m) ? `<button type="button" class="court-alarm__btn" data-action="court-edit" data-match-id="${m.id}">Przedłuż</button>` : ''}
+    ${canEditMatch(m) ? [[30, '+30 min'], [60, '+1 godz.']].map(([n, l]) => `<button type="button" class="court-alarm__btn" data-action="court-extend" data-min="${n}" data-match-id="${m.id}" aria-label="Przedłuż: ${l}">${l}</button>`).join('') : ''}
     <button type="button" class="court-alarm__btn court-alarm__btn--main" data-action="court-alarm-ok">OK</button>`;
   document.body.appendChild(box);
   const gap = ((window.BadmintonSounds?.length(sound) || 4) + 1.2) * 1000;
-  for (let i = 0; i < (end ? COURT_RINGS : 1); i++) timers.push(setTimeout(() => sfx(sound), i * gap));
+  for (let i = 0; i < (end ? COURT_RINGS : 1); i++) timers.push(setTimeout(() => { if (!window.BadmintonScreen?.mutesPhone()) sfx(sound); }, i * gap)); // gra tylko drugi ekran, jeśli jest połączony
   timers.push(setTimeout(stopCourtAlarm, end ? Math.max(20000, COURT_RINGS * gap + 5000) : 15000));
 }
 
@@ -23759,7 +23914,7 @@ function tickCourtAlarms() {
   });
   if (courtRing) {
     const m = matches.find(x => Number(x.id) === Number(courtRing.id));
-    if (!m || getLiveCourtEnd(m) !== courtRing.at) stopCourtAlarm(); // ktoś przedłużył, wyłączył albo zakończył grę
+    if (!m || getLiveCourtEnd(m) !== courtRing.at || getCourtAlarm(m)?.ack === courtRing.key) stopCourtAlarm(); // ktoś przedłużył, wyłączył albo zakończył grę
   }
   if (document.hidden) return;
   const now = Date.now();
@@ -23770,6 +23925,7 @@ function tickCourtAlarms() {
     const key = `${x.at}:${due}`;
     if (wasCourtFired(key)) return;
     markCourtFired(key);
+    if (getCourtAlarm(x.m).ack === key) return; // ktoś już kliknął OK
     // mecz założony na mniej niż 5 minut: sama zapowiedź nic nie wnosi
     if (due === 'warn' && (getCourtAlarm(x.m).upd || 0) > x.at - COURT_WARN_MS) return;
     ringCourtAlarm(x, due);
@@ -23777,6 +23933,7 @@ function tickCourtAlarms() {
 }
 
 setInterval(() => { try { tickCourtAlarms(); } catch (err) { console.warn('court alarm', err); } }, 3000);
+setInterval(() => { if (courtRing) tickCourtAlarms(); }, 400); // zniknie od razu, gdy ktoś kliknie gdzie indziej
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tickCourtAlarms(); });
 
 /* ===== v434: miejsca gry (tylko admin) ===== */
@@ -26187,6 +26344,11 @@ const APP_TOUR_STEPS = [
     text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nLotka przy zdjęciu zawsze pokaże Ci, czyja kolej.',
   },
   {
+    band: true,
+    title: 'Punkty z opaski',
+    text: 'Masz opaskę lub zegarek? W trakcie seta dotknij „Pilot” i dodawaj punkty z ręki.\nA ikonka ekranu w meczu pokaże wynik na tablecie lub drugim telefonie.',
+  },
+  {
     target: '.bottom-nav__item[data-tab="players"]',
     title: 'Zawodnicy i drużyny',
     text: 'Gracze, goście i pary deblowe. Dotknij, żeby zajrzeć.',
@@ -26239,9 +26401,15 @@ let appTourOnly = null;
 
 /* v434: po aktualizacji wracający użytkownik widzi krótki samouczek samych nowości (raz na urządzenie).
    Przy następnych nowościach: zmień NEWS_ID i kroki. */
-const NEWS_ID = '451';
+const NEWS_ID = '456';
 const NEWS_KEY = 'badminton-news-seen';
 const NEWS_STEPS = [
+  {
+    since: 456,
+    band: true,
+    title: 'Nowość: punkty z opaski',
+    text: 'Masz opaskę lub zegarek? W trakcie seta dotknij „Pilot” i dodawaj punkty z ręki.\nA ikonka ekranu w meczu pokaże wynik na tablecie lub drugim telefonie.',
+  },
   {
     since: 451,
     shuttle: true,
@@ -26473,7 +26641,7 @@ function renderAppTour() {
     ${visible ? `<button class="app-tour__spot" data-tour="open" type="button" aria-label="Otwórz: ${escAttr(step.title)}"></button>` : ''}
     <div class="app-tour__card${step.welcome ? ' app-tour__card--welcome' : ''}" role="dialog" aria-live="polite" aria-label="${escAttr(step.title)}">
       ${step.welcome ? '<span class="app-tour__hello" aria-hidden="true">🏸</span>' : ''}
-      ${step.shuttle ? `<span class="app-tour__shuttle">${renderShuttleIcon(44, 'shuttle-icon')}</span>` : ''}
+      ${step.band ? `<span class="app-tour__shuttle app-tour__band">${window.BadmintonPilot?.icon || ''}</span>` : ''}${step.shuttle ? `<span class="app-tour__shuttle">${renderShuttleIcon(44, 'shuttle-icon')}</span>` : ''}
       ${step.welcome ? '' : `<button class="app-tour__close" data-tour="skip" type="button" aria-label="Zamknij samouczek">${CLOSE_ICON.replace('width="22" height="22"', 'width="19" height="19"')}</button>`}
       ${fold}
       <p class="app-tour__title">${escAttr(step.title)}</p>
@@ -27719,7 +27887,8 @@ content?.addEventListener('click', async e => {
   }
 
   if (e.target.closest('[data-action="create-roster-rotation"]')) {
-    createMatchFromRotationDraft();
+    if (window.BadmintonScreen?.needsServer()) void window.BadmintonScreen.startNext();
+    else createMatchFromRotationDraft();
     return;
   }
 
@@ -28818,7 +28987,8 @@ content?.addEventListener('click', async e => {
     }
     appAlert(
       'Zaznacz osoby, które dziś grają — także te, które czekają na zmianę.\n\n'
-      + 'Z tej listy losujesz składy i wybierasz zawodników przy każdej „Zmianie składów” w serii. Gdy ktoś wychodzi albo dochodzi, odznacz go lub zaznacz w oknie zmiany składów.\n\n'
+      + 'Z tej listy aplikacja proponuje składy przy każdej „Zmianie składów”. Gdy ktoś wychodzi albo dochodzi, odznacz go lub zaznacz w oknie zmiany składów.\n\n'
+      + 'Propozycja: gra ten, kto siedział, schodzi ten, kto gra najdłużej, a pary się nie powtarzają. „Losuj inne” to zwykły los, więc ktoś może siedzieć drugi raz.\n\n'
       + 'Jak działa losowanie:\n'
       + '• grają ci, którzy dziś grali najmniej (czekający wchodzą pierwsi),\n'
       + '• pary łączone są tak, by grały ze sobą jak najrzadziej i nie powtarzały poprzedniego meczu,\n'
@@ -28886,7 +29056,13 @@ content?.addEventListener('click', async e => {
     const id = Number(e.target.closest('[data-action="toggle-present-player"]').dataset.playerId);
     const cur = normalizePresentIds(draft.presentIds);
     const removing = cur.includes(id);
+    const wasOwn = draft.rotationSourceId != null && lineupSource(draft) === 'own' && !!lineupKey(draftLineup(draft));
     draft.presentIds = removing ? cur.filter(x => x !== id) : [...cur, id];
+    if (draft.rotationSourceId != null && !wasOwn) { // ułożony ręcznie skład zostaje, propozycja liczy się od nowa
+      proposeRotationLineup(draft);
+      refreshMatchFormPlayersDOM();
+      return;
+    }
     if (!removing && draft.leftSlots) {
       Object.keys(draft.leftSlots).forEach(sl => { if (Number(draft.leftSlots[sl]) === id) delete draft.leftSlots[sl]; });
     }
@@ -28905,6 +29081,17 @@ content?.addEventListener('click', async e => {
       return;
     }
     refreshMatchFormPlayersDOM();
+    return;
+  }
+
+  if (e.target.closest('[data-action="present-done"], [data-action="lineup-suggest"]')) {
+    const draft = getDoublesMatchDraft();
+    if (!draft || draft.lineupDrawing) return;
+    syncActiveMatchDraftFromDom();
+    if (e.target.closest('[data-action="lineup-suggest"]')) proposeRotationLineup(draft);
+    else draft.presentOpen = false;
+    refreshMatchFormPlayersDOM();
+    scrollFormToEl('.lineup-head');
     return;
   }
 

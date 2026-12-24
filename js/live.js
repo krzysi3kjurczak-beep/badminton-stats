@@ -7,7 +7,7 @@
  */
 (() => {
   const CONFIRM_MS = 20000, OWN_MS = 10 * 60 * 1000, OFFLINE_MS = 8000, PENDING_KEY = 'badminton-unsent-matches';
-  const FIELDS = ['sets', 'scoreA', 'scoreB', 'liveSet', 'serveDuel', 'matchClock', 'matchTiming', 'warmupStartedAt'];
+  const FIELDS = ['sets', 'scoreA', 'scoreB', 'liveSet', 'serveDuel', 'matchClock', 'matchTiming', 'warmupStartedAt', 'courtAlarm'];
   const own = new Map(); // mecz → ostatnia własna zmiana
   // mecz → { base: wersja, od której zaczęliśmy, since: kiedy, at: ostatnia zmiana }, dopóki chmura tego nie ma
   let pending = {};

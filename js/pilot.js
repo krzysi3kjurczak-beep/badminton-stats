@@ -287,7 +287,7 @@
         <p>Każdy gracz może włączyć pilota na swoim telefonie. Ten sam punkt kliknięty przez kilka osób policzy się raz. Inna muzyka w telefonie się zatrzyma.</p>
         <p>Głośność na opasce zmienia głośność dźwięków meczu w telefonie. Gdy mecz jest pokazany na tablecie, dźwięki grają tylko tam, a ich głośność ustawisz ikonką ekranu w widoku meczu.</p>
         <div class="security-row security-row--sub">
-          <span class="security-row__text"><span class="security-row__title">Pokazuj instrukcję w secie</span></span>
+          <span class="security-row__text"><span class="security-row__title">Pokazuj podpowiedź i instrukcję w secie</span></span>
           ${renderUiSwitch({ on: !userSession.pilotNoHelp, action: 'pilot-help', label: 'Pokazuj instrukcję w secie' })}
         </div>
       </div>`;
@@ -334,7 +334,52 @@
   setInterval(() => { if (wanted || matchId != null) sync(); }, 1000);
 
   const ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="6" width="10" height="12" rx="3"/><path d="M9 6l.6-3.5h4.8L15 6M9 18l.6 3.5h4.8L15 18"/></svg>';
+  /* ---------- podpowiedź dla tych, którzy nie wiedzą, że mogą liczyć z ręki ----------
+     Strona nie wykryje opaski, więc pytamy: raz na mecz, na początku seta, dopóki ktoś nie włączy pilota albo nie wybierze „Nie pokazuj”. */
+  const TIP_KEY = 'badminton-pilot-tip';
+  let tipSet = '';
+  function closeTip() { document.getElementById('pilot-tip')?.remove(); }
+  function offerTip() {
+    const el = document.getElementById('pilot-tip');
+    const m = matches.find(x => x.id === openMatchId);
+    const inSet = !!m && setPlayOpen && setDetailN == null && hasActiveLiveSet(m) && !!document.querySelector('.set-live');
+    if (el && (!inSet || wanted)) { closeTip(); return; }
+    if (el || !inSet || wanted || userSession.pilotNoHelp || !supported() || window.BadmintonScreen?.active()) return;
+    if (!userSession.loggedIn || !isMatchParticipant(m) || !canScoreMatch(m) || isMatchRefereeMode(m) || !window.matchMedia('(pointer: coarse)').matches) return;
+    const key = String(m.id);
+    if (tipSet === key || getLiveSetElapsed(m) > 60) return; // nie przeszkadzamy w środku seta
+    try { if (localStorage.getItem(TIP_KEY) === key) return; } catch (_) {}
+    if (isServePickerTransitioning() || document.querySelector('#app-confirm, #app-alert, #app-tour, #serve-tip, #score-pick, .pick-dialog, #court-alarm')) return;
+    tipSet = key;
+    try { localStorage.setItem(TIP_KEY, key); } catch (_) {}
+    const tip = document.createElement('div');
+    tip.id = 'pilot-tip';
+    tip.className = 'pilot-tip';
+    tip.setAttribute('role', 'status');
+    tip.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Masz opaskę lub zegarek?</strong><small>Możesz z niej dodawać punkty.</small></span>
+      <button type="button" class="pilot-tip__btn pilot-tip__btn--main" data-pilot-tip="show">Pokaż jak</button>
+      <button type="button" class="pilot-tip__btn" data-pilot-tip="later">Nie teraz</button>
+      <button type="button" class="pilot-tip__btn" data-pilot-tip="never">Nie pokazuj</button>`;
+    document.body.appendChild(tip);
+    setTimeout(() => { if (tip.isConnected) tip.remove(); }, 15000);
+  }
+  document.addEventListener('click', e => {
+    const what = e.target.closest?.('[data-pilot-tip]')?.dataset.pilotTip;
+    if (!what) return;
+    closeTip();
+    if (what === 'never') {
+      userSession.pilotNoHelp = true; // to samo co „Nie pokazuj następnym razem” w okienku pilota, cofnie się w profilu
+      saveState({ cloudScope: 'user' });
+      showToast('Pilota włączysz pod wynikiem, a instrukcję w profilu', 'info');
+    } else if (what === 'show') {
+      const m = matches.find(x => x.id === openMatchId);
+      if (m?.liveSet && requireMatchScore(m)) void openDialog(m);
+    }
+  });
+  setInterval(offerTip, 1200);
+
   window.BadmintonPilot = {
+    icon: ICON,
     profileCard,
     button: () => supported() ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}">${ICON}<span>Pilot</span></button>` : '',
   };

@@ -10989,6 +10989,7 @@ html:is(.land, .screen) #app .set-live .set-play__tools { grid-row: 7; width: 10
 /* =====================================================================
    v455: EKRAN MECZU (drugie urządzenie z linku): tylko mecz i set, bez reszty aplikacji
    ===================================================================== */
+.icon-btn--cast[hidden] { display: none; }
 .icon-btn--cast-on, .icon-btn--cast-on.admin-only { border-color: var(--accent); background: var(--accent); color: #08130d; }
 .screen-share { display: grid; gap: 14px; margin: 0 0 16px; color: var(--text-secondary); font-size: .88rem; line-height: 1.4; text-align: left; }
 .screen-share p { margin: 0 0 8px; }
@@ -11001,21 +11002,18 @@ html:is(.land, .screen) #app .set-live .set-play__tools { grid-row: 7; width: 10
 .land .app-confirm__panel:has(.screen-share) .app-confirm__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .screen-bar { display: none; }
 html.screen { --top-height: 0px; --nav-height: 0px; --rail: 0px; }
-html.screen :is(.top-bar, .bottom-nav, .fab-anchor, .match-page__top, .match-invite-row, .match-detail__stats-link, .match-detail__readonly-hint, .match-where__change, .match-actions__rotation, .set-play-glass__back, .set-detail__actions, .set-play__tool--pilot, .plan-notif-stack, .pwa-install, #app-tour) { display: none !important; }
+html.screen :is(.top-bar, .bottom-nav, .fab-anchor, .match-page__top, .match-invite-row, .match-detail__stats-link, .match-detail__readonly-hint, .set-play-glass__back, .set-detail__actions, .set-play__tool--pilot, .plan-notif-stack, .pwa-install, #app-tour) { display: none !important; }
 html.screen #app { max-width: none; padding-left: 0; padding-right: 0; }
 html.screen .screen-bar { position: fixed; z-index: 190; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px; }
 html.screen--set .screen-bar { display: none; }
 .screen-bar__name { display: flex; align-items: center; gap: 8px; margin-right: auto; color: var(--text-secondary); font-size: .9rem; font-weight: 600; }
 .screen-bar button { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: rgba(255, 255, 255, .05); color: var(--text-secondary); font: inherit; font-weight: 600; cursor: pointer; }
-html.screen .match-page { padding-top: 60px; }
 html.screen .set-live :is(.set-play__head, .live-badge) { padding-left: 4px !important; }
 html.screen .overlay-layer { padding: max(10px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px)) !important; }
 /* tablet stoi dalej od graczy: wszystko większe */
 @media (min-width: 700px) and (min-height: 560px) {
-  html.screen :is(.match-page__main, .set-detail-glass, .serve-expand-shell--compact, .app-confirm__panel) { zoom: 1.45; }
-  html.screen .match-page { padding-top: 76px; }
+  html.screen :is(.set-detail-glass, .serve-expand-shell--compact, .app-confirm__panel) { zoom: 1.45; }
 }
-@media (min-width: 1000px) and (min-height: 640px) { html.screen .match-page__main { zoom: 1.7; } }
 
 .pilot-guide__hint { color: var(--text-muted); font-size: .82rem; }
 .pilot-guide .pilot-guide__key { cursor: default; }
@@ -11029,3 +11027,135 @@ html.screen--mute .screen-tap { position: fixed; z-index: 210; left: 50%; bottom
 .screen-vol input { width: 100%; height: 40px; margin: 0; accent-color: var(--accent); }
 .land .screen-share--on { grid-template-columns: minmax(0, 1fr); }
 html.screen { background: var(--bg-base); }
+
+/* v456: widok meczu na drugim ekranie (tablet albo telefon, poziomo i pionowo) = tablica wyników jak przy secie */
+html.screen { --mc: min(26vh, 18vw); --mp: min(27vh, 17vw); --ms: min(34vh, 17vw); --mt: clamp(.95rem, 4.4vh, 2.3rem); }
+html.screen:has(.match-page .match-card__avatar-slot + .match-card__avatar-slot) { --mp: min(23vh, 13.5vw); --ms: min(32vh, 15vw); }
+html.screen .match-page { position: fixed; inset: 0; min-height: 0; max-width: none; margin: 0; padding: 0; overflow: hidden; }
+html.screen .match-page__main { zoom: 1; height: 100%; max-width: none; box-sizing: border-box; padding: calc(8px + env(safe-area-inset-top, 0px)) 14px calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; }
+html.screen :is(.match-page__series-top .series-strip, .match-page__sets-label, .match-detail__empty, .match-detail__scoring, .match-hero__pts) { display: none; }
+html.screen .match-page__body { flex: 1 1 0; min-height: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; align-items: stretch; gap: 10px; }
+html.screen .match-page__body > .match-detail__hero { position: static; min-height: 0; margin: 0; display: flex; flex-direction: column; }
+html.screen .match-detail__date.match-where { min-height: 44px; margin: 0 190px 6px; display: flex; flex-flow: row wrap; justify-content: center; align-items: center; gap: 0 14px; font-size: clamp(.75rem, 2.2vh, 1.05rem); }
+html.screen .match-hero.match-board--lg { flex: 1 1 0; min-height: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); align-items: stretch; gap: 0; padding: 1.4vh 12px 12px; }
+html.screen .match-hero__status { grid-area: 1 / 1; justify-self: center; display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0; }
+html.screen .match-hero__status :is(.live-badge, .match-detail__live, .match-detail__live > *) { margin: 0; font-size: clamp(.85rem, 3.2vh, 1.6rem); }
+html.screen .match-hero__subclocks .match-board__clock-sub { font-size: clamp(1.15rem, 5vh, 2.6rem); line-height: 1.1; }
+html.screen .match-hero__subclocks:has(.match-board__clock-sub--break) .match-board__clock-sub--warmup { display: none; }
+html.screen .match-hero > .match-hero__clock { grid-area: 2 / 1; justify-self: center; margin: 0; }
+html.screen .match-hero > .match-hero__clock .match-board__clock-time { font-size: var(--mc) !important; line-height: 1.08; letter-spacing: 0; color: var(--text-primary); }
+html.screen .match-hero__teams { grid-area: 3 / 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: 12px; margin: 0; }
+html.screen .match-hero__row.match-board__side { min-width: 0; min-height: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: space-evenly; gap: 10px; padding: 6px 10px; }
+html.screen .match-hero__who { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2vh; }
+html.screen .match-hero__name { flex: none; max-width: 100%; font-size: var(--mt); font-weight: 600; line-height: 1.15; text-align: center; }
+html.screen .match-hero__who .match-card__avatar-slot { --avatar-size: var(--mp); margin: 0; }
+html.screen .match-hero__who .match-card__avatar-slot + .match-card__avatar-slot { margin-left: calc(var(--mp) * -.3); }
+html.screen .match-hero__who :is(.avatar-sm, .avatar-frame) { --avatar-size: var(--mp); width: var(--mp); height: var(--mp); font-size: calc(var(--mp) * .36); }
+html.screen .match-hero__who .match-card__avatars { height: auto; display: flex; justify-content: center; }
+html.screen .match-hero__sets { flex: none; width: auto; min-width: .7em; font-size: var(--ms); line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
+html.screen .match-page__aside { display: flex; flex-flow: row nowrap; align-items: center; justify-content: center; gap: 12px; min-width: 0; }
+html.screen .match-page__aside .set-list { flex: 1 1 0; min-width: 0; display: flex; flex-flow: row nowrap; gap: 8px; margin: 0; }
+html.screen .match-page__aside .set-list:not(:has(.set-row)) { display: none; }
+html.screen .match-page__aside .set-row { flex: 0 1 190px; min-width: 0; margin: 0; padding: 8px 10px; gap: 4px; }
+html.screen .match-page__aside .set-row__center { min-width: 0; flex: 1 1 auto; }
+html.screen .match-page__aside .set-row__score-side { min-width: 0; }
+html.screen .match-page__aside .set-row__pts { font-size: clamp(1.05rem, 3vh, 1.6rem); }
+
+html.screen .match-page__aside .match-actions { flex: 0 0 auto; display: flex; flex-direction: row; gap: 10px; margin: 0; }
+html.screen .match-page__aside .match-actions__pair { display: flex; margin: 0; }
+html.screen .match-page__aside .btn { width: auto; min-height: clamp(46px, 9vh, 72px); margin: 0; padding: 0 clamp(14px, 2.2vw, 36px); font-size: clamp(.92rem, 2.8vh, 1.35rem); white-space: nowrap; }
+html.screen .match-page__aside .match-detail__winner { flex: 0 0 auto; margin: 0; padding: 8px 28px; }
+@media (orientation: portrait) {
+  html.screen, html.screen:has(.match-page .match-card__avatar-slot + .match-card__avatar-slot) { --mc: min(27vw, 17vh); --mp: min(33vw, 18vh); --ms: min(32vw, 15vh); --mt: clamp(1rem, min(4.8vw, 2.8vh), 2rem); }
+  html.screen:has(.match-page .match-card__avatar-slot + .match-card__avatar-slot) { --mp: min(22vw, 13vh); }
+  html.screen .match-page__main { padding-top: calc(60px + env(safe-area-inset-top, 0px)); }
+  html.screen .match-detail__date.match-where { min-height: 0; margin: 0 0 8px; }
+  html.screen .match-hero__row.match-board__side { flex-direction: column; }
+  html.screen .match-page__aside { flex-direction: column; align-items: stretch; }
+  html.screen .match-page__aside .set-list { flex: none; flex-wrap: wrap; justify-content: center; }
+  html.screen .match-page__aside .set-row { flex: 0 1 calc(33.3% - 6px); padding: 7px 9px; }
+  html.screen .match-page__aside .set-row :is(.set-row__dur, .set-row__state) { display: none; }
+  html.screen .match-page__aside .match-actions, html.screen .match-page__aside .match-actions__pair { flex: 1 1 0; }
+  html.screen .match-page__aside .match-actions { width: 100%; }
+  html.screen .match-page__aside .match-actions__main, html.screen .match-page__aside .match-actions__pair { flex: 1 1 0; min-width: 0; }
+  html.screen .match-page__aside .btn { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 0 8px; gap: 6px; font-size: clamp(.85rem, 3.8vw, 1.25rem); }
+}
+/* telefon jako ekran, poziomo: mało miejsca w górę, więc bez daty i nazwy ekranu, a stan (przerwa, rozgrzewka) obok zegara */
+@media (orientation: landscape) and (max-height: 500px) {
+  html.screen, html.screen:has(.match-page .match-card__avatar-slot + .match-card__avatar-slot) { --mc: min(27vh, 15vw); --mp: min(26vh, 13vw); --ms: min(34vh, 14vw); }
+  html.screen:has(.match-page .match-card__avatar-slot + .match-card__avatar-slot) { --mp: min(23vh, 11vw); }
+  html.screen .match-detail__date.match-where, html.screen .screen-bar__name { display: none; }
+  html.screen .screen-bar { left: auto; }
+  html.screen .match-page__main { padding-top: calc(8px + env(safe-area-inset-top, 0px)); padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  html.screen .match-hero.match-board--lg { position: relative; padding: 4px 8px 8px; }
+  html.screen .match-hero__status { position: absolute; top: 12px; left: 16px; flex-direction: column; align-items: flex-start; gap: 4px; }
+  html.screen .match-hero__status :is(.live-badge, .match-detail__live, .match-detail__live > *) { font-size: .82rem; }
+  html.screen .match-hero__subclocks .match-board__clock-sub { font-size: 1.5rem; }
+  html.screen .match-hero__row.match-board__side { padding: 3px 8px; }
+  html.screen .match-hero__who { gap: 3px; }
+  html.screen .match-page__body { gap: 6px; }
+  html.screen .match-page__aside .btn { min-height: 44px; font-size: .92rem; }
+  html.screen .match-page__aside .set-list:has(.set-row:nth-child(4)) .set-row__center { display: none; }
+  html.screen .match-page__aside .set-list:has(.set-row:nth-child(4)) .set-row { justify-content: space-evenly; padding: 6px; }
+}
+/* mały telefon pionowo */
+@media (orientation: portrait) and (max-height: 720px) {
+  html.screen .match-detail__date.match-where { display: none; }
+  html.screen, html.screen:has(.match-page .match-card__avatar-slot + .match-card__avatar-slot) { --ms: min(26vw, 12vh); }
+  html.screen .match-page__aside .set-row { padding: 4px 9px; }
+}
+/* dłuższy czas (z godzinami) */
+html.screen .match-hero > .match-hero__clock:has(.match-board__clock-time--h) { --mc: min(20vh, 13vw); }
+@media (orientation: portrait) { html.screen .match-hero > .match-hero__clock:has(.match-board__clock-time--h) { --mc: min(19vw, 12vh); } }
+html.screen--mute:not(.screen--set) .screen-tap { top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; }
+@media (orientation: portrait) { html.screen--mute:not(.screen--set) .screen-tap { top: calc(58px + env(safe-area-inset-top, 0px)); } }
+
+/* v456: budzik z przedłużeniem jednym dotknięciem */
+.court-chips--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.court-alarm__btn { white-space: nowrap; }
+html.screen .court-alarm { zoom: 1.25; }
+@media (min-width: 700px) and (min-height: 560px) { html.screen .court-alarm { zoom: 1.6; } }
+
+/* v456: podpowiedź o opasce na początku seta */
+.app-tour__band { color: var(--accent); }
+.app-tour__band svg { width: 44px; height: 44px; }
+.pilot-tip { position: fixed; z-index: 230; left: 12px; right: 12px; bottom: calc(var(--nav-height) + 14px + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); align-items: center; gap: 10px 8px; max-width: 460px; margin: 0 auto; padding: 14px; border: 1px solid var(--accent); border-radius: 16px; background: var(--bg-elevated); box-shadow: 0 12px 36px rgba(0, 0, 0, .5); animation: fadeIn .25s ease; }
+.pilot-tip__icon { color: var(--accent); line-height: 0; }
+.pilot-tip__icon svg { width: 32px; height: 32px; }
+.pilot-tip__text { grid-column: 2 / -1; display: flex; flex-direction: column; }
+.pilot-tip__text small { color: var(--text-secondary); font-size: .86rem; }
+.pilot-tip__btn { grid-column: span 1; min-height: 44px; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: 10px; background: none; color: var(--text-primary); font: inherit; font-size: .84rem; font-weight: 600; cursor: pointer; }
+.pilot-tip__btn--main { grid-column: 1 / 3; border-color: var(--accent); background: var(--accent); color: #08130d; }
+.land .pilot-tip { top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; }
+
+/* v456: mecz usunięty, gdy był na drugim ekranie */
+.screen-gone { position: fixed; z-index: 500; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; background: var(--bg-base); color: var(--text-primary); text-align: center; }
+.screen-gone svg { width: 56px; height: 56px; color: var(--text-muted); }
+.screen-gone strong { font-size: clamp(1.3rem, 4vw, 2.2rem); }
+.screen-gone p { margin: 0 0 10px; color: var(--text-secondary); font-size: clamp(.95rem, 2vw, 1.3rem); }
+.screen-gone .btn { width: auto; min-height: 52px; padding: 0 28px; }
+html.screen--gone .screen-tap { display: none !important; }
+
+/* v456: zmiana składów zaczyna od propozycji */
+.present-picker__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 46px; margin: 0 0 14px; padding: 8px 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-elevated); color: var(--text-secondary); font: inherit; font-size: .92rem; cursor: pointer; }
+.present-picker__bar strong { color: var(--text-primary); }
+.present-picker__bar-go { color: var(--accent); font-weight: 600; }
+.lineup-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; margin: 2px 0 8px; }
+.lineup-head strong { font-size: 1.02rem; }
+.lineup-head__back { padding: 6px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; }
+.lineup-other { display: flex; align-items: center; justify-content: center; gap: 8px; width: fit-content; min-height: 44px; margin: 10px auto 2px; padding: 8px 18px; border: 1px solid var(--border-strong); border-radius: 999px; background: none; color: var(--text-secondary); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; }
+.lineup-other svg { width: 18px; height: 18px; }
+html.screen .roster-rotation-layer { padding: 10px !important; }
+@media (min-width: 700px) and (min-height: 560px) { html.screen .roster-rotation-layer .new-match-glass { zoom: 1.3; } }
+.roster-rotation-layer .team-card__new-label { display: none; }
+.roster-rotation-layer .team-card { padding: 10px 12px; margin-bottom: 10px; }
+.roster-rotation-layer .new-match__team-title { margin-bottom: 6px; }
+.roster-rotation-layer #roster-rotation-submit { position: sticky; bottom: 0; z-index: 5; margin-top: 10px; box-shadow: 0 -10px 18px 6px rgba(15, 20, 25, .75); }
+html.screen .roster-rotation-layer .team-card__new { display: none; }
+html.screen:has(.roster-rotation-layer) .screen-bar { display: none; }
+.land .new-match-glass#roster-rotation-glass { columns: auto; max-width: 900px; }
+.land #roster-rotation-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; align-items: start; }
+.land #roster-rotation-players > :not(.team-card) { grid-column: 1 / -1; }
+.land #roster-rotation-players > .present-picker .pick-grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+.land #roster-rotation-players > .lineup-rest { margin-top: 0; }
+@media (min-width: 700px) and (min-height: 560px) { html.screen .roster-rotation-layer .slot-tile :is(.avatar-sm, .avatar-frame) { --avatar-size: 64px; width: 64px; height: 64px; } }

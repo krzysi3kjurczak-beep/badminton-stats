@@ -7,8 +7,9 @@
  */
 (() => {
   const KEY = 'badminton-screen';
+  const OUT_KEY = 'badminton-screen-out'; // na telefonie: ostatnio udostępniony ekran (gdy tamten mecz usunięto)
   const FOLLOW_MS = 12 * 60 * 60 * 1000;
-  let session = null, touchedAt = 0, liveN = null, lastMatchId = null, ownAt = 0, heardState = null;
+  let session = null, touchedAt = 0, liveN = null, lastMatchId = null, ownAt = 0, heardState = null, starting = false, nextOk = null, wantPick = null;
   try { session = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (_) {}
 
   const active = () => !!session;
@@ -41,6 +42,7 @@
 
   /** Czy to urządzenie może zmieniać wynik tego meczu (zgodny kod, mecz trwa, nie ma sędziego z kontem). */
   function canControl(m) {
+    if (starting) return true;
     return !!session && !!m && !!session.token && m.refereeToken === session.token && m.status === 'active'
       && !m.refereePlayerId && Number(m.id) === Number(session.matchId);
   }
@@ -49,6 +51,7 @@
 
   /** Wysyłamy tylko to, co zmieniono na tym ekranie, a nie każdy nowy stan z chmury. */
   function pushPayload() {
+    if (starting) return null;
     if (!session?.token || !touchedAt) return null;
     const m = matches.find(x => Number(x.id) === Number(session.matchId));
     if (!m || m.refereePlayerId || m.refereeToken !== session.token || (m.updatedAt || 0) !== touchedAt) return null;
@@ -56,11 +59,44 @@
   }
   function pushed(ref) { if (ref?.match?.updatedAt === touchedAt || !ref) touchedAt = 0; }
 
+  /** Goście dopisani na ekranie: do „Gramy!” żyją tylko tutaj, a synchronizacja nie może ich zgubić. */
+  const kept = new Map();
+  function newGuests() {
+    const present = new Set(normalizePresentIds(rosterRotationDraft?.presentIds));
+    return needsServer() ? [...kept.values()].filter(p => present.has(p.id)) : [];
+  }
+  function keepGuests() {
+    if (!needsServer()) return;
+    const draft = rosterRotationDraft;
+    (draft?.provisionalGuestIds || []).forEach(id => { const p = getPlayer(id); if (p && !kept.has(id)) kept.set(id, { ...p }); });
+    kept.forEach((p, id) => { if (!getPlayer(id)) players.push({ ...p }); });
+  }
+  function dropGuests() {
+    if (!kept.size) return;
+    const played = new Set(matches.flatMap(m => getMatchPlayerIds(m)));
+    players = players.filter(p => !(kept.has(p.id) && p.isGuest && !played.has(p.id)));
+    kept.clear();
+  }
+
+  /** Okno zmiany składów otwarte na ekranie, a mecz w tym czasie skończono, usunięto albo zaczęto następny. */
+  function followRotation() {
+    keepGuests();
+    const src = matches.find(x => x.id === rosterRotationSourceMatchId);
+    if (!src || src.status !== 'active' || src.rosterRotationNextMatchId || hasActiveLiveSet(src)) {
+      closeRosterRotationForm();
+      showToast('Gra zmieniła się na innym urządzeniu', 'info');
+    }
+  }
+
   function sync() {
     if (!session || authBootstrapPending) return;
+    if (starting || rosterRotationOpen) { if (rosterRotationOpen && !starting) followRotation(); return; }
+    dropGuests();
+    void checkNext();
     const m = target();
+    paintGone(m);
     if (!m) return;
-    if (isServePickerTransitioning() || document.querySelector('#score-pick, #app-confirm')) return;
+    if (isServePickerTransitioning() || document.querySelector('#score-pick, #app-confirm, .pick-dialog')) return;
     if (Number(openMatchId) !== Number(m.id) || currentTab !== 'matches' || profileOpen || rolePickerOpen) {
       profileOpen = false; rolePickerOpen = false; notifCenterOpen = false;
       openMatch(m.id);
@@ -69,6 +105,10 @@
     if (lastMatchId !== m.id) { lastMatchId = m.id; liveN = null; }
     const live = hasActiveLiveSet(m);
     playRemote(m, live);
+    if (wantPick === Number(m.id)) {
+      wantPick = null;
+      if (isServeDuelActive(m) && !canShowServePicker(m)) { servePickerMatchId = m.id; render(); }
+    }
     if (live) {
       liveN = m.liveSet.n;
       if (!canShowServePicker(m) && (!setPlayOpen || setDetailN != null || editSetN != null)) {
@@ -84,6 +124,88 @@
       liveN = null;
     }
     paintBar(live);
+  }
+
+  /**
+   * Mecz usunięto (albo link prowadzi donikąd): ekran niczego już nie pokazuje ani nie zapisuje.
+   * Czeka na kolejny mecz tej ekipy, a po 10 minutach sam się zamyka.
+   */
+  /* ---------- następna gra w serii debla prosto z ekranu ---------- */
+  const loggedIn = () => userSession.loggedIn && hasAuthAccount();
+  const needsServer = () => !!session && !loggedIn();
+  const canStartNext = () => !!session && (loggedIn() || nextOk === true);
+  /** Czy baza ma już funkcję dla ekranu (bez niej guzik „Zmień składy” się nie pokazuje). */
+  async function checkNext() {
+    if (!needsServer() || nextOk !== null) return;
+    nextOk = false;
+    try { await BadmintonCloud.screenNextMatch({ p_source: null, p_match: null, p_teams: null, p_token: '', p_guests: [] }); nextOk = true; } catch (err) {
+      if (/bad_request/.test(err?.message || '')) nextOk = true;
+      else if (!/PGRST202|42883|404|not find|does not exist/i.test(`${err?.code} ${err?.message}`)) setTimeout(() => { nextOk = null; }, 20000);
+    }
+    if (nextOk && openMatchId != null) render();
+  }
+  async function startNext() {
+    if (starting) return;
+    const sourceId = rosterRotationSourceMatchId;
+    const guests = newGuests().map(p => ({ id: p.id, displayName: p.displayName }));
+    const keep = JSON.stringify({ matches, teams });
+    const back = () => { const k = JSON.parse(keep); matches = k.matches; teams = k.teams; };
+    starting = true;
+    createMatchFromRotationDraft();
+    const source = matches.find(x => x.id === sourceId), next = matches.find(x => Number(x.rotationFromMatchId) === Number(sourceId) && x.status === 'active');
+    if (!source || !next || rosterRotationOpen) { starting = false; return; } // formularz pokazał, czego brakuje
+    const old = new Set(JSON.parse(keep).teams.map(t => t.id));
+    const fresh = side => { const t = teams.find(x => x.id === next.teamMeta?.[side]?.teamId); return t && !old.has(t.id) ? t : null; };
+    next.refereeToken = session.token;
+    next.screenOn = true;
+    try {
+      const res = await BadmintonCloud.screenNextMatch({ p_source: source, p_match: next, p_teams: { A: fresh('A'), B: fresh('B') }, p_token: session.token, p_guests: guests });
+      const id = Number(res?.match_id);
+      session = { ...session, matchId: id };
+      try { sessionStorage.setItem(KEY, JSON.stringify(session)); } catch (_) {}
+      setWatchSession({ matchId: id, name: null, joinedAt: Date.now() });
+      if (id !== next.id || guests.length) { back(); clearServePickerTransition(); servePickerMatchId = null; openMatchId = null; } // ktoś był szybszy albo inny numer: bierzemy stan z bazy
+      if (guests.length) { const ids = new Set(guests.map(g => g.id)); players = players.filter(p => !ids.has(p.id)); }
+      kept.clear();
+      starting = false;
+      await BadmintonCloud.catchUp?.();
+      if (!res.taken) wantPick = id; // wybór serwisu zostaje na ekranie, gdy nowa gra wróci z bazy
+    } catch (err) {
+      starting = false;
+      back();
+      servePickerMatchId = null;
+      openMatchId = sourceId;
+      render();
+      showToast('Nie udało się zacząć gry. Spróbuj jeszcze raz albo zrób to na telefonie.', 'error');
+    }
+  }
+
+  let goneAt = 0;
+  const startedAt = Date.now();
+  function paintGone(m) {
+    const gone = !m && (lastMatchId != null || (matches.length > 0 && Date.now() - startedAt > 8000));
+    const box = document.getElementById('screen-gone');
+    if (!gone) { goneAt = 0; if (box) { box.remove(); document.documentElement.classList.remove('screen--gone'); } return; }
+    if (!goneAt) {
+      goneAt = Date.now();
+      touchedAt = ownAt = 0; heardState = null; liveN = null;
+      stopCourtAlarm();
+      dismissAppConfirm(false);
+      clearSetTimer();
+      setPlayOpen = false; setDetailN = null; editSetN = null; openMatchId = null;
+      render();
+    }
+    if (!box) {
+      const el = document.createElement('div');
+      el.id = 'screen-gone';
+      el.className = 'screen-gone';
+      el.setAttribute('role', 'status');
+      el.innerHTML = `${CAST}<strong>${lastMatchId != null ? 'Ten mecz został usunięty' : 'Nie ma takiego meczu'}</strong><p>Kolejny mecz tej ekipy pojawi się tu sam.</p><button class="btn btn--primary" data-action="screen-leave" type="button">Zamknij ekran</button>`;
+      document.body.appendChild(el);
+      document.documentElement.classList.add('screen--gone');
+      document.documentElement.classList.remove('screen--set');
+    }
+    if (Date.now() - goneAt > 10 * 60 * 1000) exit();
   }
 
   /** Dźwięki tego, co zmieniono na telefonie albo opasce (własne kliknięcia grają od razu, przy guziku). */
@@ -106,7 +228,8 @@
 
   /** Telefon: trwający mecz pokazany na ekranie. */
   function sharedMatch() {
-    const ok = x => x?.screenOn && x.refereeToken && x.status === 'active' && !isMatchArchive(x) && canEditMatch(x) && Date.now() - (x.createdAt || 0) < FOLLOW_MS;
+    // po meczu debla kort jeszcze trwa: budzik dalej ma dzwonić tylko na ekranie
+    const ok = x => x?.screenOn && x.refereeToken && (x.status === 'active' || getLiveCourtEnd(x) > 0) && !isMatchArchive(x) && canEditMatch(x) && Date.now() - (x.createdAt || 0) < FOLLOW_MS;
     const open = matches.find(x => x.id === openMatchId);
     return ok(open) ? open : matches.find(ok) || null;
   }
@@ -144,6 +267,12 @@
     }
     announce();
   }
+  /** Po meczu ekran świeci jeszcze 20 minut (kolejny mecz ekipy), potem tablet może zgasnąć i nie rozładuje się przez noc. */
+  function awake() {
+    if (!session) return false;
+    const m = matches.find(x => Number(x.id) === Number(session.matchId));
+    return !m || m.status === 'active' || Date.now() - (m.finishedAt || m.updatedAt || 0) < 20 * 60 * 1000;
+  }
   /** Tablet mówi, że jest i czy gra dźwięki (przeglądarka pozwala na nie dopiero po dotknięciu ekranu). */
   function announce() {
     if (!session || !link?.on) return;
@@ -156,7 +285,9 @@
   const connected = () => screens.length > 0;
   const mutesPhone = () => !session && screens.some(x => x.sound);
   function paintCast() {
+    const open = matches.find(x => x.id === openMatchId);
     document.querySelectorAll('.icon-btn--cast').forEach(b => {
+      b.hidden = !canShare(open); // mecz skończony na innym urządzeniu
       b.classList.toggle('icon-btn--cast-on', connected());
       b.setAttribute('aria-label', connected() ? 'Mecz jest na tablecie' : 'Pokaż mecz na tablecie');
     });
@@ -179,13 +310,15 @@
       document.getElementById('app').appendChild(tip);
     }
     document.documentElement.classList.toggle('screen--set', live);
+    const clock = document.getElementById('match-clock-display');
+    clock?.classList.toggle('match-board__clock-time--h', clock.textContent.trim().length > 5);
     document.documentElement.classList.toggle('screen--mute', !window.BadmintonSounds?.ready());
   }
 
   // Na tym ekranie działają tylko guziki meczu i seta; reszta aplikacji jest niedostępna.
   const ALLOWED = ['play-set', 'resume-set-play', 'end-match', 'pick-server', 'draw-server', 'cancel-serve-picker-backdrop',
-    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'pause-set-timer', 'resume-set-timer', 'screen-exit', 'screen-full'];
-  const ALLOWED_BOX = '#app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .serve-picker-layer, .set-play__field, #test-mode-intro';
+    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'pause-set-timer', 'resume-set-timer', 'screen-exit', 'screen-leave', 'screen-full', 'court-edit', 'court-stop', 'open-roster-rotation'];
+  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro';
   function allowed(t) {
     if (!t?.closest) return true;
     if (t.closest(ALLOWED_BOX)) return true;
@@ -203,6 +336,7 @@
   }
 
   function exit() {
+    document.getElementById('screen-gone')?.remove();
     closeLink();
     session = null; touchedAt = 0; liveN = null;
     try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PENDING_WATCH_KEY); sessionStorage.removeItem(WATCH_SESSION_KEY); } catch (_) {}
@@ -226,6 +360,7 @@
       touchMatchUpdated(m);
       saveState({ immediatePush: true });
     }
+    try { localStorage.setItem(OUT_KEY, JSON.stringify({ token: m.refereeToken, at: Date.now(), by: m.createdByPlayerId, ids: getMatchPlayerIds(m) })); } catch (_) {}
     return `${getAppShareUrl()}?ekran=${m.id}&k=${ensureRefereeToken(m)}`;
   }
 
@@ -236,8 +371,15 @@
     const prev = matches.filter(x => x.id !== match.id && x.screenOn && x.refereeToken && now - (x.createdAt || 0) < FOLLOW_MS
       && (Number(x.createdByPlayerId) === Number(match.createdByPlayerId) || getMatchPlayerIds(x).filter(id => ids.includes(id)).length >= 2))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
-    if (!prev || matches.some(x => x.id !== match.id && x.status === 'active' && !isMatchArchive(x) && x.refereeToken === prev.refereeToken && x.id !== prev.id)) return;
-    match.refereeToken = prev.refereeToken;
+    let token = prev?.refereeToken;
+    if (!token) {
+      try {
+        const o = JSON.parse(localStorage.getItem(OUT_KEY) || 'null');
+        if (o && now - o.at < FOLLOW_MS && (Number(o.by) === Number(match.createdByPlayerId) || o.ids.filter(id => ids.includes(id)).length >= 2)) token = o.token;
+      } catch (_) {}
+    }
+    if (!token || matches.some(x => x.id !== match.id && x.status === 'active' && !isMatchArchive(x) && x.refereeToken === token && x.id !== prev?.id)) return;
+    match.refereeToken = token;
     match.screenOn = true;
   }
 
@@ -307,13 +449,14 @@
       if (canShare(m)) void (connected() ? openConnected(m) : openShare(m));
     } else if (act === 'screen-full') {
       if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => {});
-    } else if (act === 'screen-exit') {
+    } else if (act === 'screen-leave') exit();
+    else if (act === 'screen-exit') {
       showAppConfirm({ title: 'Wyjść z ekranu meczu?', message: 'Mecz trwa dalej na telefonach. Żeby wrócić, zeskanuj kod jeszcze raz.', confirmLabel: 'Wyjdź' }).then(ok => { if (ok) exit(); });
     }
   });
   setInterval(() => { if (session) sync(); }, 300);
-  setInterval(keepLink, 1500);
+  setInterval(() => { keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
   window.addEventListener('offline', () => closeLink());
 
-  window.BadmintonScreen = { boot, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { boot, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();

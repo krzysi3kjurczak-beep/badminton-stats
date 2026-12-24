@@ -598,6 +598,15 @@
     try { getClient()?.removeChannel(channel); } catch (_) {}
   }
 
+  /** v456: ekran bez konta zaczyna następną grę w serii (funkcja w bazie sprawdza kod z linku). */
+  async function screenNextMatch(args) {
+    const sb = getClient();
+    if (!sb) throw new Error('offline');
+    const { data, error } = await sb.rpc('screen_next_match', args);
+    if (error) throw error;
+    return data;
+  }
+
   function cachedMatch(id) {
     const m = leagueRowCache?.payload?.matches?.find(x => Number(x.id) === Number(id));
     return m ? cloneJson(m) : null;
@@ -1483,6 +1492,7 @@
     openLiveChannel,
     closeLiveChannel,
     cachedMatch,
+    screenNextMatch,
     cachedMatchAt,
     keepClean,
     refreshLeagueFromCloud,

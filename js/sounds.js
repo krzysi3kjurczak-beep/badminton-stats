@@ -160,7 +160,7 @@
   function play(name, { force = false, group = GROUP_OF[name], ...params } = {}) {
     if (!DATA[name]) return false;
     // v455: gdy mecz jest na tablecie, dźwięki meczu grają tylko tam (`court` = pilot z opaski, reszta `force` to próbki w ustawieniach)
-    const elsewhere = GROUP_OF[name] === 'match' && (!force || params.court) && !/^court/.test(name) && !!window.BadmintonScreen?.mutesPhone();
+    const elsewhere = GROUP_OF[name] === 'match' && (!force || params.court) && !!window.BadmintonScreen?.mutesPhone();
     if (!force) {
       vibrateFor(name); // przed sprawdzeniem wyciszenia — wibracje mają własny przełącznik
       if (!settings.on || !settings[group]) return false;
