@@ -9402,7 +9402,9 @@ function resumeLiveSet(m) {
 
 function updateSetPlayClock(m) {
   const el = document.getElementById('set-play-clock');
-  if (el) el.textContent = formatSportClock(getLiveSetElapsed(m));
+  if (!el) return;
+  el.textContent = formatSportClock(getLiveSetElapsed(m));
+  el.classList.toggle('set-play__clock--h', el.textContent.length > 5);
 }
 
 function renderLiveBadge(small = false, { matchLevel = false } = {}) {
@@ -16855,7 +16857,7 @@ function updateSetPlayDOM(m, opts = {}) {
     const clockEl = document.getElementById('set-play-clock');
     if (clockEl) clockEl.classList.remove('set-play__clock--break');
     const ctl = clockWrap.querySelector('.match-board__clock-ctl');
-    const ctlHtml = renderSetClockControls(m);
+    const ctlHtml = renderSetClockControls(m, !canScoreMatch(m));
     if (ctlHtml && !ctl) {
       clockWrap.insertAdjacentHTML('beforeend', ctlHtml);
     } else if (!ctlHtml && ctl) {
@@ -16916,13 +16918,16 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
   const setBadge = ls.status === 'running' ? renderLiveBadge(true)
     : ls.status === 'paused' ? renderBreakBadge(true) : renderLiveBadge(true);
   const refereeMode = referee || isMatchRefereeMode(m);
-  return `
+  // v454: tablica wyników w poziomie (w pionie .set-live nic nie zmienia). Wszystko w .set-live skaluje się do wielkości okna (cqw/cqh), żeby było widać z kortu.
+  const doubles = m.teamA.length > 1 || m.teamB.length > 1;
+  const long = ['A', 'B'].some(sd => formatTeam(sd === 'A' ? m.teamA : m.teamB, getTeamMeta(m, sd), m).length > 13);
+  return `<div class="set-live${doubles ? ' set-live--doubles' : ''}${long ? ' set-live--long' : ''}"><div class="set-live__in">
         ${refereeMode && showRefereeTag ? renderMatchRefereeChip(m).replace('class="match-referee-chip"', 'class="match-referee-chip match-referee-chip--overlay"') : ''}
         ${showTitle ? `<div class="set-play__head"><p class="set-play__set-n">Set ${ls.n}${readonly ? ' · podgląd' : ''}</p></div>` : ''}
 
         <div class="set-play__clock-wrap">
           ${setBadge}
-          <div class="set-play__clock" id="set-play-clock">${formatSportClock(getLiveSetElapsed(m))}</div>
+          <div class="set-play__clock${getLiveSetElapsed(m) >= 3600 ? ' set-play__clock--h' : ''}" id="set-play-clock">${formatSportClock(getLiveSetElapsed(m))}</div>
           ${renderSetClockControls(m, readonly)}
         </div>
         ${renderCourtChip(m)}
@@ -16936,7 +16941,8 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
         <div class="set-play__tools${ls.scoreA || ls.scoreB ? '' : ' set-play__tools--off'}">
           <button class="set-play__tool" data-action="live-undo-point" type="button">${LIVE_UNDO_ICON}<span>Cofnij punkt</span></button>
           <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść</span></button>
-        </div>`}`;
+        </div>`}
+      </div></div>`;
 }
 
 function renderSetPlayOverlay(m) {
