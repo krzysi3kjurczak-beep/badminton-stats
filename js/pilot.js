@@ -381,7 +381,7 @@
   /** Okienko w meczu: co robi który guzik, z nazwami stron (tylko do czytania). */
   function keysHtml(m) {
     const map = keyMap(), name = s => `<b>${escAttr(formatTeam(s === 'A' ? m.teamA : m.teamB, getTeamMeta(m, s), m))}</b>`;
-    const what = { me: `punkt dla: ${name(mySide(m))} / zatwierdź`, them: `punkt dla: ${name(other(mySide(m)))}`, undo: 'cofnij punkt' };
+    const what = { me: `punkt dla: ${name(mySide(m))} <small>/&nbsp;zatwierdź</small>`, them: `punkt dla: ${name(other(mySide(m)))}`, undo: 'cofnij punkt' };
     const row = (key, icon) => `<li class="pilot-guide__key${key === 'pause' ? ' pilot-guide__key--main' : ''}${map[key] === 'me' ? ' pilot-guide__key--me' : ''}"><i>${icon}</i><span>${what[map[key]]}</span></li>`;
     return `<ul class="pilot-guide__keys">${row('prev', G_PREV)}${row('pause', G_PAUSE)}${row('next', G_NEXT)}</ul>`;
   }

@@ -17116,7 +17116,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
 
         ${readonly ? '' : `
         <div class="set-play__tools${ls.scoreA || ls.scoreB ? '' : ' set-play__tools--off'}">
-          <button class="set-play__tool" data-action="live-undo-point" type="button">${LIVE_UNDO_ICON}<span>Cofnij punkt</span></button>
+          <button class="set-play__tool" data-action="live-undo-point" type="button" aria-label="Cofnij punkt">${LIVE_UNDO_ICON}<span>Cofnij<b class="set-play__tool-more"> punkt</b></span></button>
           ${window.BadmintonPilot?.button(m) || ''}
           <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść</span></button>
         </div>`}
@@ -26387,7 +26387,7 @@ const APP_TOUR_STEPS = [
     tab: 'matches',
     title: 'Nowy mecz',
     text: 'Plusem zakładasz mecz. Dotknij, żeby zobaczyć formularz — w samouczku nic się nie zapisze.',
-    inside: () => (newMatchOpen ? 'Podaj miejsce. Jeśli chcesz, włącz przypomnienie o końcu czasu na korcie. Potem wybierz singiel lub debel i zawodników. W meczu punkty dodajesz plusami, a pomyłkę cofa guzik „Cofnij punkt”.'
+    inside: () => (newMatchOpen ? 'Podaj miejsce. Jeśli chcesz, włącz przypomnienie o końcu czasu na korcie. Potem wybierz singiel lub debel i zawodników. W meczu punkty dodajesz plusami, a pomyłkę cofa guzik „Cofnij”.'
       : 'Formularz zamknięty. Plus czeka na dole, gdy będziecie gotowi do gry.'),
   },
   {
