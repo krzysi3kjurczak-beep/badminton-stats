@@ -1,5 +1,5 @@
 /*
- * v455: pilot z opaski (np. Mi Band), zegarka, słuchawek albo guzika Bluetooth: wszystko, co umie sterować muzyką.
+ * v455: pilot z opaski (np. Mi Band), zegarka albo guzika Bluetooth: wszystko, co umie sterować muzyką.
  * W trakcie seta gra bardzo cichy dźwięk, dzięki czemu telefon oddaje aplikacji guziki sterowania muzyką:
  *   pauza (największy guzik) = punkt dla nas, następny = punkt dla rywali, poprzedni = cofnij punkt.
  * Na opasce zamiast tytułu piosenki jest wynik, a zamiast czasu piosenki czas seta.
@@ -90,12 +90,12 @@
       const box = probing && document.querySelector('.pilot-probe');
       if (box && grabs < 3) {
         grabs++;
-        box.innerHTML = 'Opaska sterowała inną muzyką. Już ją przejmuję.<br><b>Naciśnij guzik jeszcze raz.</b>';
+        box.innerHTML = 'Zegarek sterował inną muzyką. Już go przejmuję.<br><b>Naciśnij guzik jeszcze raz.</b>';
         setTimeout(() => { if (wanted && blocked) { blocked = false; sync(); } }, 700);
         return;
       }
       // rozmowa albo inna muzyka: nie wyrywamy jej dźwięku, wracamy po dotknięciu ekranu
-      showToast('Inny dźwięk przejął guziki opaski. Dotknij ekranu, żeby wróciły do meczu.', 'warn');
+      showToast('Inny dźwięk przejął guziki zegarka. Dotknij ekranu, żeby wróciły do meczu.', 'warn');
     });
     return a;
   }
@@ -173,7 +173,7 @@
     // próba bez punktu tylko wtedy, gdy okno z tą informacją naprawdę jest na ekranie
     if (probing && document.querySelector('.pilot-probe')) { probing(); return; }
     const m = currentMatch();
-    if (first) showToast(m ? 'Opaska działa' : 'Opaska działa. Punkty policzy, gdy ruszy set.', 'info');
+    if (first) showToast(m ? 'Zegarek działa' : 'Zegarek działa. Punkty policzy, gdy ruszy set.', 'info');
     if (!m || m.id !== matchId) return;
     const me = mySide(m), on = !!window.BadmintonSounds?.getSettings().on;
     // potwierdzenie słychać z kortu, także przy zgaszonym ekranie; punkt rywali brzmi niżej
@@ -322,7 +322,7 @@
   }
 
   /** „Online” dopiero po pierwszym sygnale: strona nie wie, czy opaska jest połączona z telefonem. */
-  const label = () => !wanted ? 'Pilot z opaski: niepołączony' : blocked || !heard ? 'Pilot z opaski: czeka na sygnał' : 'Pilot z opaski: połączony';
+  const label = () => !wanted ? 'Smartwatch jako pilot: niepołączony' : blocked || !heard ? 'Smartwatch jako pilot: czeka na sygnał' : 'Smartwatch jako pilot: połączony';
 
   function paintButton() {
     document.querySelectorAll('[data-action="pilot"]').forEach(b => {
@@ -337,24 +337,37 @@
   const G_PREV = G('<path d="M18 5v14L8 12zM5 5h2.4v14H5z"/>'), G_NEXT = G('<path d="M6 5v14l10-7zM16.6 5H19v14h-2.4z"/>'), G_PAUSE = G('<path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/>');
 
   /** Rysunek guzików opaski: w secie z nazwami stron, w profilu (bez meczu) do klikania. */
+  /** Okienko w meczu: co robi który guzik, z nazwami stron (tylko do czytania). */
   function keysHtml(m) {
     const map = keyMap(), name = s => `<b>${escAttr(formatTeam(s === 'A' ? m.teamA : m.teamB, getTeamMeta(m, s), m))}</b>`;
-    const what = m ? { me: `punkt dla: ${name(mySide(m))}`, them: `punkt dla: ${name(other(mySide(m)))}`, undo: 'cofnij punkt' }
-      : { me: '<b>punkt dla nas</b>', them: '<b>punkt dla rywali</b>', undo: '<b>cofnij punkt</b>' };
-    const row = (key, icon, label) => {
-      const cls = `pilot-guide__key${key === 'pause' ? ' pilot-guide__key--main' : ''}${map[key] === 'me' ? ' pilot-guide__key--me' : ''}`, inner = `<i>${icon}</i><span>${what[map[key]]}</span>`;
-      return m ? `<li class="${cls}">${inner}</li>` : `<li><button class="${cls}" data-pilot-key="${key}" type="button" aria-label="${label}, zmień działanie">${inner}</button></li>`;
-    };
-    return `<ul class="pilot-guide__keys">${row('prev', G_PREV, 'Poprzedni utwór')}${row('pause', G_PAUSE, 'Pauza')}${row('next', G_NEXT, 'Następny utwór')}</ul>`;
+    const what = { me: `punkt dla: ${name(mySide(m))}`, them: `punkt dla: ${name(other(mySide(m)))}`, undo: 'cofnij punkt' };
+    const row = (key, icon) => `<li class="pilot-guide__key${key === 'pause' ? ' pilot-guide__key--main' : ''}${map[key] === 'me' ? ' pilot-guide__key--me' : ''}"><i>${icon}</i><span>${what[map[key]]}</span></li>`;
+    return `<ul class="pilot-guide__keys">${row('prev', G_PREV)}${row('pause', G_PAUSE)}${row('next', G_NEXT)}</ul>`;
+  }
+
+  /** Profil: rysunek zegarka z guzikami, obok co robią; klamra spina dwa sąsiednie, a jej strzałki zamieniają je miejscami. */
+  const KEYS = ['prev', 'pause', 'next'];
+  const KEY_ICONS = { prev: G_PREV, pause: G_PAUSE, next: G_NEXT };
+  const ACTS = { me: ['+1', 'Punkt dla nas'], them: ['+1', 'Punkt dla rywali'], undo: ['<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>', 'Cofnij punkt'] };
+  const SWAP_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>';
+  function swapHtml() {
+    const map = keyMap(), act = i => ACTS[map[KEYS[i]]];
+    return `<div class="pilot-swap">
+        <div class="pilot-swap__watch" aria-hidden="true"></div>
+        ${KEYS.map((k, i) => `<i class="pilot-swap__key" style="grid-row:${i + 2}" aria-hidden="true">${KEY_ICONS[k]}</i>
+        <div class="pilot-swap__act pilot-swap__act--${map[k]}" style="grid-row:${i + 2}"><em>${act(i)[0]}</em><span>${act(i)[1]}</span></div>`).join('')}
+        ${[0, 1].map(i => `<b class="pilot-swap__brace pilot-swap__brace--${i}" aria-hidden="true"></b>
+        <button class="pilot-swap__btn pilot-swap__btn--${i}" data-pilot-swap="${i}" type="button" aria-label="Zamień miejscami: ${act(i)[1]} i ${act(i + 1)[1]}">${SWAP_ICON}</button>`).join('')}
+      </div>`;
   }
 
   async function openDialog(m) {
-    const answer = showAppConfirm({ title: 'Pilot z opaski', message: ' ', confirmLabel: wanted ? 'Rozłącz' : 'Połącz', cancelLabel: 'Zamknij' });
+    const answer = showAppConfirm({ title: 'Smartwatch jako pilot', message: ' ', confirmLabel: wanted ? 'Rozłącz' : 'Połącz', cancelLabel: 'Zamknij' });
     const box = document.querySelector('#app-confirm .app-confirm__message');
     if (box) box.outerHTML = `<div class="pilot-guide">
-        <p>Połącz i otwórz na opasce sterowanie muzyką.</p>
+        <p>Połącz i otwórz na zegarku sterowanie muzyką.</p>
         ${keysHtml(m)}
-        <p>Po punkcie zobaczysz na opasce wynik oraz kto serwuje i z której strony, np.&nbsp;„Ty&nbsp;z&nbsp;prawej”.</p>
+        <p>Po punkcie zobaczysz na zegarku wynik oraz kto serwuje i z której strony, np.&nbsp;„Ty&nbsp;z&nbsp;prawej”.</p>
         <p class="pilot-guide__hint">Guziki zmienisz w profilu.</p>
         <label class="pilot-guide__skip"><input type="checkbox" class="match-filters__draws-cb" id="pilot-skip"${userSession.pilotNoHelp ? ' checked' : ''}><span>Nie pokazuj następnym razem</span></label>
       </div>`;
@@ -390,14 +403,14 @@
     if (wanted && noSignal) { void probe(m); return; } // szara, miga: czeka na sygnał, więc pokazujemy próbę zamiast rozłączać
     if (!userSession.pilotNoHelp) { void openDialog(m); return; }
     toggle(m);
-    if (wanted) void probe(m); else showToast('Opaska rozłączona', 'info');
+    if (wanted) void probe(m); else showToast('Zegarek rozłączony', 'info');
   });
   /**
    * Strona nie wie, czy opaska jest połączona z telefonem (przeglądarka tego nie udostępnia),
    * dlatego sprawdzamy to naprawdę: czekamy na naciśnięcie guzika.
    */
   async function probe(m) {
-    const answer = showAppConfirm({ title: 'Sprawdź opaskę', message: 'Naciśnij teraz dowolny guzik muzyki na opasce.\nTo próba, punkt się nie doda.', cancelLabel: `${ICON_OFF}<span>Rozłącz</span>` });
+    const answer = showAppConfirm({ title: 'Sprawdź zegarek', message: 'Naciśnij teraz dowolny guzik muzyki na zegarku.\nTo próba, punkt się nie doda.', cancelLabel: `${ICON_OFF}<span>Rozłącz</span>` });
     // jeden guzik: okno zamyka sygnał z opaski albo „Rozłącz”; dotknięcie obok i „wstecz” tylko je chowają, pilot dalej czeka
     let off = false;
     document.querySelector('#app-confirm [data-action="app-confirm-ok"]')?.remove();
@@ -411,7 +424,7 @@
       const t = text();
       if (!probing || !t) return;
       t.classList.add('pilot-probe--none');
-      t.innerHTML = '<b>Brak sygnału z opaski.</b><br>Sprawdź, czy jest połączona z telefonem (w aplikacji opaski, np. Mi Fitness), i otwórz na niej sterowanie muzyką. Jeśli widać tam inną muzykę, np. Spotify, zamknij tamtą aplikację w telefonie. Potem naciśnij guzik jeszcze raz.';
+      t.innerHTML = '<b>Brak sygnału z zegarka.</b><br>Sprawdź, czy jest połączony z telefonem (w aplikacji zegarka, np. Mi Fitness), i otwórz na nim sterowanie muzyką. Jeśli widać tam inną muzykę, np. Spotify, zamknij tamtą aplikację w telefonie. Potem naciśnij guzik jeszcze raz.';
     }, 15000);
     probing = () => {
       probing = null;
@@ -428,21 +441,31 @@
     if (off && wanted) toggle(m);
   }
 
-  /** Profil: co robi który guzik i dłuższe wyjaśnienie. */
+  /** Profil: zwinięta karta; w środku zamiana guzików i trzy krótkie wskazówki. */
+  let cardOpen = false;
   function profileCard() {
     if (!supported()) return '';
+    const line = (icon, text) => `<li>${icon}<span>${text}</span></li>`;
+    const g = d => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
     return `
-      <div class="profile-card pilot-card">
-        <h3 class="profile-card__title">Pilot z opaski</h3>
-        <p>Punkty w secie dodasz z opaski, zegarka lub słuchawek. Pilota połączysz w meczu, u góry, albo w secie pod wynikiem. Dotknij guzika, żeby zmienić, co robi:</p>
-        ${keysHtml(null)}
-        <p>Po punkcie zobaczysz na opasce wynik oraz kto serwuje i z której strony, np.&nbsp;„Ty&nbsp;z&nbsp;prawej”.</p>
-        <p>Każdy gracz może połączyć pilota na swoim telefonie. Ten sam punkt kliknięty przez kilka osób policzy się raz. Kto siedzi, ma pilota wstrzymanego, a po wejściu na kort działa on znowu sam. Inna muzyka w telefonie się zatrzyma.</p>
-        <p>Głośność na opasce zmienia głośność dźwięków meczu w telefonie. Gdy mecz jest pokazany na tablecie, dźwięki grają tylko tam, a ich głośność ustawisz ikonką ekranu w widoku meczu.</p>
-        <div class="security-row security-row--sub">
-          <span class="security-row__text"><span class="security-row__title">Pokazuj instrukcję w meczu</span></span>
-          ${renderUiSwitch({ on: !userSession.pilotNoHelp, action: 'pilot-help', label: 'Pokazuj instrukcję w meczu' })}
-        </div>
+      <div class="profile-card pilot-card${cardOpen ? ' pilot-card--open' : ''}">
+        <button class="pilot-card__head" data-action="pilot-card" type="button" aria-expanded="${cardOpen}">
+          <span class="pilot-card__icon">${ICON}</span>
+          <span class="pilot-card__name"><strong>Smartwatch jako pilot</strong><small>Dodawaj punkty z ręki</small></span>
+          <svg class="pilot-card__chev" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        ${cardOpen ? `<div class="pilot-card__body">
+          ${swapHtml()}
+          <ul class="pilot-card__tips">
+            ${line(ICON, 'Połączysz zegarek w meczu, taką ikonką u&nbsp;góry')}
+            ${line(g('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), 'Po punkcie zobaczysz na nim wynik i&nbsp;kto serwuje')}
+            ${line(g('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'), 'Aplikacja udaje odtwarzacz muzyki, żeby działał każdy zegarek. Dlatego inna muzyka się zatrzyma')}
+          </ul>
+          <div class="security-row security-row--sub">
+            <span class="security-row__text"><span class="security-row__title">Pokazuj instrukcję w meczu</span></span>
+            ${renderUiSwitch({ on: !userSession.pilotNoHelp, action: 'pilot-help', label: 'Pokazuj instrukcję w meczu' })}
+          </div>
+        </div>` : ''}
       </div>`;
   }
   function repaintCard() {
@@ -450,7 +473,6 @@
     if (el) patchElement(el, profileCard()); // element zostaje, więc strona nie przeskakuje
   }
 
-  // kolejne działanie z listy; guzik, który je miał, dostaje poprzednie, więc zawsze jest komplet
   document.addEventListener('click', e => {
     if (e.target.closest?.('[data-action="pilot-help"]')) {
       userSession.pilotNoHelp = !userSession.pilotNoHelp;
@@ -459,14 +481,17 @@
       repaintCard();
       return;
     }
-    const b = e.target.closest?.('[data-pilot-key]');
+    if (e.target.closest?.('[data-action="pilot-card"]')) { cardOpen = !cardOpen; repaintCard(); return; }
+    const b = e.target.closest?.('[data-pilot-swap]');
     if (!b) return;
-    const map = keyMap(), key = b.dataset.pilotKey, order = ['me', 'them', 'undo'], next = order[(order.indexOf(map[key]) + 1) % 3];
-    map[Object.keys(map).find(k => map[k] === next)] = map[key];
-    map[key] = next;
+    const map = keyMap(), i = Number(b.dataset.pilotSwap), [k1, k2] = [KEYS[i], KEYS[i + 1]];
+    [map[k1], map[k2]] = [map[k2], map[k1]];
     userSession.pilotMap = map;
     saveState({ cloudScope: 'user' });
     repaintCard();
+    // oba kafelki wjeżdżają ze starych miejsc, więc widać, co się z czym zamieniło
+    const acts = document.querySelectorAll('.pilot-swap__act'), d = acts[i + 1]?.offsetTop - acts[i]?.offsetTop;
+    if (d && !matchMedia('(prefers-reduced-motion: reduce)').matches) for (const [el, y] of [[acts[i], d], [acts[i + 1], -d]]) el.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.3,.8,.3,1)' });
   });
 
   // przytrzymanie guzika „Pilot” pokazuje instrukcję, gdy jest ukryta
@@ -544,7 +569,7 @@
     tip.className = `pilot-tip${inMatch ? ' pilot-tip--match' : ''}`;
     tip.dataset.view = `${inSet ? 'set' : 'match'}-${m.id}`;
     tip.setAttribute('role', 'status');
-    tip.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Masz opaskę lub zegarek?</strong><small>Możesz z niej dodawać punkty.</small></span>
+    tip.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Masz smartwatch lub opaskę?</strong><small>Możesz z ręki dodawać punkty.</small></span>
       <button type="button" class="pilot-tip__btn pilot-tip__btn--main" data-pilot-tip="show">Połącz pilota</button>
       <button type="button" class="pilot-tip__btn" data-pilot-tip="later">Nie teraz</button>`;
     document.body.appendChild(tip);
@@ -566,6 +591,7 @@
 
   window.BadmintonPilot = {
     icon: ICON,
+    cardOpen: () => cardOpen,
     profileCard,
     button: m => supported() && (!m || mayUse(m)) ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}" aria-label="${label()}">${ICON_LIVE}</button>` : '',
     /** Górny pasek meczu: łączenie przed pierwszym setem i między setami. */

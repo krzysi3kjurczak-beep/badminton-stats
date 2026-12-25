@@ -26357,7 +26357,7 @@ const APP_TOUR_STEPS = [
     target: '.bottom-nav__item[data-tab="matches"]',
     title: 'Mecze',
     text: 'Wyniki, mecze na żywo i umawianie się na grę. Dotknij, żeby zajrzeć.',
-    inside: () => (openMatchId != null ? 'Tu są sety, przebieg i statystyki meczu. W trakcie gry możesz kibicować albo sędziować.'
+    inside: () => (openMatchId != null ? 'Tu są sety, przebieg i statystyki meczu. Ikonka ekranu pokaże wynik na tablecie, a w trakcie gry możesz kibicować albo sędziować.'
       : matchesRosterTab === 'planning' ? 'Tu umawiacie się na grę: termin, miejsce i lista chętnych. Aplikacja przypomni o meczu.'
       : 'Dotknij meczu, żeby zobaczyć szczegóły. Przytrzymaj swój mecz, żeby zaznaczyć kilka i połączyć je w serię. Zajrzyj też do zakładki Zaplanowane.'),
   },
@@ -26376,8 +26376,12 @@ const APP_TOUR_STEPS = [
   },
   {
     band: true,
-    title: 'Punkty z opaski',
-    text: 'Masz opaskę lub zegarek? W meczu dotknij „Pilot” i dodawaj punkty z ręki.\nA ikonka ekranu w meczu pokaże wynik na tablecie lub drugim telefonie.',
+    onlyIf: () => !!window.BadmintonPilot?.profileCard(),
+    target: '#profile-btn',
+    title: 'Smartwatch jako pilot',
+    text: 'Masz smartwatch lub opaskę? Możesz dodawać punkty z ręki. Dotknij, żeby zobaczyć gdzie.',
+    focus: '.pilot-card',
+    inside: () => (window.BadmintonPilot?.cardOpen() ? 'Klamra ze strzałkami zamienia dwa guziki miejscami. Zegarek połączysz w meczu, taką samą ikonką u góry.' : 'Dotknij „Smartwatch jako pilot”, żeby rozwinąć.'),
   },
   {
     target: '.bottom-nav__item[data-tab="players"]',
@@ -26432,14 +26436,18 @@ let appTourOnly = null;
 
 /* v434: po aktualizacji wracający użytkownik widzi krótki samouczek samych nowości (raz na urządzenie).
    Przy następnych nowościach: zmień NEWS_ID i kroki. */
-const NEWS_ID = '456';
+const NEWS_ID = '465';
 const NEWS_KEY = 'badminton-news-seen';
 const NEWS_STEPS = [
   {
-    since: 456,
+    since: 465,
     band: true,
-    title: 'Nowość: punkty z opaski',
-    text: 'Masz opaskę lub zegarek? W meczu dotknij „Pilot” i dodawaj punkty z ręki.\nA ikonka ekranu w meczu pokaże wynik na tablecie lub drugim telefonie.',
+    onlyIf: () => !!window.BadmintonPilot?.profileCard(),
+    target: '#profile-btn',
+    title: 'Nowość: smartwatch jako pilot',
+    text: 'Masz smartwatch lub opaskę? Możesz dodawać punkty z ręki. Dotknij, żeby zobaczyć gdzie.',
+    focus: '.pilot-card',
+    inside: () => (window.BadmintonPilot?.cardOpen() ? 'Klamra ze strzałkami zamienia dwa guziki miejscami. Zegarek połączysz w meczu, taką samą ikonką u góry.' : 'Dotknij „Smartwatch jako pilot”, żeby rozwinąć.'),
   },
   {
     since: 451,
@@ -26454,7 +26462,7 @@ const NEWS_STEPS = [
     title: 'Nowość: budzik na korcie',
     text: 'Telefon przypomni, że kończy Wam się czas. Dotknij plusa, żeby zobaczyć gdzie.',
     focus: '#new-match-court',
-    inside: () => (newMatchOpen ? 'Wybierz, do której macie kort. Budzik zadzwoni 5 minut wcześniej i o tej godzinie, jeśli aplikacja jest otwarta. W trakcie gry godzinę zmienisz pod datą meczu.'
+    inside: () => (newMatchOpen ? 'Włącz przypomnienie i wybierz, do której macie kort. Budzik zadzwoni 5 minut wcześniej i o tej godzinie, jeśli aplikacja jest otwarta. W trakcie gry godzinę zmienisz pod datą meczu.'
       : 'Formularz zamknięty. Plus czeka na dole.'),
   },
   {
