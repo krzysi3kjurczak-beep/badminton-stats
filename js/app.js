@@ -8,7 +8,12 @@ function dismissBootCover() {
   if (!el || el.hidden || el.classList.contains('boot-cover--out')) return;
   el.classList.add('boot-cover--out');
   setTimeout(() => { el.hidden = true; }, 240);
+  landOnOpen = landOnOpen && userSession.loggedIn && !window.BadmintonScreen?.active();
+  if (landOnOpen) window.BadmintonLogo?.land(LOGO_LAND_DELAY);
 }
+/** v471: lotka ląduje w logo przy otwarciu, ale tylko u kogoś, kto był już zalogowany i zna aplikację (nie po rejestracji ani logowaniu). */
+const LOGO_LAND_DELAY = 180;
+let landOnOpen = false;
 
 const STORAGE_KEY = window.badmintonModeKey?.('badminton-app-state') || 'badminton-app-state'; // v445: tryb testowy ma osobne miejsce
 const BIOMETRIC_STORE_KEY = 'badminton-biometric';
@@ -410,6 +415,7 @@ let sfxMatchEndAt = 0;
 function sfxSetStart() {
   sfx('whistle');
   sfx('shuttle', { delay: 0.7 });
+  setTimeout(() => window.BadmintonLogo?.play(), 300); // v471: połowa lotu (lotka poza ekranem) wypada równo z uderzeniem
 }
 
 function sfx(name, opts) {
@@ -2055,6 +2061,8 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const data = JSON.parse(raw);
+      const me = data.userSession; // zapis z poprzedniego użycia, więc świeże logowanie się tu nie liczy
+      landOnOpen = !!(me?.loggedIn && me.playerId != null && me.tourDoneAt);
       let needsSave = !data.stateVersion || data.stateVersion < STATE_VERSION;
       const staleActive = (data.matches || []).some(m =>
         m.status === 'active' && (m.result === 'win' || m.result === 'draw') && (m.sets || []).some(s => s.status === 'finished')
@@ -14971,11 +14979,28 @@ function finalizeServeSide(matchId, side) {
   }
   touchMatchUpdated(m);
   saveState({ immediatePush: true });
+  const early = earlyPoints.splice(0);
+  early.forEach(s => { const now = matches.find(x => x.id === matchId); if (now?.liveSet) adjustLiveScore(now, s, 1); });
 }
+
+/** v471: plus widać już, gdy set się dopiero otwiera. Kliknięcie z tej chwili nie przepada: punkt wchodzi zaraz po otwarciu. */
+const earlyPoints = [];
+document.addEventListener('click', e => {
+  if (servePickerPhase !== 'expand') return;
+  const btn = [...document.querySelectorAll('.serve-expand-shell--revealed .serve-expand-stage--set .set-play__pt-btn')].find(b => {
+    const r = b.getBoundingClientRect();
+    return e.clientX >= r.left - 6 && e.clientX <= r.right + 6 && e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6;
+  });
+  if (!btn) return;
+  e.stopImmediatePropagation();
+  earlyPoints.push(btn.closest('.set-play__side--b') ? 'B' : 'A');
+  sfx('point');
+}, true);
 
 function confirmServeSide(m, side) {
   if (!m?.serveDuel || servePickerPhase) return;
   servePickerChosenSide = side;
+  earlyPoints.length = 0;
   servePickerPhase = 'confirm';
   if (openMatchId === m.id) {
     if (!patchServePickerConfirm(side)) patchServePickerOverlay(m);
@@ -16158,7 +16183,7 @@ function renderMatchActionsHtml(m) {
   if ((active || editing) && editable) {
     return `
               <div class="match-actions">
-                ${canPlaySet ? `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${playSetLabel}</button>` : ''}
+                ${canPlaySet ? window.BadmintonScreen?.startsOnPhone(m) ? BadmintonScreen.startNote() : `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${playSetLabel}</button>` : ''}
                 ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled match-actions__main" type="button" disabled>${playSetLabel}</button>` : ''}
                 ${pair('btn--end-match')}
                 ${editing ? `<button class="set-play__cancel" data-action="cancel-match-edit" type="button" aria-label="Anuluj zmiany">${CANCEL_SET_ICON} Anuluj zmiany</button>` : ''}
@@ -16167,7 +16192,7 @@ function renderMatchActionsHtml(m) {
   if ((active || editing) && refereeCtl && !editable) {
     return `
               <div class="match-actions match-actions--referee">
-                ${canPlaySet ? `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${playSetLabel}</button>` : ''}
+                ${canPlaySet ? window.BadmintonScreen?.startsOnPhone(m) ? BadmintonScreen.startNote() : `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${playSetLabel}</button>` : ''}
                 ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled match-actions__main" type="button" disabled>${playSetLabel}</button>` : ''}
                 ${pair('btn--end-match')}
               </div>`;
@@ -26480,7 +26505,7 @@ function scheduleNewsTour() {
     appTourEntered = new Set();
     appTourStep = 0;
     renderAppTour();
-  }, 3000);
+  }, landOnOpen && performance.now() < 15000 ? 1000 : 3000); // v471: nowości zaraz po lądowaniu lotki
 }
 
 function getAppTourSteps() {

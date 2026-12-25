@@ -10844,6 +10844,17 @@ html.screen .court-alarm { zoom: 1.25; }
 .screen-gone .btn { width: auto; min-height: 52px; padding: 0 28px; }
 html.screen--gone .screen-tap { display: none !important; }
 
+/* v471: na drugim ekranie: pierwszy set i wybór serwisu są na telefonie */
+.screen-start { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0; min-height: clamp(46px, 9vh, 72px); padding: 0 clamp(16px, 2.4vw, 34px); border: 1.5px solid var(--accent); border-radius: 14px; background: rgba(61, 214, 140, .1); color: var(--text-primary); font-size: clamp(1rem, 2.9vh, 1.45rem); font-weight: 600; text-align: center; }
+.screen-start svg { flex: none; width: 1.5em; height: 1.5em; color: var(--accent); }
+.screen-serve { position: fixed; z-index: 180; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(8, 12, 16, .72); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); animation: screen-serve-in .25s ease; }
+.screen-serve__panel { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 2vh, 18px); max-width: min(760px, 100%); box-sizing: border-box; padding: clamp(20px, 6vh, 56px) clamp(22px, 5vw, 64px); border: 1.5px solid var(--accent); border-radius: 26px; background: var(--bg-elevated); color: var(--text-primary); text-align: center; }
+.screen-serve__panel svg { width: clamp(48px, 13vh, 110px); height: clamp(48px, 13vh, 110px); color: var(--accent); animation: pilot-wait 2s ease-in-out infinite; }
+.screen-serve__panel strong { text-wrap: balance; font-size: clamp(1.4rem, min(5vw, 6vh), 3rem); line-height: 1.2; }
+.screen-serve__panel p { margin: 0; color: var(--text-secondary); font-size: clamp(1rem, min(3vw, 3.4vh), 1.6rem); }
+@keyframes screen-serve-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .screen-serve, .screen-serve__panel svg { animation: none; } }
+
 /* v456: zmiana składów zaczyna od propozycji */
 .present-picker__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 46px; margin: 0 0 14px; padding: 8px 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-elevated); color: var(--text-secondary); font: inherit; font-size: .92rem; cursor: pointer; }
 .present-picker__bar strong { color: var(--text-primary); }

@@ -88,13 +88,33 @@
     }
   }
 
+  const PHONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.6"/><path d="M10.7 18.4h2.6"/></svg>';
+  /** v471: pierwszy set zaczyna się na telefonie (tam wybiera się serwis). Następna gra po „Zmień składy” na ekranie zaczyna się dalej tutaj. */
+  const startsOnPhone = m => !!session && !!m && !(m.sets || []).length && !hasActiveLiveSet(m) && !isServeDuelActive(m) && !isSeriesFollowUp(m);
+  const startNote = () => `<p class="screen-start match-actions__main" role="status">${PHONE}<span>Zacznij set 1 na telefonie</span></p>`;
+  /** Na telefonie trwa wybór serwisu: duże okno bez zamykania, znika samo po wyborze albo anulowaniu. */
+  function paintServeWait(m) {
+    const on = !!m && m.status === 'active' && isServeDuelActive(m) && !hasActiveLiveSet(m) && !canShowServePicker(m) && !isServePickerTransitioning();
+    const box = document.getElementById('screen-serve');
+    if (!on) { box?.remove(); return; }
+    if (box) return;
+    const el = document.createElement('div');
+    el.id = 'screen-serve';
+    el.className = 'screen-serve';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<div class="screen-serve__panel">${PHONE}<strong>Wybierz na telefonie, kto serwuje</strong><p>Set otworzy się tutaj sam.</p></div>`;
+    document.body.appendChild(el);
+  }
+
   function sync() {
     if (!session || authBootstrapPending) return;
+    if (starting || rosterRotationOpen) paintServeWait(null);
     if (starting || rosterRotationOpen) { if (rosterRotationOpen && !starting) followRotation(); return; }
     dropGuests();
     void checkNext();
     const m = target();
     paintGone(m);
+    paintServeWait(m);
     if (!m) return;
     if (isServePickerTransitioning() || document.querySelector('#score-pick, #app-confirm, .pick-dialog')) return;
     if (Number(openMatchId) !== Number(m.id) || currentTab !== 'matches' || profileOpen || rolePickerOpen) {
@@ -460,5 +480,5 @@
   setInterval(() => { if (!ready()) return; keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
   window.addEventListener('offline', () => closeLink());
 
-  window.BadmintonScreen = { boot, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { boot, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();

@@ -4,7 +4,7 @@ const box = document.querySelector('.top-bar__logo'), btn = document.getElementB
 if (!box || !btn) return;
 const S='<path fill="#f4f7f9" fill-rule="evenodd" d="M448 254C458 336 474 417 497 498C503 493 510 489 516 484C482 338 474 254 478 102C479 68 478 34 483 1C455 13 431 31 419 60C416 69 413 79 412 89C411 119 421 195 431 223C435 234 441 244 448 254ZM316 19C328 194 386 360 450 525C456 522 462 519 468 515C441 449 416 381 399 312C404 297 407 284 408 269C409 243 401 88 395 68C394 61 391 54 387 49C372 28 340 23 316 19ZM237 46C214 68 190 97 190 130C189 175 244 307 275 342C284 353 294 359 307 364C340 425 371 486 406 545C413 542 420 540 426 536C395 475 364 414 337 351C344 334 346 318 345 300C344 266 312 112 297 85C284 63 261 51 237 46ZM234 63C260 159 289 253 318 348C274 245 252 173 234 63ZM240 378C279 440 321 499 363 560C370 558 377 555 384 554C342 490 297 426 261 359C233 307 212 252 190 197C176 163 159 130 145 95C128 118 106 146 104 177C102 217 176 327 206 356C216 365 227 372 240 378ZM1 192C48 264 98 334 154 400C204 459 257 515 308 573C316 571 324 569 333 567C282 504 230 442 177 380C175 370 173 361 169 351C160 325 100 210 80 197C59 183 25 186 1 192ZM319 590C332 616 345 642 367 662C435 721 567 685 556 583C554 554 534 529 522 503C465 554 394 582 319 590ZM365 599C394 649 429 670 486 675C422 685 374 659 342 603C349 600 357 600 365 599Z"/>';
 const T='<path fill="#f4f7f9" d="M187 454C120 558 110 660 233 724C137 647 146 576 211 480C203 472 195 463 187 454Z"/><path fill="url(#logo-grad)" fill-rule="evenodd" d="M656 264C676 297 699 328 708 366C772 645 276 921 103 702C42 625 69 538 107 458C57 545 9 650 77 741C280 1013 868 650 738 359C720 318 689 294 656 264Z"/><path fill="#16e27a" fill-rule="evenodd" d="M494 294C495 306 495 318 497 330C618 363 650 434 620 552C684 416 641 326 494 294ZM13 778C29 812 40 841 63 869C196 1033 455 1024 626 934C680 905 723 866 767 823C600 941 406 1005 206 935C152 916 96 886 59 843C43 825 23 793 13 778Z"/><path fill="#14d6fa" fill-rule="evenodd" d="M810 567C779 628 744 681 694 728C545 866 248 951 91 780C57 742 40 696 21 650C26 690 27 730 44 768C148 995 499 920 652 794C727 732 775 657 810 567Z"/>';
-const MS=1000,D=Math.PI/180,AX=67,ux=Math.cos(AX*D),uy=Math.sin(AX*D),cl=x=>Math.max(0,Math.min(1,x)),ease=x=>x<.5?2*x*x:1-(-2*x+2)**2/2;
+const MS=800,D=Math.PI/180,AX=67,ux=Math.cos(AX*D),uy=Math.sin(AX*D),cl=x=>Math.max(0,Math.min(1,x)),ease=x=>x<.5?2*x*x:1-(-2*x+2)**2/2;
 
 // Logo w spoczynku jest tym samym rysunkiem co w ruchu — dzięki temu nic nie „przeskakuje” na końcu.
 const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -51,11 +51,16 @@ const draw=p=>{
  stop.setAttribute('stop-color',`rgb(${[22,226,122].map((c,i)=>Math.round(c+([244,247,249][i]-c)*morphBig)).join()})`);
 };
 let busy=false;
-btn.addEventListener('click',()=>{
- if(busy||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+const still=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** from: 0 = cały lot, 0.5 = sam powrót (lotka wlatuje i ląduje w logo) */
+function play(from=0){
+ if(busy||still())return;
  busy=true;if(!PARTS[0].from)prepare();let t0=0;
- const step=n=>{t0=t0||n;const p=(n-t0)/MS;draw(p);if(p<1)requestAnimationFrame(step);else busy=false};
+ const step=n=>{t0=t0||n;const p=from+(n-t0)/MS;draw(p);if(p<1)requestAnimationFrame(step);else busy=false};
  requestAnimationFrame(step);
-});
-window.BadmintonLogo={draw:p=>{if(!PARTS[0].from)prepare();draw(p)}};
+}
+btn.addEventListener('click',()=>play());
+/** v471: otwarcie aplikacji: logo czeka bez lotki, a gdy ekran startowy znika, lotka w nim ląduje. */
+function land(delay){if(busy||still())return;prepare();draw(.5);setTimeout(()=>play(.5),delay)}
+window.BadmintonLogo={play,land,draw:p=>{if(!PARTS[0].from)prepare();draw(p)}};
 })();
