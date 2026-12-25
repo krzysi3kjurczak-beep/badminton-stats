@@ -10936,7 +10936,7 @@ html.screen #app .set-live .live-badge:not(.live-badge--break) { font-size: 0; g
 html.screen #app .set-live .live-badge .live-dot { width: clamp(14px, 3cqmin, 24px); height: clamp(14px, 3cqmin, 24px); }
 html.screen #app .set-live .set-play__set-n { font-weight: 700; color: var(--text-primary); font-size: calc(var(--ck) * .37); line-height: 1.1; }
 html.screen #app .set-live .set-play__live-score { position: relative; gap: 26px; }
-html.screen #app .set-live .set-play__live-score::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 6px; margin-left: -3px; border-radius: 3px; background: var(--accent); }
+html.screen #app .set-live .set-play__live-score::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 6px; margin-left: -3px; border-radius: 3px; background: #8a94a6; }
 html.screen #app .set-live .set-play__serve-mark { display: none; }
 html.screen #app .set-live .serve-big { --sh: min(13cqh, 8cqw); box-sizing: border-box; display: grid; place-items: center; flex: none; width: var(--sh); height: var(--sh); border: clamp(2px, .7cqh, 5px) solid var(--accent); border-radius: 50%; background: #0c1218; visibility: hidden; }
 html.screen #app .set-live .set-play__side--server .serve-big { visibility: visible; }
@@ -11107,3 +11107,79 @@ html.screen:has(.set-detail-glass, .match-info-layer) .screen-bar { display: non
 .tv-help p { margin: 0; }
 .tv-help__url { display: block; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-base); color: var(--accent); font-size: 1rem; }
 html.tv-keys :is(button, a, [role="button"], input):focus { outline: 5px solid #fff !important; outline-offset: 4px; box-shadow: 0 0 0 10px rgba(0, 0, 0, .55) !important; }
+
+/* v480: podsumowanie seta: większe zdjęcia stron (telefon i ekran meczu); zdjęcia i wynik na jednej wysokości, także gdy nazwa ma kilka wierszy */
+.set-detail-face { --sd: 80px; align-items: start; }
+.set-detail-face:not(.set-detail-face--singles) { --sd: 58px; }
+.set-detail-face .set-detail-face__side { justify-content: flex-start; }
+.set-detail-face :is(.avatar-sm, .avatar-md, .avatar-frame.avatar-sm, .avatar-frame.avatar-md) { --avatar-size: var(--sd); width: var(--sd); height: var(--sd); font-size: calc(var(--sd) * .32); }
+.set-detail__avatar-stack { min-height: 0; }
+.set-detail-face .set-detail-face__score { align-self: start; line-height: 1; margin-top: calc((var(--sd) - 1em) / 2); }
+@media (max-width: 370px) { .set-detail-face { --sd: 72px; } .set-detail-face:not(.set-detail-face--singles) { --sd: 48px; } }
+html.screen .set-detail-face { --sd: 88px; }
+html.screen .set-detail-face:not(.set-detail-face--singles) { --sd: 66px; }
+@media (min-width: 700px) and (min-height: 460px) {
+  html.screen .set-detail-face { --sd: 124px; }
+  html.screen .set-detail-face:not(.set-detail-face--singles) { --sd: 88px; }
+  html.screen .set-detail-glass, html.screen .detail-overlay-shell:has(.set-detail-glass) { max-width: min(560px, 94vw); }
+  html.screen .set-detail-face__score.match-board__score--xl { font-size: 4.4rem; }
+  html.screen .set-detail-face .match-board__names { font-size: 1.25rem; }
+}
+@media (min-width: 700px) and (min-height: 560px) {
+  html.screen .detail-overlay-shell:has(.set-detail-glass) { max-width: min(812px, 94vw); }
+  html.screen .set-detail-glass { max-width: 100%; }
+}
+/* v480: dymek „Kliknij jeszcze raz” czytelny z boiska */
+@media (min-width: 700px) and (min-height: 460px) {
+  html.screen .tap-confirm { max-width: min(460px, calc(100vw - 24px)); padding: 16px 26px; border-width: 2px; }
+  html.screen .tap-confirm__title { font-size: clamp(1.15rem, 3.8dvh, 1.9rem); }
+  html.screen .tap-confirm__note { font-size: clamp(.9rem, 2.6dvh, 1.25rem); }
+  html.screen .tap-confirm__again { font-size: clamp(1rem, 3.2dvh, 1.55rem); }
+}
+/* v480: widok meczu na drugim ekranie: wyraźna szara linia między stronami */
+html.screen .match-hero__teams { position: relative; column-gap: 34px; }
+html.screen .match-hero__teams::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 6px; margin-left: -3px; border-radius: 3px; background: #8a94a6; }
+.screen-share__tv svg { width: 24px; height: 24px; color: var(--accent); }
+/* v480: dół ekranu meczu: wszystkie pola tej samej wysokości, guziki po meczu tej samej szerokości; zwycięzca zaznaczony przy swojej stronie */
+@media (orientation: landscape) {
+  html.screen .match-page__aside { --bh: clamp(48px, 11dvh, 78px); }
+  html.screen .match-page__aside :is(.set-row, .btn) { box-sizing: border-box; height: var(--bh); min-height: var(--bh); padding-top: 0; padding-bottom: 0; border-radius: 14px; }
+}
+html.screen .screen-end { display: grid; grid-template-columns: 1fr 1fr; }
+html.screen--end .match-page__aside .match-detail__winner { display: none; }
+html.screen--end .match-hero__row--win[data-win] { position: relative; box-shadow: inset 0 0 0 3px var(--accent); }
+html.screen--end .match-hero__row--win[data-win]::after { content: attr(data-win); position: absolute; top: 0; left: 50%; transform: translate(-50%, -42%); padding: .22em 1em; border-radius: 999px; background: var(--accent); color: #08130d; font-size: clamp(.8rem, 2.9dvh, 1.4rem); font-weight: 700; line-height: 1.25; white-space: nowrap; }
+html.screen--end .match-hero__status[data-draw]::after { content: attr(data-draw); padding: .1em .9em; border-radius: 999px; background: var(--bg-elevated); color: var(--text-primary); font-size: clamp(.85rem, 3dvh, 1.5rem); font-weight: 700; }
+/* v480: guzik ekranu w całości nad ramką meczu */
+html.screen .screen-bar { padding-top: calc(9px + env(safe-area-inset-top, 0px)); }
+@media (orientation: landscape) and (max-height: 500px) {
+  html.screen .screen-bar { padding-top: calc(21px + env(safe-area-inset-top, 0px)); }
+  html.screen .match-page__aside:has(.set-row:nth-child(4)) .screen-end .btn { padding: 0 10px; gap: 6px; font-size: .84rem; }
+  html.screen .match-page__aside:has(.set-row:nth-child(4)) { gap: 8px; }
+  html.screen .match-page__aside:has(.set-row:nth-child(4)) .set-list { gap: 5px; }
+  html.screen .match-page__aside .set-list:has(.set-row:nth-child(4)) .set-row { gap: 8px; }
+}
+/* v480: podpowiedź na ekranie z kodem: działa kliknięcie w dowolnym miejscu, więc to zwykły tekst, nie guzik */
+.screen-off.tv-qr { cursor: pointer; }
+.tv-qr__full { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: clamp(1.05rem, 3.5vh, 2.3rem); font-weight: 700; line-height: 1.3; text-align: left; text-wrap: balance; cursor: pointer; }
+.tv-qr__full[hidden] { display: none; }
+.tv-qr__full:focus, .tv-qr__full:focus-visible { outline: none !important; box-shadow: none !important; }
+html.screen--mute .screen-tap { box-sizing: border-box; width: max-content; max-width: calc(100vw - 150px); white-space: normal; text-align: center; text-wrap: balance; line-height: 1.25; }
+/* v480: nazwy stron dopasowane do większych zdjęć: krótkie większe, długie w dwóch równych wierszach */
+.match-hero__name, .set-detail-face .match-board__names, .set-play__side-name { text-wrap: balance; }
+html:not(.screen) .match-hero__name { font-size: 1.08rem; font-weight: 600; }
+html:not(.screen) .match-hero__name--long { font-size: .98rem; }
+.set-detail-face { --sn: 1.2rem; }
+.set-detail-face:has(.match-board__names--medium, .match-board__names--long, .match-board__names--xlong) { --sn: 1rem; }
+.set-detail-face .set-detail-face__side .match-board__names { font-size: var(--sn) !important; line-height: 1.2; }
+html:not(.land):not(.screen) .set-live .set-play__side-name { font-size: clamp(1rem, 5vw, 1.3rem); }
+html:not(.land):not(.screen) .set-live--long .set-play__side-name { font-size: clamp(.95rem, 4.4vw, 1.15rem); }
+html.land:not(.screen) #app .set-live:not(.set-live--long) .set-play__side-name { font-size: max(var(--nm), 1.2rem); }
+@media (min-width: 700px) and (min-height: 460px) {
+  html.screen .set-detail-face { --sn: 1.75rem; }
+  html.screen .set-detail-face:has(.match-board__names--medium, .match-board__names--long, .match-board__names--xlong) { --sn: 1.3rem; }
+}
+html.screen .match-hero__name:not(.match-hero__name--long) { font-size: clamp(1.1rem, 5.8dvh, 3.2rem); }
+@media (orientation: portrait) { html.screen .match-hero__name:not(.match-hero__name--long) { font-size: clamp(1.15rem, min(6vw, 3.6dvh), 2.8rem); } }
+@media (orientation: portrait) and (min-width: 700px) { html.screen .set-detail-face:not(.set-detail-face--singles) { --sd: 76px; } }
+html.screen:has(.set-live) .screen-bar { display: none; }

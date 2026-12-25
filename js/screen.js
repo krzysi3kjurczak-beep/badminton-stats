@@ -107,17 +107,29 @@
   }
 
   const line = d => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const LINK = line('<path d="M10 13.5a4.5 4.5 0 0 0 6.6.4l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.5 1.5"/><path d="M14 10.5a4.5 4.5 0 0 0-6.6-.4l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.5-1.5"/>');
+  const CLOSE = line('<path d="M6 6l12 12M18 6L6 18"/>');
   const STATS = line('<path d="M4 20V10M10 20V4M16 20v-6M22 20V8"/>');
-  /** Po meczu wynik zostaje na ekranie. Następny mecz tej ekipy wskoczy sam, a do innego można się połączyć kodem. */
+  /** Po meczu wynik zostaje na ekranie, a następny mecz tej ekipy wskoczy sam. v480: „Zamknij mecz” albo 10 minut bez nowego meczu wraca do łączenia z innym. */
+  const END_MS = 10 * 60000;
+  let endId = null, endAt = 0;
   function paintEnd(m) {
     const box = document.getElementById('screen-end'), aside = document.querySelector('.match-page__aside');
+    // v480: zwycięzca przy swojej stronie, nie w osobnym polu na dole
+    const root = document.documentElement, ended = !!m && m.status !== 'active' && !!session;
+    root.classList.toggle('screen--end', ended);
+    if (!ended) endId = null;
+    else if (endId !== m.id) { endId = m.id; endAt = Date.now(); }
+    else if (Date.now() - endAt > END_MS) { endId = null; exit(); return; }
+    const who = ended ? document.querySelector('.match-page .match-hero__row--win') : null;
+    if (who && who.dataset.win !== winnerLabelText(m)) who.dataset.win = winnerLabelText(m);
+    const st = ended && !who ? document.querySelector('.match-page .match-hero__status') : null;
+    if (st && document.querySelector('.match-detail__winner') && st.dataset.draw !== 'Remis') st.dataset.draw = 'Remis';
     if (!m || m.status === 'active' || !aside) { box?.remove(); return; }
     if (box && aside.contains(box)) return;
     box?.remove();
     aside.insertAdjacentHTML('beforeend', `<div class="screen-end" id="screen-end">
         <button class="btn screen-end__info" data-action="toggle-match-info" type="button">${STATS}<span>Szczegóły meczu</span></button>
-        <button class="btn btn--primary" data-action="screen-scan" type="button">${LINK}<span>Połącz inny mecz</span></button></div>`);
+        <button class="btn btn--primary" data-action="screen-close" type="button">${CLOSE}<span>Zamknij mecz</span></button></div>`);
   }
 
   function sync() {
@@ -372,7 +384,7 @@
       document.getElementById('app').appendChild(bar);
       const tip = document.createElement('p');
       tip.className = 'screen-tap';
-      tip.textContent = window.BadmintonTv?.isTv() ? 'Naciśnij OK na pilocie: pełny ekran i dźwięk' : canFull() ? 'Dotknij ekranu: pełny ekran i dźwięk' : 'Dotknij ekranu, żeby włączyć dźwięk';
+      tip.textContent = window.BadmintonTv?.isTv() ? 'Kliknij gdziekolwiek, żeby włączyć pełny ekran i dźwięk' : canFull() ? 'Dotknij gdziekolwiek, żeby włączyć pełny ekran i dźwięk' : 'Dotknij gdziekolwiek, żeby włączyć dźwięk';
       document.getElementById('app').appendChild(tip);
     }
     document.documentElement.classList.toggle('screen--set', live);
@@ -383,7 +395,7 @@
 
   // Na tym ekranie działają tylko guziki meczu i seta; reszta aplikacji jest niedostępna.
   const ALLOWED = ['play-set', 'resume-set-play', 'end-match', 'pick-server', 'draw-server', 'cancel-serve-picker-backdrop',
-    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'pause-set-timer', 'resume-set-timer', 'screen-off', 'screen-scan', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
+    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'pause-set-timer', 'resume-set-timer', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
   const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv';
   function allowed(t) {
     if (!t?.closest) return true;
@@ -498,7 +510,7 @@
     const answer = showAppConfirm({ title: 'Mecz jest na ekranie', message: ' ', confirmLabel: 'Gotowe', cancelLabel: 'Rozłącz ekran' });
     const box = document.querySelector('#app-confirm .app-confirm__message');
     if (box) box.outerHTML = `<div class="screen-share screen-share--on">
-        <p>${silent ? 'Dotknij tabletu albo naciśnij OK na pilocie telewizora, żeby włączyć dźwięk. Na razie dźwięki meczu grają w telefonie.' : 'Dźwięki meczu grają teraz tylko na ekranie.'}</p>
+        <p>${silent ? 'Dotknij tabletu albo kliknij pilotem telewizora, żeby włączyć dźwięk. Na razie dźwięki meczu grają w telefonie.' : 'Dźwięki meczu grają teraz tylko na ekranie.'}</p>
         <label class="screen-vol"><span>Głośność ekranu</span><input type="range" id="screen-vol" min="0" max="100" step="5" value="${vol}"></label>
         <button class="screen-share__copy" id="screen-again" type="button">Pokaż kod jeszcze raz</button>
       </div>`;
@@ -553,8 +565,10 @@
     } else if (act === 'screen-off') {
       const on = matches.find(x => Number(x.id) === Number(session?.matchId))?.status === 'active';
       showTapConfirm({ title: 'Rozłączyć ten ekran?', note: on ? 'Mecz trwa dalej na telefonach.' : '' }).then(ok => { if (ok) exit(); });
-    } else if (act === 'screen-scan') window.BadmintonScan?.open();
-    else if (act === 'screen-leave') exit();
+    } else if (act === 'screen-close') {
+      showTapConfirm({ title: 'Zamknąć ten mecz?' }).then(ok => { if (ok) exit(); });
+    }
+    if (act === 'screen-leave') exit();
   });
   const ready = () => typeof matches !== 'undefined'; // app.js wczytuje się po tym pliku
   setInterval(() => { if (ready() && session) sync(); }, 300);

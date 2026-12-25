@@ -449,7 +449,7 @@ document.addEventListener('click', e => {
 }, true);
 
 /* v434: potwierdzenie w dymku — drugie dotknięcie tego samego przycisku. Dla rzeczy mniejszej wagi;
-   mecze, serie, zakończone sety, konta i zakończenie meczu dalej pytają dużym oknem (showAppConfirm). */
+   usuwanie meczów, serii, zakończonych setów i kont dalej pyta dużym oknem (showAppConfirm). v480: zakończenie meczu też w dymku. */
 const TAP_CONFIRM_MS = 4500;
 const TAP_CONFIRM_GUARD_MS = 350; // przypadkowe podwójne dotknięcie nie potwierdza
 let tapConfirm = null;
@@ -13813,7 +13813,7 @@ function renderMatchHero(m, { editableTeams = false, linkPlayers = false } = {})
       <div class="match-board__side match-board__side--${side.toLowerCase()} match-hero__row${cls}">
         <div class="match-hero__who">
           ${renderSideAvatars(m, side, 'avatar-sm', { linkPlayers })}
-          <span class="match-hero__name">${nameHtml}${canEditSide ? `<button class="match-hero__edit" data-action="edit-match-team" data-side="${side}" type="button" aria-label="Edytuj drużynę">${EDIT_ICON}</button>` : ''}</span>
+          <span class="match-hero__name${name.length > 16 ? ' match-hero__name--long' : ''}">${nameHtml}${canEditSide ? `<button class="match-hero__edit" data-action="edit-match-team" data-side="${side}" type="button" aria-label="Edytuj drużynę">${EDIT_ICON}</button>` : ''}</span>
         </div>
         <span class="match-hero__pts${ls ? '' : ' match-hero__pts--off'}" data-hero-pts="${side}">${pts}</span>
         <span class="match-hero__sets" data-hero-sets="${side}">${sets}</span>
@@ -17358,7 +17358,7 @@ function removeSetFromMatch(m, setN, live) {
   render();
 }
 
-async function deleteMatchById(id) {
+async function deleteMatchById(id, { fromOpen = false } = {}) {
   const m = matches.find(x => x.id === id);
   if (!m || testLocked('matches', id) || !requireMatchDelete(m)) return;
   const orphanGuests = getRemovableCreatedGuests(m);
@@ -17369,12 +17369,11 @@ async function deleteMatchById(id) {
       : 'Zawodnicy-goście utworzeni w formularzu zostaną usunięci z listy zawodników';
     msg += `\n\n${label}.`;
   }
-  const ok = await showAppConfirm({
-    title: 'Usunąć mecz?',
-    message: msg,
-    confirmLabel: 'Usuń',
-    danger: true,
-  });
+  // v480: otwarty mecz na żywo pyta dymkiem; zakończone, archiwalne i usuwane z listy dalej pytają oknem
+  const bubble = fromOpen && m.status === 'active' && !isMatchArchive(m) && !reopenMatchEdit;
+  const ok = await (bubble
+    ? showTapConfirm({ title: 'Usunąć mecz?', note: msg.replace(/\s*\n+\s*/g, ' '), confirmLabel: 'Usuń', danger: true })
+    : showAppConfirm({ title: 'Usunąć mecz?', message: msg, confirmLabel: 'Usuń', danger: true }));
   if (!ok) return;
   trashMatches([m]);
   cleanupGuestsForMatch(m);
@@ -28624,7 +28623,7 @@ async function onContentClick(e) {
   if (e.target.closest('[data-action="delete-match"]')) {
     if (openMatchId) {
       const m = matches.find(x => x.id === openMatchId);
-      if (m && requireMatchDelete(m)) deleteMatchById(openMatchId);
+      if (m && requireMatchDelete(m)) deleteMatchById(openMatchId, { fromOpen: true });
     }
     return;
   }
@@ -28657,9 +28656,9 @@ async function onContentClick(e) {
       });
       return;
     }
-    showAppConfirm({
+    showTapConfirm({
       title,
-      message: inSeries ? 'Koniec serii ze zmianami składów. Wszyscy dostaną podsumowanie całej gry.' : '',
+      note: inSeries ? 'Koniec serii ze zmianami składów. Wszyscy dostaną podsumowanie całej gry.' : '',
       confirmLabel: 'Zakończ',
     }).then(ok => {
       if (!ok) return;

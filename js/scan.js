@@ -158,5 +158,5 @@
   if (new URLSearchParams(location.search).get('ekran')) mark(false); // ktoś otworzył nowy link zwykłym aparatem
   const isTv = () => !!window.BadmintonTv?.isTv(); // telewizor nie ma aparatu, więc sam pokazuje kod
   if (pending() && !isTv()) show();
-  window.BadmintonScan = { show: () => { mark(true); close(); if (isTv()) BadmintonTv.show(); else show(); }, read, pending, open: (opts = null) => { if (!opts && isTv()) { BadmintonTv.show(true); return; } show(true); mode = opts; void start(); } };
+  window.BadmintonScan = { show: () => { mark(true); close(); if (isTv()) BadmintonTv.show(); else show(); }, read, pending, open: (opts = null) => { if (!opts && isTv()) { BadmintonTv.show(); return; } show(true); mode = opts; void start(); } };
 })();

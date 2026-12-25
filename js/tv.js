@@ -5,7 +5,7 @@
  */
 (() => {
   const KEY = 'badminton-tv', CODE = /^[A-Za-z0-9]{24}$/;
-  const TV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2"/><path d="M8 20.5h8M12 17v3.5"/></svg>';
+  const TV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.6" y="4" width="20.8" height="13" rx="1.5" fill="currentColor" fill-opacity=".2"/><path d="M6.6 17l-1.5 3M17.4 17l1.5 3"/></svg>';
   const params = new URLSearchParams(location.search);
   if (params.get('telewizor')) { try { sessionStorage.setItem(KEY, '1'); } catch (_) {} }
   const isTv = () => { try { return sessionStorage.getItem(KEY) === '1'; } catch (_) { return false; } };
@@ -13,7 +13,7 @@
   const tvAddress = () => `${appUrl()}tv`.replace(/^https?:\/\//, '');
 
   /* ---------- telewizor ---------- */
-  let box = null, ch = null, code = '', back = false, timer = 0, lock = null, joining = false;
+  let box = null, ch = null, code = '', timer = 0, lock = null, joining = false;
 
   function newCode() {
     const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; // 57 znaków
@@ -31,24 +31,21 @@
   }
   const say = (text, warn) => { const el = box?.querySelector('.tv-qr__state'); if (el) { el.textContent = text; el.classList.toggle('tv-qr__state--warn', !!warn); } };
 
-  function show(fromMatch = false) {
+  function show() {
     if (box) return;
-    back = fromMatch;
     box = document.createElement('div');
     box.id = 'screen-tv';
     box.className = 'screen-off tv-qr';
     box.innerHTML = `<div class="tv-qr__in"><div class="tv-qr__code" role="img" aria-label="Kod QR do zeskanowania telefonem"></div>
       <div class="tv-qr__text"><h1>Pokaż tu swój mecz</h1>
         <ol><li>Otwórz mecz w telefonie</li><li>Dotknij ikonki ekranu i wybierz „Mam telewizor”</li><li>Zeskanuj ten kod</li></ol>
-        <button class="btn btn--primary" data-tv="full" type="button">Włącz pełny ekran i dźwięk</button>
-        ${back ? '<button class="btn" data-tv="back" type="button">Wróć do wyniku</button>' : ''}
+        <button class="tv-qr__full" data-tv="full" type="button">Kliknij gdziekolwiek, żeby włączyć pełny ekran i dźwięk</button>
         <p class="tv-qr__state" role="status">Łączę z internetem…</p></div></div>`;
     document.body.appendChild(box);
     document.getElementById('app')?.setAttribute('inert', '');
     box.addEventListener('click', e => {
-      const what = e.target.closest('[data-tv]')?.dataset.tv;
-      if (what === 'back') close();
-      else if (what === 'full') { tries++; window.BadmintonScreen?.goFull(); setTimeout(paintFull, 400); }
+      if (!e.target.closest('.tv-qr')) return;
+      tries++; window.BadmintonScreen?.goFull(); setTimeout(paintFull, 400);
     });
     box.querySelector('[data-tv="full"]').focus(); // „OK” na pilocie od razu trafia w guzik
     void paintCode();
@@ -102,7 +99,7 @@
   const LAYERS = ['.tap-confirm', '#app-alert', '#app-confirm', '#screen-tv', '#score-pick', '.pick-dialog', '#court-alarm', '.roster-rotation-layer', '.serve-picker-layer', '.match-info-layer', '.overlay-layer'];
   const DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   const BACK_KEYS = new Set(['Escape', 'GoBack', 'BrowserBack', 'XF86Back']);
-  const CANCEL = '[data-tv="back"], [data-action="app-confirm-cancel"], [data-action="app-alert-ok"], [data-action="score-pick-close"], [data-action="close-match-info"], [data-action="cancel-serve-picker"], .set-detail__back, [data-action="close-roster-rotation"]';
+  const CANCEL = '[data-action="app-confirm-cancel"], [data-action="app-alert-ok"], [data-action="score-pick-close"], [data-action="close-match-info"], [data-action="cancel-serve-picker"], .set-detail__back, [data-action="close-roster-rotation"]';
   let last = '', lastAt = null, tries = 0;
   const seen = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && getComputedStyle(el).visibility !== 'hidden'; };
   function layer() {
