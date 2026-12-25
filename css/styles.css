@@ -152,6 +152,9 @@ html, body { overscroll-behavior-x: none; }
   display: block;
 }
 
+/* v470: logo jako rysunek — lotka wylatuje poza swoje pole */
+.top-bar__logo--svg { overflow: visible; pointer-events: none; }
+
 .top-bar__titles {
   display: flex;
   flex-direction: column;
