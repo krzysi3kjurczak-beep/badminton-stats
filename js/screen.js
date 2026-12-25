@@ -217,7 +217,7 @@
   }
 
   let goneAt = 0;
-  const startedAt = Date.now();
+  let startedAt = Date.now();
   function paintGone(m) {
     const gone = !m && (lastMatchId != null || (matches.length > 0 && Date.now() - startedAt > 8000));
     const box = document.getElementById('screen-gone');
@@ -286,6 +286,24 @@
     }
   }
 
+  /** v476: głośność zmieniona z telefonu: pasek na chwilę na ekranie i krótki dźwięk na próbę. */
+  let volTimer = 0;
+  function showVolume() {
+    const v = Math.round((window.BadmintonSounds?.getSettings().vol ?? 1) * 100);
+    let el = document.getElementById('screen-volume');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'screen-volume';
+      el.className = 'screen-volume';
+      el.setAttribute('role', 'status');
+      document.body.appendChild(el);
+    }
+    const waves = v === 0 ? '<path d="M16 9.5l5 5M21 9.5l-5 5"/>' : `<path d="M15.5 9a4.2 4.2 0 0 1 0 6"/>${v > 50 ? '<path d="M18.3 6.2a8.2 8.2 0 0 1 0 11.6"/>' : ''}`;
+    el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4z" fill="currentColor"/>${waves}</svg><span class="screen-volume__bar"><i style="width:${v}%"></i></span><b>${v}%</b>`;
+    clearTimeout(volTimer);
+    volTimer = setTimeout(() => el.remove(), 1800);
+  }
+
   function keepLink() {
     if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.openLiveChannel || authBootstrapPending) return;
     const token = session ? session.token : userSession.loggedIn ? sharedMatch()?.refereeToken : null;
@@ -297,7 +315,7 @@
       const mine = link = { token, ch, on: false };
       if (!session) ch.on('presence', { event: 'sync' }, () => { if (link === mine) setScreens(Object.values(ch.presenceState()).flat().filter(x => x.role === 'screen')); });
       else {
-        ch.on('broadcast', { event: 'vol' }, x => { window.BadmintonSounds?.setVolume(x.payload?.v); sfx('point', { force: true }); announce(); });
+        ch.on('broadcast', { event: 'vol' }, x => { window.BadmintonSounds?.setVolume(x.payload?.v); showVolume(); sfx('pop', { force: true }); announce(); });
         ch.on('broadcast', { event: 'stop' }, () => exit());
       }
       ch.subscribe(status => {
@@ -339,7 +357,7 @@
   const goFull = () => document.documentElement.requestFullscreen({ navigationUI: 'hide' })?.catch?.(() => {});
   /** Pełny ekran zawsze: przeglądarka pozwala na niego dopiero po dotknięciu, więc włącza go pierwsze dotknięcie gdziekolwiek. */
   window.addEventListener('pointerup', e => {
-    if (!session || document.fullscreenElement || !canFull() || e.target.closest?.('[data-action="screen-off"], .tap-confirm')) return;
+    if (!session && !window.BadmintonScan?.pending() || document.fullscreenElement || !canFull() || e.target.closest?.('[data-action="screen-off"], .tap-confirm')) return;
     goFull();
   }, true);
   const setTools = () => !session ? '' : `<div class="screen-tools">
@@ -383,16 +401,39 @@
     }, { capture: true, passive: false });
   }
 
-  function exit() {
+  function closeViews() {
     document.getElementById('screen-gone')?.remove();
+    document.documentElement.classList.remove('screen--set', 'screen--gone');
+    paintServeWait(null);
+    paintEnd(null);
+    dismissAppConfirm(false);
+    stopCourtAlarm();
+    clearSetTimer();
+    touchedAt = ownAt = goneAt = 0; liveN = lastMatchId = heardState = wantPick = null;
+    setPlayOpen = matchInfoOpen = false; setDetailN = editSetN = null; openMatchId = null;
+    startedAt = Date.now();
+  }
+  /** Bez przeładowania strony, bo ono wyłącza pełny ekran. Tablet dalej jest tylko widzem, więc niczego nie zapisuje. */
+  function exit() {
+    if (!session) return;
     closeLink();
-    window.BadmintonScan?.mark(true); // po odświeżeniu: „Ekran rozłączony” zamiast zwykłej aplikacji
-    session = null; touchedAt = 0; liveN = null;
+    session = null;
+    closeViews();
     try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PENDING_WATCH_KEY); sessionStorage.removeItem(WATCH_SESSION_KEY); } catch (_) {}
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-    if (!userSession.loggedIn) clearSessionRole();
-    document.documentElement.classList.remove('screen', 'screen--set');
-    setTimeout(() => location.reload(), 400); // chwilę później: obsługa „wstecz” zmienia historię po każdym kliknięciu i anulowałaby odświeżenie
+    window.BadmintonScan?.show(); // zostaje też po odświeżeniu
+    document.documentElement.classList.remove('screen');
+    render(); // pod spodem nie zostaje stary set
+  }
+  /** Nowy mecz z kodu zeskanowanego w tej samej karcie. */
+  function connect(id, token) {
+    closeLink();
+    closeViews();
+    session = { matchId: id, token };
+    try { sessionStorage.setItem(KEY, JSON.stringify(session)); } catch (_) {}
+    if (!userSession.loggedIn) { setSessionRole('spectator'); setWatchSession({ matchId: id, name: null, joinedAt: Date.now() }); }
+    document.documentElement.classList.add('screen');
+    void BadmintonCloud.catchUp?.({ again: true }); // mecz mógł powstać przed chwilą
+    sync();
   }
 
   /* ---------- telefon: pokaż na tablecie ---------- */
@@ -455,7 +496,14 @@
       </div>`;
     let again = false, off = false;
     document.querySelector('#app-confirm .app-confirm__actions [data-action="app-confirm-cancel"]')?.addEventListener('click', () => { off = true; }, true);
-    document.getElementById('screen-vol')?.addEventListener('change', e => { void link?.ch.send({ type: 'broadcast', event: 'vol', payload: { v: Number(e.target.value) / 100 } }); });
+    // także w trakcie przesuwania, ale najwyżej kilka razy na sekundę; ostatnia wartość dochodzi zawsze
+    let sent = null, sendAt = 0, sendLater = 0;
+    const sendVol = e => {
+      const v = Number(e.target.value) / 100, go = () => { if (v === sent) return; sent = v; sendAt = Date.now(); void link?.ch.send({ type: 'broadcast', event: 'vol', payload: { v } }); };
+      clearTimeout(sendLater);
+      if (Date.now() - sendAt > 220) go(); else sendLater = setTimeout(go, 220);
+    };
+    for (const ev of ['input', 'change']) document.getElementById('screen-vol')?.addEventListener(ev, sendVol);
     document.getElementById('screen-again')?.addEventListener('click', () => { again = true; dismissAppConfirm(true); });
     await answer;
     if (again) { void openShare(m); return; }
@@ -507,5 +555,5 @@
   setInterval(() => { if (!ready()) return; keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
   window.addEventListener('offline', () => closeLink());
 
-  window.BadmintonScreen = { boot, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { boot, connect, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();

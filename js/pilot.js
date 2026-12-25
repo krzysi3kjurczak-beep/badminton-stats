@@ -644,14 +644,16 @@
   }
   /* ---------- v472: opaska straciła guziki (inna muzyka, rozmowa, odświeżenie strony) ---------- */
   let lostAt = 0, retakes = 0, okSince = 0;
+  const RETAKE_MS = [1500, 6000, 20000];
   function offerLost() {
     if (typeof matches === 'undefined') return;
     const el = document.getElementById('pilot-lost'), lost = wanted && blocked && !probing;
     if (!lost) lostAt = 0; else if (!lostAt) lostAt = Date.now();
-    // krótki obcy dźwięk (powiadomienie, film): wracamy sami, gdy aplikacja jest na ekranie. Najwyżej 3 razy z rzędu,
-    // żeby nie wyrywać dźwięku rozmowie ani muzyce włączonej celowo; potem zostaje guzik.
+    // Pierwszeństwa dźwięku na stałe nie da się dostać: Android oddaje go temu, kto zaczął grać ostatni (np. aparat, film, rozmowa).
+    // Dlatego odbieramy go z powrotem, także w tle: po 1,5 s, potem po 6 i 20 s. Kto dalej gra, robi to celowo i mu nie przerywamy;
+    // powrót do aplikacji próbuje od nowa.
     if (running()) { okSince ||= Date.now(); if (Date.now() - okSince > 60000) retakes = 0; } else okSince = 0;
-    if (lost && retakes < 3 && !document.hidden && Date.now() - lostAt > 2500) { retakes++; lostAt = Date.now(); blocked = false; sync(); return; }
+    if (lost && retakes < RETAKE_MS.length && Date.now() - lostAt > RETAKE_MS[retakes]) { retakes++; lostAt = Date.now(); blocked = false; sync(); return; }
     if (!lost) {
       // wróciło: krótkie potwierdzenie i okienko znika samo
       if (el && !el.dataset.done && wanted && running()) {
@@ -662,6 +664,7 @@
       } else if (el && !el.dataset.done && !wanted) el.remove();
       return;
     }
+    if (document.hidden) return; // okienko dopiero, gdy ktoś patrzy
     if (document.querySelector('#app-confirm, #app-alert, #app-tour, #score-pick, .pick-dialog, #court-alarm, .serve-picker-layer') || isServePickerTransitioning()) { if (el) el.hidden = true; return; }
     if (el && !el.dataset.done) { el.hidden = false; return; }
     el?.remove();
@@ -677,6 +680,11 @@
     placeTip(tip, !setPlayOpen && !!document.querySelector('.match-page'));
   }
   setInterval(offerLost, 700);
+  document.addEventListener('visibilitychange', () => { // powrót np. z aparatu: opaska wraca od razu
+    if (document.hidden || !wanted || probing) return;
+    retakes = 0;
+    if (blocked || matchId != null && !running()) { blocked = false; sync(); }
+  });
   document.addEventListener('pointerup', e => { // przed ogólnym „dotknięcie wznawia”, bo „Wyłącz” ma nie wznawiać
     if (!e.target.closest?.('[data-pilot-lost="off"]') || !wanted) return;
     e.stopImmediatePropagation();
@@ -694,6 +702,13 @@
     }
   });
   setInterval(offerTip, 1200);
+  /** v476: opaska tylko w meczu na żywo. Gdy mecz skończy się na innym urządzeniu, ikonka znika od razu. */
+  setInterval(() => {
+    const all = document.querySelectorAll('[data-action="pilot"]');
+    if (!all.length || typeof matches === 'undefined') return;
+    const off = !usable(matches.find(x => x.id === openMatchId));
+    all.forEach(b => { if (b.hidden !== off) b.hidden = off; });
+  }, 500);
   window.addEventListener('resize', () => setTimeout(() => { // obrót telefonu
     const tip = document.getElementById('pilot-tip');
     if (tip) placeTip(tip, tip.dataset.view === 'match');

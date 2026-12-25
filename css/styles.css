@@ -93,11 +93,16 @@ html, body { overscroll-behavior-x: none; }
   display: flex;
   flex-direction: column;
   position: relative;
+}
+
+/* v476: tekstu nie da się zaznaczyć nigdzie, także w oknach, dymkach i na drugim ekranie (są poza #app); tylko w polach do pisania */
+body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 
+input, textarea, select, [contenteditable="true"],
 #app input,
 #app textarea,
 #app select,
@@ -7981,7 +7986,6 @@ html, body { overscroll-behavior-x: none; }
 
 .app-alert__message {
   word-break: break-word;
-  user-select: text;
 }
 
 .btn.app-alert__ok {
@@ -11058,3 +11062,9 @@ html.screen:has(.set-detail-glass, .match-info-layer) .screen-bar { display: non
 @container setlive (max-aspect-ratio: 1 / 1) {
   html.screen #app .set-live .set-play__side-name { font-size: clamp(1rem, min(6cqw, 3.4cqh), 2.6rem); }
 }
+[data-action="pilot"][hidden] { display: none !important; }
+.screen-volume { position: fixed; z-index: 240; left: 50%; bottom: 12%; transform: translateX(-50%); display: flex; align-items: center; gap: clamp(12px, 2vw, 24px); width: min(620px, 80vw); box-sizing: border-box; padding: clamp(14px, 3vmin, 26px) clamp(18px, 4vmin, 34px); border: 1.5px solid var(--accent); border-radius: 22px; background: var(--bg-elevated); box-shadow: 0 14px 44px rgba(0, 0, 0, .55); color: var(--text-primary); pointer-events: none; animation: fadeIn .15s ease; }
+.screen-volume svg { flex: none; width: clamp(30px, 6vmin, 52px); height: clamp(30px, 6vmin, 52px); color: var(--accent); }
+.screen-volume__bar { flex: 1; height: clamp(10px, 2vmin, 18px); border-radius: 99px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+.screen-volume__bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.screen-volume b { flex: none; min-width: 3.2ch; font-size: clamp(1.1rem, 4vmin, 2rem); text-align: right; font-variant-numeric: tabular-nums; }

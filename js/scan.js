@@ -112,6 +112,16 @@
       document.head.appendChild(s);
     });
   }
+  /** Łączy bez przeładowania strony, żeby pełny ekran został. Gdyby się nie udało w kilka sekund, otwiera zwykły link. */
+  function join(url) {
+    const q = new URL(url, location.href).searchParams, id = Number(q.get('ekran')), from = Date.now();
+    mark(false);
+    try { BadmintonScreen.connect(id, q.get('k')); } catch (_) { location.href = url; return; }
+    const wait = setInterval(() => {
+      if (openMatchId === id && document.querySelector('.match-page')) { clearInterval(wait); close(); }
+      else if (Date.now() - from > 7000) { clearInterval(wait); location.href = url; }
+    }, 100);
+  }
   const canvas = document.createElement('canvas');
   function look(video, mine) {
     if (mine !== run) return;
@@ -128,8 +138,7 @@
           stop();
           hint('Łączę z meczem…');
           box.querySelector('.screen-off__cam')?.classList.add('screen-off__cam--ok');
-          mark(false);
-          location.href = url;
+          join(url);
           return;
         }
         hint('To nie jest kod ekranu meczu. W telefonie otwórz mecz i dotknij ikonki ekranu.');
@@ -140,5 +149,5 @@
 
   if (new URLSearchParams(location.search).get('ekran')) mark(false); // ktoś otworzył nowy link zwykłym aparatem
   if (pending()) show();
-  window.BadmintonScan = { mark, read, pending, open: () => { show(true); void start(); } };
+  window.BadmintonScan = { show: () => { mark(true); close(); show(); }, read, pending, open: () => { show(true); void start(); } };
 })();

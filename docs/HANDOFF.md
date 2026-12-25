@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v475 (25.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v475`; `index.html` → `APP_CACHE_VER = '475'` |
-| **Skrypty** | `js/app.js?v=475`, `js/cloud.js?v=475`, `js/push.js?v=475`, `css/styles.css?v=475`, `css/desk.css?v=475`, `js/desk.js?v=475`, `js/logo.js?v=475` |
+| **Ostatni push** | v476 (25.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v476`; `index.html` → `APP_CACHE_VER = '476'` |
+| **Skrypty** | `js/app.js?v=476`, `js/cloud.js?v=476`, `js/push.js?v=476`, `css/styles.css?v=476`, `css/desk.css?v=476`, `js/desk.js?v=476`, `js/logo.js?v=476` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -904,6 +904,7 @@ matchSeriesExpanded: Set<seriesId>
 | v473 | Lądowanie lotki przy otwarciu aplikacji: start 0,5 s po zniknięciu ekranu startowego i 0,9 s trwania (było 0,18 s i 0,4 s); nowości ruszają po 1,7 s. |
 | v474 | Lądowanie lotki przy otwarciu aplikacji trwa 0,65 s (start bez zmian, 0,5 s); nowości ruszają po 1,45 s. |
 | v475 | Znaki pauzy i „graj” zajmują 48% guzika w każdym widoku. Drugi ekran: „Set N” od lewej krawędzi pola zawodnika, zegar o 5% mniejszy, większe imiona. |
+| v476 | **Opaska** odzyskuje dźwięk także w tle (po 1,5 / 6 / 20 s) i od razu po powrocie do aplikacji; ikonka znika, gdy mecz skończy się na innym urządzeniu. **Drugi ekran**: rozłączenie (`exit`) i ponowne łączenie z kodu (`connect`) bez przeładowania strony, więc pełny ekran zostaje; zmiana głośności z telefonu pokazuje na nim pasek i gra `pop` (`showVolume`). Tekstu nie da się zaznaczyć nigdzie poza polami do pisania (reguła na `body`, bo okna są poza `#app`). |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
