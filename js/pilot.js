@@ -11,7 +11,7 @@
  */
 (() => {
   const KEY = 'badminton-pilot';
-  const BREAK_MAX_MS = 25 * 60 * 1000;
+  const BREAK_MAX_MS = 90 * 60 * 1000; // v472: opaska zostaje włączona przez cały mecz, także w długiej przerwie
   const NOTE_MS = 2000;
   let noteTimer = 0;
   const UNDO_LAST_MS = 3000; // tyle opaską można cofnąć punkt kończący seta; dopiero potem gwizdek na wszystkich urządzeniach
@@ -104,7 +104,8 @@
         return;
       }
       // rozmowa albo inna muzyka: nie wyrywamy jej dźwięku, wracamy po dotknięciu ekranu
-      showToast('Inny dźwięk przejął guziki zegarka. Dotknij ekranu, żeby wróciły do meczu.', 'warn');
+      heard = false; // po powrocie znów czekamy na pierwszy sygnał
+      offerLost();
     });
     return a;
   }
@@ -341,7 +342,10 @@
       }
       if (endTimer && endOver && waitingMatch()) { clearTimeout(endTimer); endTimer = 0; breakAt = Date.now(); shown = ''; } // nowa gra serii dotarła chwilę po końcu starej
       if (matchId == null || endTimer) return;
-      if (setN == null && !running()) { if (!blocked) { const pre = matches.find(x => x.id === matchId); if (usable(pre)) void start(pre); } }
+      if (!running() && !blocked) { // v472: także między setami, a nie tylko przed pierwszym
+        const pre = matches.find(x => x.id === matchId), back = usable(pre) ? pre : waitingMatch();
+        if (back) { void start(back); return; }
+      }
       const done = matches.find(x => x.id === matchId), wait = waitingMatch(), over = !wait;
       if (!breakAt) {
         breakAt = Date.now();
@@ -638,6 +642,46 @@
     document.body.appendChild(tip);
     placeTip(tip, inMatch);
   }
+  /* ---------- v472: opaska straciła guziki (inna muzyka, rozmowa, odświeżenie strony) ---------- */
+  let lostAt = 0, retakes = 0, okSince = 0;
+  function offerLost() {
+    if (typeof matches === 'undefined') return;
+    const el = document.getElementById('pilot-lost'), lost = wanted && blocked && !probing;
+    if (!lost) lostAt = 0; else if (!lostAt) lostAt = Date.now();
+    // krótki obcy dźwięk (powiadomienie, film): wracamy sami, gdy aplikacja jest na ekranie. Najwyżej 3 razy z rzędu,
+    // żeby nie wyrywać dźwięku rozmowie ani muzyce włączonej celowo; potem zostaje guzik.
+    if (running()) { okSince ||= Date.now(); if (Date.now() - okSince > 60000) retakes = 0; } else okSince = 0;
+    if (lost && retakes < 3 && !document.hidden && Date.now() - lostAt > 2500) { retakes++; lostAt = Date.now(); blocked = false; sync(); return; }
+    if (!lost) {
+      // wróciło: krótkie potwierdzenie i okienko znika samo
+      if (el && !el.dataset.done && wanted && running()) {
+        el.dataset.done = '1';
+        el.classList.add('pilot-tip--done');
+        el.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Połączono ponownie</strong><small>Naciśnij guzik na opasce, żeby sprawdzić.</small></span>`;
+        setTimeout(() => el.remove(), 3000);
+      } else if (el && !el.dataset.done && !wanted) el.remove();
+      return;
+    }
+    if (document.querySelector('#app-confirm, #app-alert, #app-tour, #score-pick, .pick-dialog, #court-alarm, .serve-picker-layer') || isServePickerTransitioning()) { if (el) el.hidden = true; return; }
+    if (el && !el.dataset.done) { el.hidden = false; return; }
+    el?.remove();
+    closeTip();
+    const tip = document.createElement('div');
+    tip.id = 'pilot-lost';
+    tip.className = 'pilot-tip pilot-tip--lost';
+    tip.setAttribute('role', 'status');
+    tip.innerHTML = `<span class="pilot-tip__icon">${ICON_OFF}</span><span class="pilot-tip__text"><strong>Opaska rozłączona</strong><small>Inny dźwięk w telefonie przejął jej guziki.</small></span>
+      <button type="button" class="pilot-tip__btn pilot-tip__btn--main" data-pilot-lost="back">Połącz ponownie</button>
+      <button type="button" class="pilot-tip__btn" data-pilot-lost="off">Wyłącz</button>`;
+    document.body.appendChild(tip);
+    placeTip(tip, !setPlayOpen && !!document.querySelector('.match-page'));
+  }
+  setInterval(offerLost, 700);
+  document.addEventListener('pointerup', e => { // przed ogólnym „dotknięcie wznawia”, bo „Wyłącz” ma nie wznawiać
+    if (!e.target.closest?.('[data-pilot-lost="off"]') || !wanted) return;
+    e.stopImmediatePropagation();
+    toggle(matches.find(x => x.id === (matchId ?? linked)) || null);
+  }, true);
   document.addEventListener('click', e => {
     const what = e.target.closest?.('[data-pilot-tip]')?.dataset.pilotTip;
     if (!what) return;

@@ -13623,6 +13623,8 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
     ? `<button class="set-play__pt-btn set-play__pt-btn--sm" data-action="${plusAction}" type="button" aria-label="Dodaj punkt — ${name}">+</button>`
     : '';
   const shuttle = isServer ? SERVE_MARK() : '';
+  // v472: na drugim ekranie duża lotka ma stałe miejsce po obu stronach (widać ją tylko przy serwującym), więc nic nie skacze
+  const big = window.BadmintonScreen?.active() ? `<span class="serve-big" aria-hidden="true">${renderShuttleIcon(64, 'serve-big__icon')}</span>` : '';
   return `
     <div class="set-play__side set-play__side--${side.toLowerCase()}${isServer ? ' set-play__side--server' : ''}" data-serve-side="${side}">
       <div class="set-play__side-head">
@@ -13641,6 +13643,7 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
           ${scoreReadonly ? '' : SCORE_CARET_ICON}
         </label>
         ${plusBtn}
+        ${big}
       </div>
     </div>`;
 }
@@ -15681,7 +15684,7 @@ function renderSetClockControls(m, readonly = false) {
   return `
     <div class="match-board__clock-ctl">
       ${paused
-        ? `<button class="clock-ctl" data-action="resume-set-timer" type="button" aria-label="Wznów">${PLAY_ICON}</button>`
+        ? `<button class="clock-ctl clock-ctl--paused" data-action="resume-set-timer" type="button" aria-label="Wznów">${PLAY_ICON}</button>`
         : `<button class="clock-ctl" data-action="pause-set-timer" type="button" aria-label="Pauza">${PAUSE_ICON}</button>`}
     </div>`;
 }
@@ -17085,6 +17088,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
           <div class="set-play__clock${getLiveSetElapsed(m) >= 3600 ? ' set-play__clock--h' : ''}" id="set-play-clock">${formatSportClock(getLiveSetElapsed(m))}</div>
           ${renderSetClockControls(m, readonly)}
         </div>
+        ${window.BadmintonScreen?.setTools() || ''}
         ${renderCourtChip(m)}
 
         <div class="set-play__live-score">

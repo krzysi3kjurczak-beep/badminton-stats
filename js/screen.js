@@ -106,6 +106,20 @@
     document.body.appendChild(el);
   }
 
+  const line = d => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const LINK = line('<path d="M10 13.5a4.5 4.5 0 0 0 6.6.4l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.5 1.5"/><path d="M14 10.5a4.5 4.5 0 0 0-6.6-.4l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.5-1.5"/>');
+  const STATS = line('<path d="M4 20V10M10 20V4M16 20v-6M22 20V8"/>');
+  /** Po meczu wynik zostaje na ekranie. Następny mecz tej ekipy wskoczy sam, a do innego można się połączyć kodem. */
+  function paintEnd(m) {
+    const box = document.getElementById('screen-end'), aside = document.querySelector('.match-page__aside');
+    if (!m || m.status === 'active' || !aside) { box?.remove(); return; }
+    if (box && aside.contains(box)) return;
+    box?.remove();
+    aside.insertAdjacentHTML('beforeend', `<div class="screen-end" id="screen-end">
+        <button class="btn screen-end__info" data-action="toggle-match-info" type="button">${STATS}<span>Szczegóły meczu</span></button>
+        <button class="btn btn--primary" data-action="screen-scan" type="button">${LINK}<span>Połącz inny mecz</span></button></div>`);
+  }
+
   function sync() {
     if (!session || authBootstrapPending) return;
     if (starting || rosterRotationOpen) paintServeWait(null);
@@ -115,6 +129,7 @@
     const m = target();
     paintGone(m);
     paintServeWait(m);
+    paintEnd(m);
     if (!m) return;
     if (isServePickerTransitioning() || document.querySelector('#score-pick, #app-confirm, .pick-dialog')) return;
     if (Number(openMatchId) !== Number(m.id) || currentTab !== 'matches' || profileOpen || rolePickerOpen) {
@@ -264,6 +279,11 @@
     const before = screens.length;
     screens = list;
     if (!!before !== !!list.length) paintCast();
+    // v472: tablet zeskanował kod, więc okno z kodem jest już niepotrzebne
+    if (list.length > before && document.querySelector('#app-confirm .screen-share:not(.screen-share--on)')) {
+      dismissAppConfirm(false);
+      showToast('Ekran połączony', 'success');
+    }
   }
 
   function keepLink() {
@@ -314,20 +334,27 @@
     });
   }
 
-  const FULL = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+  /** v472: rozłączenie: w meczu i w secie w tym samym miejscu (w secie obok jest jeszcze pauza). */
+  const canFull = () => !!document.documentElement.requestFullscreen && document.fullscreenEnabled !== false;
+  const goFull = () => document.documentElement.requestFullscreen({ navigationUI: 'hide' })?.catch?.(() => {});
+  /** Pełny ekran zawsze: przeglądarka pozwala na niego dopiero po dotknięciu, więc włącza go pierwsze dotknięcie gdziekolwiek. */
+  window.addEventListener('pointerup', e => {
+    if (!session || document.fullscreenElement || !canFull() || e.target.closest?.('[data-action="screen-off"], .tap-confirm')) return;
+    goFull();
+  }, true);
+  const setTools = () => !session ? '' : `<div class="screen-tools">
+      <button class="clock-ctl screen-tools__cast" data-action="screen-off" type="button" aria-label="Rozłącz ten ekran">${CAST}</button></div>`;
   function paintBar(live) {
     let bar = document.getElementById('screen-bar');
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'screen-bar';
       bar.className = 'screen-bar';
-      bar.innerHTML = `<span class="screen-bar__name">${CAST}<span>Ekran meczu</span></span>
-        ${document.documentElement.requestFullscreen ? `<button data-action="screen-full" type="button" aria-label="Pełny ekran">${FULL}</button>` : ''}
-        <button data-action="screen-exit" type="button">Wyjdź</button>`;
+      bar.innerHTML = setTools();
       document.getElementById('app').appendChild(bar);
       const tip = document.createElement('p');
       tip.className = 'screen-tap';
-      tip.textContent = 'Dotknij ekranu, żeby włączyć dźwięk';
+      tip.textContent = canFull() ? 'Dotknij ekranu: pełny ekran i dźwięk' : 'Dotknij ekranu, żeby włączyć dźwięk';
       document.getElementById('app').appendChild(tip);
     }
     document.documentElement.classList.toggle('screen--set', live);
@@ -338,7 +365,7 @@
 
   // Na tym ekranie działają tylko guziki meczu i seta; reszta aplikacji jest niedostępna.
   const ALLOWED = ['play-set', 'resume-set-play', 'end-match', 'pick-server', 'draw-server', 'cancel-serve-picker-backdrop',
-    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'pause-set-timer', 'resume-set-timer', 'screen-exit', 'screen-leave', 'screen-full', 'court-edit', 'court-stop', 'open-roster-rotation'];
+    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'pause-set-timer', 'resume-set-timer', 'screen-off', 'screen-scan', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
   const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro';
   function allowed(t) {
     if (!t?.closest) return true;
@@ -359,6 +386,7 @@
   function exit() {
     document.getElementById('screen-gone')?.remove();
     closeLink();
+    window.BadmintonScan?.mark(true); // po odświeżeniu: „Ekran rozłączony” zamiast zwykłej aplikacji
     session = null; touchedAt = 0; liveN = null;
     try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PENDING_WATCH_KEY); sessionStorage.removeItem(WATCH_SESSION_KEY); } catch (_) {}
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -468,17 +496,16 @@
     if (act === 'screen-share') {
       const m = matches.find(x => x.id === openMatchId);
       if (canShare(m)) void (connected() ? openConnected(m) : openShare(m));
-    } else if (act === 'screen-full') {
-      if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => {});
-    } else if (act === 'screen-leave') exit();
-    else if (act === 'screen-exit') {
-      showAppConfirm({ title: 'Wyjść z ekranu meczu?', message: 'Mecz trwa dalej na telefonach. Żeby wrócić, zeskanuj kod jeszcze raz.', confirmLabel: 'Wyjdź' }).then(ok => { if (ok) exit(); });
-    }
+    } else if (act === 'screen-off') {
+      const on = matches.find(x => Number(x.id) === Number(session?.matchId))?.status === 'active';
+      showTapConfirm({ title: 'Rozłączyć ten ekran?', note: on ? 'Mecz trwa dalej na telefonach.' : '' }).then(ok => { if (ok) exit(); });
+    } else if (act === 'screen-scan') window.BadmintonScan?.open();
+    else if (act === 'screen-leave') exit();
   });
   const ready = () => typeof matches !== 'undefined'; // app.js wczytuje się po tym pliku
   setInterval(() => { if (ready() && session) sync(); }, 300);
   setInterval(() => { if (!ready()) return; keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
   window.addEventListener('offline', () => closeLink());
 
-  window.BadmintonScreen = { boot, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { boot, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();
