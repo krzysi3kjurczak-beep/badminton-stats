@@ -39,7 +39,7 @@
     if (/^m:\d+$/.test(v)) { linked = Number(v.slice(2)); wanted = true; }
   } catch (_) {}
   const inLink = m => linked == null || m.id === linked || getSeriesMatches(m).some(x => x.id === linked);
-  let audio = null, matchId = null, setN = null, shown = '', shownAt = 0, shownPos = 0, starting = false, blocked = false, endTimer = 0, breakAt = 0, heard = false, probing = null, held = false, armed = linked, pulsing = false, pressed = false, grabs = 0;
+  let audio = null, matchId = null, setN = null, shown = '', shownAt = 0, shownPos = 0, starting = false, blocked = false, endTimer = 0, breakAt = 0, heard = linked != null && used(), probing = null, held = false, armed = linked, pulsing = false, pressed = false, grabs = 0;
 
   const supported = () => !!media && typeof MediaMetadata === 'function';
   const running = () => !!audio && !audio.paused;
@@ -104,7 +104,7 @@
         return;
       }
       // rozmowa albo inna muzyka: nie wyrywamy jej dźwięku, wracamy po dotknięciu ekranu
-      heard = false; // po powrocie znów czekamy na pierwszy sygnał
+      // v485: opaska, która już działała, po powrocie jest od razu połączona (zielona), bez czekania na kolejny guzik
       offerLost();
     });
     return a;
@@ -661,9 +661,10 @@
       // wróciło: krótkie potwierdzenie i okienko znika samo
       if (el && !el.dataset.done && wanted && running()) {
         el.dataset.done = '1';
+        heard = true; paintButton(); // ikonka mówi to samo co komunikat
         el.classList.add('pilot-tip--done');
         playConnected();
-        el.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Połączono ponownie</strong><small>Naciśnij guzik na opasce, żeby sprawdzić.</small></span>`;
+        el.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Połączono ponownie</strong><small>Możesz dalej liczyć punkty z ręki.</small></span>`;
         setTimeout(() => el.remove(), 3000);
       } else if (el && !el.dataset.done && !wanted) el.remove();
       return;

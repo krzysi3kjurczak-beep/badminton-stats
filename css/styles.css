@@ -11244,3 +11244,9 @@ html.land:not(.screen) #app .set-live .set-play__tools > .set-play__tool--pilot 
 /* v484: w trakcie seta panel z wynikiem prowadzi do seta */
 .match-page:has(.set-row--live) .match-hero { cursor: pointer; transition: background-color .15s ease; }
 .match-page:has(.set-row--live) .match-hero:active:not(:has(button:active, a:active)) { background-color: rgba(61, 214, 140, .07); }
+/* v485: także w pionie opaska stoi w prawym górnym rogu, naprzeciwko strzałki; na dole tylko guziki wyniku w jednym rzędzie */
+html:not(.land):not(.screen) #app .set-live .set-play__tools { position: static; }
+html:not(.land):not(.screen) #app .set-live .set-play__tools > .set-play__tool--pilot { position: absolute; z-index: 3; top: 14px; right: 14px; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 0; padding: 0; border-radius: 50%; }
+html:not(.land):not(.screen) #app .set-live .set-play__tools { display: flex; justify-content: space-between; gap: 6px; }
+html:not(.land):not(.screen) #app .set-live .set-play__tools > .set-play__tool--cancel { order: 1; }
+html:not(.land):not(.screen) #app .set-live .set-play__tools > [data-action="live-clear-score"] { order: 2; }
