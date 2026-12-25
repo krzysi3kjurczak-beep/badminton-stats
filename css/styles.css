@@ -10891,7 +10891,7 @@ html.screen:has(.roster-rotation-layer) .screen-bar { display: none; }
 .pilot-card__chev { color: var(--text-secondary); transition: transform .2s ease; }
 .pilot-card--open .pilot-card__chev { transform: rotate(180deg); }
 .pilot-card__body { padding: 2px 18px 14px; }
-.pilot-swap { display: grid; grid-template-columns: 84px minmax(0, 1fr) 44px; grid-template-rows: 24px repeat(3, 50px) 24px; row-gap: 16px; align-items: center; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.pilot-swap { display: grid; justify-content: center; grid-template-columns: 84px minmax(0, max-content) 44px; grid-template-rows: 24px repeat(3, 50px) 24px; row-gap: 16px; align-items: center; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .pilot-swap__watch { position: relative; grid-column: 1; grid-row: 1 / -1; align-self: stretch; }
 .pilot-swap__watch::before { content: ''; position: absolute; inset: 0 18px; border: 2px solid #323d4b; border-radius: 12px; background: #0a0e13; }
 .pilot-swap__watch::after { content: ''; position: absolute; inset: 24px 0; border: 3px solid #3a4655; border-radius: 30px; background: #0b0f14; }
@@ -10910,7 +10910,7 @@ html.screen:has(.roster-rotation-layer) .screen-bar { display: none; }
 .pilot-swap__brace--1 { margin: 28px 0 25px; }
 .pilot-swap__btn { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 4px solid var(--bg-surface); border-radius: 50%; background: #eef2f7; color: #111a24; cursor: pointer; }
 .pilot-swap__btn:active { transform: scale(.92); background: var(--accent); }
-@media (max-width: 370px) { .pilot-swap { grid-template-columns: 68px minmax(0, 1fr) 44px; } .pilot-swap__watch::before { inset: 0 14px; } .pilot-swap__act { gap: 8px; padding: 0 4px 0 10px; } .pilot-swap__act em { width: 28px; height: 28px; font-size: .78rem; } .pilot-swap__act span { font-size: .88rem; } }
+@media (max-width: 370px) { .pilot-swap { grid-template-columns: 68px minmax(0, max-content) 44px; } .pilot-swap__watch::before { inset: 0 14px; } .pilot-swap__act { gap: 8px; padding: 0 4px 0 10px; } .pilot-swap__act em { width: 28px; height: 28px; font-size: .78rem; } .pilot-swap__act span { font-size: .88rem; } }
 .pilot-card__tips { display: grid; gap: 10px; margin: 0 0 8px; padding: 0; list-style: none; }
 .pilot-card__tips li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; font-size: .88rem; line-height: 1.3; color: var(--text-secondary); }
 .pilot-card__tips svg { color: var(--accent); }
@@ -11079,4 +11079,5 @@ html.screen:has(.set-detail-glass, .match-info-layer) .screen-bar { display: non
 .land .profile-panel--main > .profile-logout { justify-self: center; width: 100%; max-width: 360px; }
 .land .profile-panel--main > .pilot-card:not(.pilot-card--open) + .profile-logout { grid-column: 2; align-self: stretch; max-width: none; }
 .land .profile-panel--main > .profile-delete-own { justify-self: center; }
-.land .profile-panel--main > .pilot-card--open .pilot-swap { max-width: 440px; margin-left: auto; margin-right: auto; }
+/* v478: opisy guzików opaski w jednej linijce także na telefonie 375–400 px */
+@media (min-width: 371px) and (max-width: 410px) { .pilot-swap { grid-template-columns: 80px minmax(0, max-content) 44px; } .pilot-swap__act { gap: 8px; padding: 0 4px 0 11px; } .pilot-swap__act em { width: 31px; height: 31px; font-size: .82rem; } .pilot-swap__act span { font-size: .92rem; } }
