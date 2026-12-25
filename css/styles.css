@@ -11039,3 +11039,22 @@ html.screen:has(.set-detail-glass, .match-info-layer) .screen-bar { display: non
   html.screen { --mp: min(23dvh, 15vw); }
   html.screen:has(.match-page .match-card__avatar-slot + .match-card__avatar-slot) { --mp: min(21dvh, 12.5vw); }
 }
+
+/* v475: znak pauzy / „graj” zajmuje prawie połowę guzika, w każdym widoku (sam guzik bez zmian) */
+.match-board__clock-ctl .clock-ctl svg { flex: none; width: 82%; height: 82%; }
+/* v475: drugi ekran: „Set” od lewej krawędzi pola zawodnika, zegar odrobinę mniejszy, wyraźnie większe imiona */
+@container setlive (min-aspect-ratio: 1 / 1) {
+  html.screen #app .set-live .set-play__head { justify-self: start; }
+  html.screen #app .set-live .set-play__clock { font-size: calc(var(--ck) * .95); }
+  html.screen #app .set-live .set-play__clock--h { font-size: calc(var(--ck) * .7); }
+}
+@container setlive (min-aspect-ratio: 8 / 5) {
+  html.screen #app .set-live .set-play__side-name { font-size: clamp(1rem, min(6.8cqh, 3.3cqw), 3.4rem); line-height: 1.12; }
+  html.screen #app .set-live--long .set-play__side-name { font-size: clamp(.95rem, min(5.3cqh, 2.6cqw), 2.7rem); }
+}
+@container setlive (min-aspect-ratio: 1 / 1) and (max-aspect-ratio: 8 / 5) {
+  html.screen #app .set-live .set-play__side-name { font-size: clamp(1.1rem, 4.4cqh, 2.6rem); }
+}
+@container setlive (max-aspect-ratio: 1 / 1) {
+  html.screen #app .set-live .set-play__side-name { font-size: clamp(1rem, min(6cqw, 3.4cqh), 2.6rem); }
+}
