@@ -11183,3 +11183,48 @@ html.screen .match-hero__name:not(.match-hero__name--long) { font-size: clamp(1.
 @media (orientation: portrait) { html.screen .match-hero__name:not(.match-hero__name--long) { font-size: clamp(1.15rem, min(6vw, 3.6dvh), 2.8rem); } }
 @media (orientation: portrait) and (min-width: 700px) { html.screen .set-detail-face:not(.set-detail-face--singles) { --sd: 76px; } }
 html.screen:has(.set-live) .screen-bar { display: none; }
+
+/* v481: ekran startowy (wybór roli) i logowanie: na środku ekranu, wielkość dopasowana do urządzenia, dwie kolumny na szerokich ekranach */
+#app:is(.app--welcome, .app--auth-gate) .content { max-width: none; min-height: calc(100dvh - var(--top-height, 60px) - env(safe-area-inset-top, 0px)); box-sizing: border-box; align-items: center; justify-content: center; }
+:is(.app--welcome .welcome-screen, .app--auth-gate .auth-screen) { flex: 0 1 auto; margin: auto; padding: 0; }
+.welcome-screen__tagline, .welcome-role-card__desc, .auth-screen__tagline { text-wrap: balance; }
+.welcome-role-card { transition: border-color .15s, background .15s, transform .1s; }
+@media (hover: hover) { .welcome-role-card:hover { border-color: rgba(61, 214, 140, .5); background: var(--bg-elevated); } .welcome-role-card:hover .welcome-role-card__chevron { color: var(--accent); } }
+/* tablet pionowo */
+@media (orientation: portrait) and (min-width: 700px) and (min-height: 900px) { :is(.app--welcome .welcome-screen, .app--auth-gate .auth-screen) { zoom: 1.35; } }
+/* szeroko: logo z powitaniem po lewej w jednym polu, wybór po prawej na tej samej wysokości */
+@media (min-width: 900px) and (min-height: 560px) {
+  .land .app--welcome .welcome-screen { width: 100%; max-width: 940px; }
+  .land .app--welcome .welcome-screen__inner { grid-template-columns: minmax(0, .92fr) minmax(0, 1fr); gap: 14px 40px; align-content: center; }
+  .land .app--welcome .welcome-screen__hero { align-self: stretch; box-sizing: border-box; min-height: 380px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px; border: 1px solid rgba(61, 214, 140, .22); border-radius: 22px; background: linear-gradient(145deg, rgba(61, 214, 140, .14) 0%, rgba(15, 40, 32, .9) 55%, rgba(10, 26, 20, .95) 100%); }
+  .land .app--welcome .welcome-screen__banner { margin: 0 0 14px; padding: 0; border: 0; background: none; }
+  .land .app--welcome .welcome-screen__logo-hero { width: 190px; height: 190px; }
+  .land .app--welcome .welcome-screen__title { font-size: 1.7rem; }
+  .land .app--welcome .welcome-screen__lead { align-self: end; margin-bottom: 4px; font-size: 1.05rem; text-align: left; color: var(--text-primary); }
+  .land .app--welcome .welcome-role-grid { align-self: start; gap: 14px; }
+  .land .app--welcome .welcome-role-card { padding: 22px 20px; }
+  .land .app--welcome .welcome-screen__hero { grid-row: 1 / span 2; }
+  .land .app--welcome .welcome-screen__inner:has(.welcome-back-link) .welcome-screen__hero { grid-row: 2 / span 2; }
+  .land .app--welcome .welcome-screen__inner:has(.welcome-screen__invite) .welcome-screen__hero { grid-row: 1 / span 3; }
+  .land .app--welcome .welcome-screen__inner:has(.welcome-screen__invite):has(.welcome-back-link) .welcome-screen__hero { grid-row: 2 / span 3; }
+  .land .app--auth-gate .auth-screen { width: 100%; max-width: 940px; }
+  .land .app--auth-gate .auth-screen__inner { padding: 0; }
+}
+@media (min-width: 1280px) and (min-height: 740px) { :is(.app--welcome .welcome-screen, .app--auth-gate .auth-screen) { zoom: 1.14; } }
+@media (min-width: 1700px) and (min-height: 940px) { :is(.app--welcome .welcome-screen, .app--auth-gate .auth-screen) { zoom: 1.35; } }
+@media (min-width: 2300px) and (min-height: 1200px) { :is(.app--welcome .welcome-screen, .app--auth-gate .auth-screen) { zoom: 1.65; } }
+@media (min-width: 900px) and (min-height: 560px) {
+  .land .app--auth-gate .auth-screen__inner:has(> .auth-screen__brand) { columns: auto; display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1fr); gap: 0 40px; align-content: center; }
+  .land .app--auth-gate .auth-screen__inner:has(> .auth-screen__brand) > * { grid-column: 2; }
+  .land .app--auth-gate .auth-screen__inner > .welcome-back-link { grid-column: 1 / -1 !important; justify-self: start; margin: 0 0 10px; }
+  .land .app--auth-gate .auth-screen__inner > .auth-screen__brand { grid-column: 1 !important; grid-row: 2 / span 12; box-sizing: border-box; margin: 0; min-height: 380px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px; border: 1px solid rgba(61, 214, 140, .22); border-radius: 22px; background: linear-gradient(145deg, rgba(61, 214, 140, .14) 0%, rgba(15, 40, 32, .9) 55%, rgba(10, 26, 20, .95) 100%); }
+  .land .app--auth-gate .auth-screen__hero-wrap { background: none; }
+  .land .app--auth-gate .auth-screen__hero-art { width: 190px; height: 190px; }
+  .land .app--auth-gate .auth-screen__tagline { color: var(--text-secondary); }
+}
+@media (orientation: portrait) and (min-width: 600px) { #app:is(.app--welcome, .app--auth-gate) { max-width: none; margin: 0; padding-top: 0; border-radius: 0; } }
+.onboard h1, .onboard h2 { text-wrap: balance; }
+@media (orientation: portrait) and (min-width: 700px) and (min-height: 900px) { .app--welcome .onboard { zoom: 1.3; } }
+@media (min-width: 1280px) and (min-height: 800px) { .land .app--welcome .onboard { zoom: 1.14; } }
+@media (min-width: 1700px) and (min-height: 940px) { .land .app--welcome .onboard { zoom: 1.3; } }
+.onboard__head > * { text-wrap: balance; }
