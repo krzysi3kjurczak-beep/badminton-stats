@@ -1,6 +1,6 @@
 const APP_NAME = 'Badminton App';
-const LOGO_MARK = 'icons/logo-mark.png';
-const LOGO_HERO = 'icons/logo-hero.png';
+const LOGO_MARK = 'icons/logo-mark.png?v=464';
+const LOGO_HERO = 'icons/logo-hero.png?v=464';
 
 /** v378: jedno duże logo na starcie; znika płynnie zamiast mignięcia. */
 function dismissBootCover() {
@@ -20529,7 +20529,7 @@ async function addShotMemoryFrame(blob, caption) {
   const url = URL.createObjectURL(blob);
   try {
     const shot = await loadShotImage(url);
-    const logo = await loadShotImage('icons/logo-shuttle.png').catch(() => null);
+    const logo = await loadShotImage('icons/logo-shuttle.png?v=464').catch(() => null);
     const k = shot.width / window.innerWidth; // skala zrzutu (pixelRatio)
     const strip = Math.round(64 * k);
     const c = document.createElement('canvas');
@@ -22601,6 +22601,7 @@ function renderAdminTrash() {
 const GEO_API = 'https://photon.komoot.io';
 const GEO_HOME = { lat: 54.38, lng: 18.6 };
 const GEO_NEAR_M = 500;
+const GEO_MAX_ERR_M = 2000;
 const GEO_SAME_M = 120;
 const GEO_FRESH_MS = 3 * 60 * 1000;
 const GEO_ASKED_KEY = 'badminton-geo-asked';
@@ -22714,8 +22715,14 @@ async function ensureVenueCoords() {
 }
 
 function findNearestVenue(pos) {
-  const best = getPlanVenues().filter(hasCoords).map(v => ({ v, d: distanceM(pos, v) })).sort((a, b) => a.d - b.d)[0];
-  return best && best.d <= Math.max(GEO_NEAR_M, Math.min(pos.acc, 1000)) ? best : null;
+  // v464: telefon podaje położenie z błędem (w hali bywa ponad kilometr), więc o ten błąd szukamy dalej
+  const err = Math.min(pos.acc || 0, GEO_MAX_ERR_M);
+  const near = getPlanVenues().filter(hasCoords).map(v => ({ v, d: distanceM(pos, v) }))
+    .filter(x => x.d <= GEO_NEAR_M + err).sort((a, b) => a.d - b.d);
+  if (near.length < 2 || err < 100) return near[0] || null;
+  // kilka miejsc w granicach błędu: nie wiadomo, które bliżej, więc to, w którym gracie najczęściej
+  const uses = id => matches.reduce((n, m) => n + (getMatchPlaceId(m) === id ? 1 : 0), 0);
+  return near.filter(x => x.d <= near[0].d + err).sort((a, b) => uses(b.v.id) - uses(a.v.id) || a.d - b.d)[0];
 }
 
 /** Otwarcie nowego meczu: wykrywa miejsce samo, jeśli telefon już na to pozwala (albo jeszcze nie pytał). */
@@ -22737,8 +22744,14 @@ async function startPlaceDetection({ force = false } = {}) {
   const manual = draft.placeState === 'manual' && draft.placeId;
   draft.placeState = 'busy';
   updateNewMatchPlaceUI();
-  const [pos] = await Promise.all([detectPosition({ force }), ensureVenueCoords().catch(() => {}), sleepMs(700)]); // chwila na animację
+  let [pos] = await Promise.all([detectPosition({ force }), ensureVenueCoords().catch(() => {}), sleepMs(700)]); // chwila na animację
   if (draft !== newMatchDraft || draft.placeState !== 'busy') return; // w tym czasie ktoś wybrał ręcznie albo zamknął formularz
+  if (!force && pos && pos.acc > 300) { // v464: pierwszy, szybki odczyt jest niedokładny: raz pytamy dokładniej (GPS)
+    const rough = pos, exact = await detectPosition({ force: true });
+    pos = exact && exact.acc < rough.acc ? exact : rough;
+    geoPos = pos;
+    if (draft !== newMatchDraft || draft.placeState !== 'busy') return;
+  }
   const hit = pos && findNearestVenue(pos);
   if (hit) { draft.placeId = hit.v.id; draft.placeDist = hit.d; draft.placeState = 'found'; }
   else if (manual) { // wybrane ręcznie zostaje
@@ -23501,11 +23514,11 @@ function setCourtAlarm(m, at) {
   saveState({ immediatePush: true });
 }
 
-/** Podpowiedź w nowym meczu: trwający budzik tej ekipy, a bez niego „za godzinę”. */
+/** Nowy mecz: przypomnienie wyłączone (v464), chyba że budzik tej ekipy już trwa. Godzina po włączeniu: ten budzik albo „za godzinę”. */
 function newMatchCourtDefault() {
   const running = getMyCourtAlarms().map(x => x.at).filter(at => at > Date.now() + 60000)[0];
   const at = running || Math.max(roundHalfHour(Date.now() + 60 * 60 * 1000), Date.now() + COURT_WARN_MS);
-  return { on: true, time: hhmm(at) };
+  return { on: !!running, time: hhmm(at) };
 }
 
 function getDraftCourt(draft) {
@@ -25658,7 +25671,7 @@ function renderInstallSheet() {
       <button class="install-sheet__backdrop" data-action="close-install-sheet" type="button" aria-label="Zamknij"></button>
       <div class="install-sheet__panel onboard__card">
         <button class="install-sheet__close" data-action="close-install-sheet" type="button" aria-label="Zamknij"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-        <img class="install-sheet__logo" src="icons/icon-192.png?v=403" width="56" height="56" alt="">
+        <img class="install-sheet__logo" src="icons/icon-192.png?v=464" width="56" height="56" alt="">
         ${renderInviteInstallStep({ sheet: true })}
       </div>
     </div>`;
@@ -26353,7 +26366,7 @@ const APP_TOUR_STEPS = [
     tab: 'matches',
     title: 'Nowy mecz',
     text: 'Plusem zakładasz mecz. Dotknij, żeby zobaczyć formularz — w samouczku nic się nie zapisze.',
-    inside: () => (newMatchOpen ? 'Podaj miejsce i do której macie kort: aplikacja przypomni 5 minut przed końcem. Potem wybierz singiel lub debel i zawodników. W meczu punkty dodajesz plusami, a pomyłkę cofa guzik „Cofnij punkt”.'
+    inside: () => (newMatchOpen ? 'Podaj miejsce. Jeśli chcesz, włącz przypomnienie o końcu czasu na korcie. Potem wybierz singiel lub debel i zawodników. W meczu punkty dodajesz plusami, a pomyłkę cofa guzik „Cofnij punkt”.'
       : 'Formularz zamknięty. Plus czeka na dole, gdy będziecie gotowi do gry.'),
   },
   {
