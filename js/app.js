@@ -11,7 +11,6 @@ function dismissBootCover() {
 }
 
 const STORAGE_KEY = window.badmintonModeKey?.('badminton-app-state') || 'badminton-app-state'; // v445: tryb testowy ma osobne miejsce
-const INSTALL_DISMISS_KEY = 'badminton-install-dismissed';
 const BIOMETRIC_STORE_KEY = 'badminton-biometric';
 const UI_STATE_KEY = window.badmintonModeKey?.('badminton-ui-state') || 'badminton-ui-state';
 const PENDING_CLAIM_KEY = 'badminton-pending-claim';
@@ -4106,15 +4105,6 @@ function notifyMatchSetFinished() {}
 /** v426: bliska osoba dostaje jedno powiadomienie po „Powiadom” (albo samo po 15 min) — bez osobnego po każdym meczu. */
 function notifyPersonalMatchFinished() {}
 
-function notifyPersonalMatchFinishedLegacy(m) {
-  forEachPersonalWatch(m, (pid, to, side) => {
-    const own = side === 'A' ? m.scoreA : m.scoreB;
-    const other = side === 'A' ? m.scoreB : m.scoreA;
-    const type = own > other ? 'personal_match_won' : own < other ? 'personal_match_lost' : 'personal_match_draw';
-    queuePersonal(m, type, pid, to, 'match', { score: `${own}:${other}`, ...describePersonalMatch(m, pid, side, own > other) });
-  });
-}
-
 /** v383: przebieg meczu do tekstu powiadomienia — pewnie / na styk / odrobione straty / seria. */
 function describePersonalMatch(m, pid, side, won) {
   const sets = (m.sets || []).filter(s => s.status === 'finished' && s.scoreA !== s.scoreB)
@@ -5036,40 +5026,6 @@ function renderPlayerAchievementsCard(playerId) {
   return renderAchievementsCard(ACHIEVEMENTS, computePlayerAchievements(playerId));
 }
 
-function notifyRefereeAssigned(m) {
-  const refId = m.refereePlayerId;
-  if (!refId) return;
-  const targets = getNotifiablePlayerIds(getMatchPlayerIds(m))
-    .filter(pid => !planPlayerIdEq(pid, refId));
-  queueLeagueNotification({
-    playerIds: targets,
-    type: 'referee_assigned',
-    matchId: m.id,
-    fromPlayerId: refId,
-    dedupeKey: `ref-set-${m.id}-${refId}`,
-  });
-}
-
-function notifyRefereeApproved(m, requesterId) {
-  if (!requesterId) return;
-  queueLeagueNotification({
-    playerIds: [requesterId],
-    type: 'referee_approved',
-    matchId: m.id,
-    dedupeKey: `ref-ok-${m.id}`,
-  });
-}
-
-function notifyRefereeRejected(m, requesterId) {
-  if (!requesterId) return;
-  queueLeagueNotification({
-    playerIds: [requesterId],
-    type: 'referee_rejected',
-    matchId: m.id,
-    dedupeKey: `ref-no-${m.id}`,
-  });
-}
-
 function processPlanReminders() {
   if (!hasAuthAccount()) return;
   const now = Date.now();
@@ -5813,10 +5769,6 @@ function renderEnvelopeIcon(open) {
     : '<svg class="env-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6l8.5 6.4L20.5 6"/></svg>';
 }
 
-const CHECK_SMALL_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>';
-
-const NOTIF_SELECT_ICON = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 12.5l3 3 5-6"/></svg>';
-
 function renderNotifTool(action, icon, label, { disabled = false, cls = '' } = {}) {
   return `<button type="button" class="notif-tool${cls}" data-action="${action}"${disabled ? ' disabled' : ''}>${icon}<span>${label}</span></button>`;
 }
@@ -6382,16 +6334,6 @@ function renderMatchesRosterTabs() {
       <button class="roster-tabs__btn${matchesRosterTab === 'matches' ? ' roster-tabs__btn--active' : ''}" data-action="matches-roster-tab" data-roster-tab="matches" type="button" role="tab" aria-selected="${matchesRosterTab === 'matches' ? 'true' : 'false'}">Mecze</button>
       <button class="roster-tabs__btn${matchesRosterTab === 'planning' ? ' roster-tabs__btn--active' : ''}" data-action="matches-roster-tab" data-roster-tab="planning" type="button" role="tab" aria-selected="${matchesRosterTab === 'planning' ? 'true' : 'false'}">Zaplanowane</button>
     </div>`;
-}
-
-function renderPlanField({ id, label, type, value, icon, error = '' }) {
-  return `
-    <label class="profile-card__label" for="${id}">${label}</label>
-    <div class="plan-field">
-      <span class="plan-field__icon" aria-hidden="true">${icon}</span>
-      <input class="plan-field__input" type="${type}" id="${id}" value="${escAttr(value)}">
-    </div>
-    ${error ? `<p class="new-match__error">${escAttr(error)}</p>` : ''}`;
 }
 
 /** v345: data w planowaniu — nasz kalendarz; przeszłość wyszarzona, bez cofania przed bieżący miesiąc. */
@@ -10708,8 +10650,11 @@ function syncOrientationLayout() {
   const matchOpen = openMatchId != null && currentTab === 'matches';
   const setOpen = matchOpen && setPlayOpen;
   // v453: poziomy układ całej aplikacji (sekcja „POZIOMO” w styles.css): menu w pasku z lewej, treść w kolumnach
-  document.documentElement.classList.toggle('land', touchLandscape && window.innerWidth >= 560);
-  app.classList.toggle('app--set-landscape', touchLandscape && setOpen);
+  // v469: komputer dostaje ten sam układ i do tego klasę `desk` (js/desk.js, css/desk.css)
+  const desk = isDesktopLikeDevice() && !document.documentElement.classList.contains('screen');
+  document.documentElement.classList.toggle('desk', desk);
+  document.documentElement.classList.toggle('land', desk || touchLandscape && window.innerWidth >= 560);
+  app.classList.toggle('app--set-landscape', (desk || touchLandscape) && setOpen);
 }
 
 let orientationFitTimer = null;
@@ -13695,10 +13640,6 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
 /** v432: strzałka rozwijania — dotknięcie liczby otwiera okno z wynikiem (zastępuje guzik „Zakończ set”). */
 const SCORE_CARET_ICON = '<svg class="set-play__caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>';
 
-/** v392: ołówek przy wyniku — widać, że liczbę można też wpisać (nie tylko dodawać plusem). */
-// v411: bez ołówka — wynik wybiera się z listy
-const SET_SCORE_PEN_UNUSED = '<span class="set-play__field-pen" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></span>';
-
 // v344: złoty medal zamiast pucharu (puchar sugerował wygranie całej ligi)
 const MEDAL_ICON = `<svg class="winner-trophy" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1.5h4.8l3.4 6.6-3.9 2z" fill="#4a90e2"/><path d="M19 1.5h-4.8l-3.4 6.6 3.9 2z" fill="#e2574c"/><circle cx="12" cy="15.5" r="7" fill="#f5c842"/><circle cx="12" cy="15.5" r="5.1" fill="none" stroke="#b8860b" stroke-width="1"/><path d="M12.9 18.6h-1.6v-4.5l-1.3.5v-1.3l2.6-1h.3z" fill="#7a5600"/></svg>`;
 
@@ -14907,9 +14848,10 @@ function patchDom(cur, next, { style = false } = {}) {
       if (hit.nodeValue !== want.nodeValue) hit.nodeValue = want.nodeValue;
       return;
     }
+    const value = want.nodeName === 'TEXTAREA' || want.nodeName === 'SELECT' ? want.value : null; // v468: przed patchDom, bo przenosi on tekst z „want” i zostałoby puste
     patchAttrs(hit, want, style);
     patchDom(hit, want, { style });
-    if ((hit.nodeName === 'TEXTAREA' || hit.nodeName === 'SELECT') && hit.value !== want.value) hit.value = want.value;
+    if (value !== null && hit.value !== value) hit.value = value;
   });
   while (p < olds.length) patchRemove(olds[p++]);
 }
@@ -15605,7 +15547,6 @@ function recordLivePoint(m, row, side, delta, before) {
 
 /* v402: cofnięcie ostatniego punktu — po każdym plusie na 4 s pojawia się mała strzałka cofania pod wynikiem
    (bez tekstu, z ruchem w dół, który podpowiada gest). Dotknięcie strzałki albo przesunięcie wyniku w dół = cofnij. */
-const LIVE_UNDO_MS = 4000;
 const LIVE_UNDO_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>';
 let liveUndoTimer = null;
 let liveUndoSide = null;
@@ -16315,6 +16256,7 @@ function updateMatchActionsFromModel(m) {
 }
 
 function dismissAllMatchOverlays() {
+  hideServeTip();
   resetOpenMatchLiveSession();
   setPlayOpen = false;
   editSetN = null;
@@ -16328,7 +16270,17 @@ function dismissAllMatchOverlays() {
   ensureRosterRotationOverlay();
 }
 
+/** v468: wejście do meczu i każde otwarcie albo zamknięcie seta zaczyna widok od góry (wcześniej zostawało stare przewinięcie). */
+let matchTopKey = '';
+function startMatchViewAtTop() {
+  const key = profileOpen || currentTab !== 'matches' || openMatchId == null ? '' : `${openMatchId}|${setPlayOpen || setDetailN != null || editSetN != null ? 'set' : 'mecz'}`;
+  if (key === matchTopKey) return;
+  matchTopKey = key;
+  if (key && window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
 function syncMatchPageChrome() {
+  startMatchViewAtTop();
   const page = document.querySelector('.match-page');
   const m = openMatchId ? matches.find(x => x.id === openMatchId) : null;
   const servePickerOpen = !!(m && canShowServePicker(m));
@@ -16886,6 +16838,7 @@ function updateMatchFiltersDOM({ refreshList = false } = {}) {
 }
 
 function softUpdateMatchList() {
+  window.BadmintonDesk?.paint();
   const list = getMatchesListForDisplay();
   const listEl = document.querySelector('.match-list');
   if (!listEl) return;
@@ -17340,6 +17293,7 @@ async function deleteSetFromMatch(m, setN) {
 
 function removeSetFromMatch(m, setN, live) {
   if (scorePick) closeScorePick();
+  hideServeTip();
 
   // v411: czas anulowanego seta nie wlicza się do czasu meczu (ani do gry, ani do przerw)
   const voidSec = live && m.liveSet ? getLiveSetElapsed(m) : 0;
@@ -17765,7 +17719,7 @@ function finalizeMatch(rawM, { deferNotify = false } = {}) {
     matchInfoOpen = true;
   }
   if (!m.finishedAt) m.finishedAt = Date.now();
-  if (!isMatchArchive(m)) { sfxMatchEndAt = performance.now(); sfx('whistleDouble'); } // v427: podwójny gwizdek
+  if (!isMatchArchive(m) && !deferNotify) { sfxMatchEndAt = performance.now(); sfx('whistleDouble'); } // v427: podwójny gwizdek (v468: nie przy zmianie składów)
   touchMatchUpdated(m);
   // v411: w serii debla (zmiana składów) powiadomienia dopiero po „Zakończ grę” — jedno podsumowanie całej gry
   const seriesId = resolveMatchSeriesId(m);
@@ -20314,22 +20268,6 @@ async function captureAppView() {
   } finally {
     restore();
   }
-}
-
-/** Górny pasek jest „sticky” — w zrzucie przewiniętej strony by zniknął; na chwilę przypinamy go na stałe (z miejscem pod spodem). */
-function pinTopBarForShot() {
-  const bar = document.querySelector('.top-bar');
-  if (!bar || getComputedStyle(bar).position !== 'sticky') return () => {};
-  const r = bar.getBoundingClientRect();
-  const spacer = document.createElement('div');
-  spacer.style.height = `${r.height}px`;
-  bar.parentNode.insertBefore(spacer, bar);
-  const prev = bar.getAttribute('style');
-  Object.assign(bar.style, { position: 'fixed', top: '0px', left: `${r.left}px`, width: `${r.width}px` });
-  return () => {
-    spacer.remove();
-    if (prev == null) bar.removeAttribute('style'); else bar.setAttribute('style', prev);
-  };
 }
 
 function shotNavHeight() {
@@ -25339,6 +25277,7 @@ function renderProfile() {
 }
 
 function shouldElevateBottomNav() {
+  if (profileOpen) return false; // v468: profil otwarty z meczu — pasek zakrywał „Anuluj” w oknach
   return newMatchOpen
     || newPlannedOpen
     || planEditOpen
@@ -25390,6 +25329,7 @@ function updateAppChrome() {
   restoreStatsPage();
   document.getElementById('app')?.classList.toggle('app--nav-elevated', shouldElevateBottomNav());
   updateInstallBanner();
+  window.BadmintonDesk?.paint();
   scheduleShotSuggest();
   void syncWakeLock();
 }
@@ -25636,10 +25576,6 @@ document.addEventListener('click', e => {
 function isStandaloneApp() {
   return window.matchMedia('(display-mode: standalone)').matches
     || window.navigator.standalone === true;
-}
-
-function isIOSInstallable() {
-  return /iPad|iPhone|iPod/i.test(navigator.userAgent) && !isStandaloneApp();
 }
 
 /* v405: zalogowany w przeglądarce bez zainstalowanej aplikacji → pływający baner w każdym widoku.
@@ -26063,6 +25999,7 @@ function renderAuthGateChrome(appEl) {
 
 function render() {
   clearStuckOverlays();
+  queueMicrotask(startMatchViewAtTop); // po narysowaniu ekranu
   if (!isAppAdmin()) adminPanelUnlocked = false;
   syncAdminRing();
   if (!profileOpen || !adminPanelUnlocked) testSheetOpen = false;
@@ -26397,7 +26334,7 @@ const APP_TOUR_STEPS = [
   },
   {
     band: true,
-    onlyIf: () => !!window.BadmintonPilot?.profileCard(),
+    onlyIf: () => !!window.BadmintonPilot?.profileCard() && !window.BadmintonDesk?.on(), // komputer nie ma zegarka
     target: '#profile-btn',
     title: 'Smartwatch jako pilot',
     text: 'Masz smartwatch lub opaskę? Możesz dodawać punkty z ręki. Dotknij, żeby zobaczyć gdzie.',
@@ -26463,7 +26400,7 @@ const NEWS_STEPS = [
   {
     since: 465,
     band: true,
-    onlyIf: () => !!window.BadmintonPilot?.profileCard(),
+    onlyIf: () => !!window.BadmintonPilot?.profileCard() && !window.BadmintonDesk?.on(), // komputer nie ma zegarka
     target: '#profile-btn',
     title: 'Nowość: smartwatch jako pilot',
     text: 'Masz smartwatch lub opaskę? Możesz dodawać punkty z ręki. Dotknij, żeby zobaczyć gdzie.',
@@ -26968,7 +26905,8 @@ if (!content) {
   console.error('Badminton App: brak elementu #content');
 }
 
-content?.addEventListener('click', async e => {
+/** Kliknięcia na ekranach; na komputerze także w liście obok szczegółów (js/desk.js). */
+async function onContentClick(e) {
   if (e.target.closest('[data-action="open-live-match"]')) {
     e.preventDefault();
     e.stopPropagation();
@@ -29221,7 +29159,8 @@ content?.addEventListener('click', async e => {
     }
     return;
   }
-});
+}
+content?.addEventListener('click', onContentClick);
 
 avatarInput?.addEventListener('change', async e => {
   const file = e.target.files?.[0];

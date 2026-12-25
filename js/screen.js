@@ -215,7 +215,7 @@
     const was = heardState;
     heardState = now;
     if (!was || was.id !== now.id || (m.updatedAt || 0) === ownAt) return;
-    if (was.status === 'active' && now.status === 'finished') sfx('whistleDouble');
+    if (was.status === 'active' && now.status === 'finished' && !now.notifyDeferred) sfx('whistleDouble'); // zmiana składów to nie koniec gry
     else if (was.n && !now.n) sfx('whistleShort');
     else if (now.n && was.n !== now.n) { sfx('whistle'); sfx('shuttle', { delay: 0.7 }); }
     else if (now.a + now.b > was.a + was.b) {

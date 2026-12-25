@@ -1,10 +1,11 @@
-const CACHE = 'badminton-stats-v467';
+const CACHE = 'badminton-stats-v469';
 
 const ASSETS = [
   './',
   './index.html',
   './favicon.ico',
   './css/styles.css',
+  './css/desk.css',
   './js/config.js',
   './js/cloud.js',
   './js/push.js',
@@ -13,6 +14,7 @@ const ASSETS = [
   './js/pilot.js',
   './js/screen.js',
   './js/live.js',
+  './js/desk.js',
   './js/app.js',
   './js/vendor/html-to-image.js',
   './js/vendor/qrcode.js',

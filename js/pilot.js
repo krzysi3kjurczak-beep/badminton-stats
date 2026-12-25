@@ -69,9 +69,17 @@
     const ids = side === 'A' ? m.teamA : m.teamB, meta = getTeamMeta(m, side);
     if (meta?.name?.trim() && !isAutoTeamName(meta.name, ids)) return cut(meta.name.trim(), 10);
     const names = ids.map(id => getPlayerName(id, m).trim().split(/\s+/)[0]);
-    return names.length > 1 ? names.map(n => cut(n, 5)).join('+') : cut(names[0] || '?', 10);
+    if (names.length < 2) return cut(names[0] || '?', 10);
+    let max = 10; // para mieści się w 15 znakach, więc „Krzysiek+Bartek” zostaje w całości
+    while (max > 4 && names.map(n => cut(n, max)).join('+').length > 15) max--;
+    return names.map(n => cut(n, max)).join('+');
   }
+  const isPair = m => m.teamA.length > 1;
+  /** v468: nasza strona w tytule. W deblu „My”, żeby nazwy obu par nie wychodziły poza opaskę. */
+  const ourName = m => isPair(m) && isMatchParticipant(m) ? 'My' : shortName(m, mySide(m));
+  const BLANK = '\u00a0'; // pusta linijka: przy naprawdę pustej przeglądarka wpisuje adres strony
 
+  let loopUrl = '';
   function quietLoop() {
     const rate = 8000, n = rate * 20, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
     const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -80,7 +88,8 @@
     v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
     str(36, 'data'); v.setUint32(40, n * 2, true);
     for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(6 * Math.sin(i * 2 * Math.PI * 40 / rate)), true);
-    const a = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
+    loopUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    const a = new Audio(loopUrl);
     a.loop = true;
     a.addEventListener('pause', () => {
       if (matchId == null || pulsing) return; // sami wyłączyliśmy
@@ -125,7 +134,7 @@
     if (!server) return `Set ${ls.n}`;
     const court = ((server === 'A' ? ls.scoreA : ls.scoreB) || 0) % 2 ? 'z lewej' : 'z prawej', ours = server === mySide(m);
     // odpowiedź na pytanie „kto serwuje?”: ja = „Ty z prawej” (w deblu „My”), wszyscy inni widzą nazwę serwującego
-    const who = ours && isMatchParticipant(m) ? (m.teamA.length > 1 ? 'My' : 'Ty') : shortName(m, server);
+    const who = !isMatchParticipant(m) ? shortName(m, server) : isPair(m) ? (ours ? 'My' : 'Oni') : ours ? 'Ty' : shortName(m, server);
     return `${who} ${court}`;
   }
 
@@ -137,12 +146,11 @@
   let ask = null; // { id, n, at }
   let endOver = false; // wyłączamy, bo seria się skończyła (a nie po długiej przerwie)
   function idleText(m) {
-    const me = mySide(m), names = `${shortName(m, me)} vs ${shortName(m, other(me))}`;
+    const me = mySide(m), names = `${ourName(m)} vs ${shortName(m, other(me))}`;
     if (isServeDuelActive(m)) return { title: names, artist: 'Losowanie na telefonie' };
     if (needsServePicker(m)) return { title: names, artist: 'Zacznij na telefonie' };
-    const done = (m.sets || []).filter(s => s.status !== 'live'), n = done.length + 1, prev = done.find(s => s.n === n - 1);
-    const server = prev && prev.scoreA !== prev.scoreB ? (prev.scoreA > prev.scoreB ? 'A' : 'B') : null;
-    return { title: `Zacząć ${n}. set?`, artist: server ? infoLine({ ...m, liveSet: { n, scoreA: 0, scoreB: 0, firstServer: server } }) : names, n };
+    const n = (m.sets || []).filter(s => s.status !== 'live').length + 1;
+    return { title: `Zacząć ${n}. set?`, artist: BLANK, n }; // kto serwuje i skąd, dopiero po starcie
   }
   function putIdle(m, force) {
     const x = idleText(m), text = `idle${m.id} ${x.title} ${x.artist}`;
@@ -168,7 +176,7 @@
   function show(m, force) {
     const me = mySide(m), ls = m.liveSet, pts = s => (s === 'A' ? ls.scoreA : ls.scoreB) || 0;
     const last = isLiveSetEnding(m), key = `${ls.n}/${ls.scoreA}:${ls.scoreB}`;
-    const title = last ? `Koniec seta? ${scoreFor(ls, me)}` : `${shortName(m, me)} ${pts(me)}:${pts(other(me))} ${shortName(m, other(me))}`;
+    const title = last ? `Koniec seta? ${scoreFor(ls, me)}` : `${ourName(m)} ${pts(me)}:${pts(other(me))} ${shortName(m, other(me))}`;
     const artist = last ? 'Pomyłka? Cofnij' : infoLine(m);
     const text = `${key} ${title} ${artist}`;
     const pos = getLiveSetElapsed(m), drift = Math.abs(shownPos + (Date.now() - shownAt) / 1000 - pos);
@@ -277,6 +285,7 @@
     try {
       if (m.liveSet) show(m, true); else putIdle(m, true); // przed dźwiękiem, żeby na opasce nie mignęła sama nazwa aplikacji
       audio = audio || quietLoop();
+      if (!audio.hasAttribute('src')) audio.src = loopUrl;
       await audio.play();
       blocked = false;
       matchId = m.id; setN = m.liveSet?.n;
@@ -297,8 +306,10 @@
   function stop() {
     clearTimeout(endTimer); endTimer = 0;
     matchId = null; setN = null; armed = null; ask = null; shown = ''; blocked = false; breakAt = 0;
-    audio?.pause();
-    if (supported()) { setHandlers(false); media.metadata = null; media.playbackState = 'none'; }
+    // v468: po meczu opaska ma być pusta. Bez dźwięku w pamięci przeglądarka zamyka odtwarzacz; puste napisy są na wypadek,
+    // gdyby jeszcze chwilę wisiał (przy braku napisów wstawia tytuł i adres strony)
+    if (supported()) { put(BLANK, BLANK); setHandlers(false); media.playbackState = 'none'; }
+    if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); }
   }
 
   /** Mecz, z którym połączono opaskę, albo następna gra tej samej serii jeszcze trwa. */
@@ -344,7 +355,7 @@
       const bench = !!wait && !mayUse(wait);
       if (bench && shown !== 'wait' && Date.now() - breakAt > 6000) { // siedzę: guziki nic nie robią
         shown = 'wait';
-        put('Czekasz na grę', 'Pilot wstrzymany');
+        put('Czekasz na grę', BLANK);
       }
       // wynik zostaje na chwilę, potem pytanie o kolejny set; nowe składy widać od razu
       if (wait && !bench && running() && !(shown === 'result' && wait.id === matchId && Date.now() - breakAt < ASK_MS)) putIdle(wait);
@@ -486,6 +497,15 @@
   let cardOpen = false;
   function profileCard() {
     if (!supported()) return '';
+    if (window.BadmintonDesk?.on()) {
+      return `
+      <div class="profile-card pilot-card pilot-card--off" aria-disabled="true">
+        <div class="pilot-card__head">
+          <span class="pilot-card__icon">${ICON}</span>
+          <span class="pilot-card__name"><strong>Smartwatch jako pilot</strong><small>Komputer nie obsługuje zegarka. Połączysz go w aplikacji na telefonie.</small></span>
+        </div>
+      </div>`;
+    }
     const line = (icon, text) => `<li>${icon}<span>${text}</span></li>`;
     const g = d => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
     return `
@@ -640,7 +660,7 @@
     icon: ICON,
     cardOpen: () => cardOpen,
     profileCard,
-    button: m => supported() && (!m || mayUse(m)) ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}" aria-label="${label()}">${ICON_LIVE}</button>` : '',
+    button: m => supported() && !window.BadmintonDesk?.on() && (!m || mayUse(m)) ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}" aria-label="${label()}">${ICON_LIVE}</button>` : '',
     /** Górny pasek meczu: łączenie przed pierwszym setem i między setami. */
     matchButton: m => usable(m) && !isMatchEditMode(m) && !window.BadmintonScreen?.active() ? window.BadmintonPilot.button(m) : '',
   };
