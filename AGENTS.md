@@ -6,7 +6,7 @@
 PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 
 - **Live:** https://krzysi3kjurczak-beep.github.io/badminton-stats/
-- **Cache:** `badminton-stats-v478` (`sw.js` + `APP_CACHE_VER` w `index.html`)
+- **Cache:** `badminton-stats-v479` (`sw.js` + `APP_CACHE_VER` w `index.html`)
 - **Dane:** `STATE_VERSION = 27` w `js/app.js`
 
 ## Pliki kluczowe
@@ -16,6 +16,7 @@ PWA HTML/CSS/JS (vanilla), mobile-first, ciemny motyw, akcent `#3dd68c`.
 | `js/cloud.js` | Supabase auth + realtime + push/pull |
 | `js/pilot.js` | Pilot z opaski: guziki muzyki (Media Session) dodają punkty w secie na żywo |
 | `js/screen.js` | Ekran meczu na tablecie: link/QR, tryb „tylko ten mecz”, zapis kodem z linku |
+| `js/tv.js` | Telewizor jako ekran meczu: adres `…/tv`, kod QR na telewizorze, parowanie kanałem `tv-KOD` |
 | `js/live.js` | Natychmiastowe punkty: mała wiadomość na żywo obok zapisu ligi, pilnowanie zgubionych zmian |
 | `js/push.js` | Web Push (subskrypcja, lokalny push) |
 | `js/config.js` | URL + anon key (puste = tylko lokalnie) |

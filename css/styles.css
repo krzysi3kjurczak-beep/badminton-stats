@@ -11081,3 +11081,29 @@ html.screen:has(.set-detail-glass, .match-info-layer) .screen-bar { display: non
 .land .profile-panel--main > .profile-delete-own { justify-self: center; }
 /* v478: opisy guzików opaski w jednej linijce także na telefonie 375–400 px */
 @media (min-width: 371px) and (max-width: 410px) { .pilot-swap { grid-template-columns: 80px minmax(0, max-content) 44px; } .pilot-swap__act { gap: 8px; padding: 0 4px 0 11px; } .pilot-swap__act em { width: 31px; height: 31px; font-size: .82rem; } .pilot-swap__act span { font-size: .92rem; } }
+
+/* v479: telewizor */
+.tv-qr__in { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: clamp(28px, 6vw, 110px); width: min(1700px, 92vw); text-align: left; }
+.tv-qr__code { width: min(70vh, 42vw); aspect-ratio: 1; border-radius: clamp(16px, 3vh, 34px); background: #fff; overflow: hidden; }
+.tv-qr__code svg { display: block; width: 100%; height: 100%; }
+.tv-qr__text { display: flex; flex-direction: column; align-items: flex-start; gap: clamp(12px, 3vh, 34px); min-width: 0; }
+.screen-off.tv-qr h1 { font-size: clamp(1.7rem, 7vh, 4.6rem); }
+.tv-qr ol { display: grid; gap: clamp(8px, 2.2vh, 24px); margin: 0; padding: 0; list-style: none; counter-reset: tv; font-size: clamp(1.05rem, 3.7vh, 2.5rem); line-height: 1.3; }
+.tv-qr ol li { counter-increment: tv; display: grid; grid-template-columns: 1.7em minmax(0, 1fr); gap: .6em; align-items: start; }
+.tv-qr ol li::before { content: counter(tv); display: grid; place-items: center; width: 1.6em; height: 1.6em; margin-top: -.15em; border-radius: 50%; background: var(--accent-dim); color: var(--accent); font-weight: 700; font-size: .95em; }
+.screen-off.tv-qr .btn { min-height: clamp(48px, 8vh, 84px); font-size: clamp(1rem, 3vh, 2rem); }
+.tv-qr .btn:focus-visible { outline: 4px solid #fff; outline-offset: 4px; }
+.screen-off.tv-qr .tv-qr__state { font-size: clamp(.95rem, 2.6vh, 1.7rem); }
+.tv-qr__state::before { content: ''; display: inline-block; width: .6em; height: .6em; margin-right: .6em; border-radius: 50%; background: var(--accent); }
+.tv-qr__state--warn::before { background: var(--break); }
+@media (orientation: portrait) { .tv-qr__in { grid-template-columns: minmax(0, 1fr); justify-items: center; } .tv-qr__code { width: min(76vw, 46vh); } }
+.screen-share__more { display: flex; flex-wrap: wrap; gap: 8px; }
+.screen-share__tv { display: inline-flex; align-items: center; gap: 8px; }
+.screen-share__tv svg { width: 18px; height: 18px; }
+.tv-help { display: grid; gap: 12px; margin: 0 0 16px; color: var(--text-secondary); font-size: .92rem; line-height: 1.45; text-align: left; }
+.tv-help__pic { justify-self: center; color: var(--accent); }
+.tv-help__pic svg { width: 54px; height: 54px; }
+.tv-help ol { display: grid; gap: 10px; margin: 0; padding-left: 20px; color: var(--text-primary); }
+.tv-help p { margin: 0; }
+.tv-help__url { display: block; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-base); color: var(--accent); font-size: 1rem; }
+html.tv-keys :is(button, a, [role="button"], input):focus { outline: 5px solid #fff !important; outline-offset: 4px; box-shadow: 0 0 0 10px rgba(0, 0, 0, .55) !important; }

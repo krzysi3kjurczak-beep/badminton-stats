@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badminton App na telewizorze</title>
+<link rel="icon" href="../icons/icon-32.png">
+<style>
+html, body { height: 100%; margin: 0; background: #0f1419; color: #f1f4f8; font-family: Roboto, Arial, sans-serif; }
+body { display: table; width: 100%; }
+div { display: table-cell; vertical-align: middle; text-align: center; padding: 5%; }
+h1 { font-size: 40px; } p { font-size: 26px; line-height: 1.5; color: #a9b6c6; }
+</style>
+</head>
+<body><div id="t"><p>Otwieram ekran meczu…</p></div>
+<script>
+// Krótki adres do wpisania na telewizorze (v479). Celowo stary JavaScript: ma się wykonać także w starej przeglądarce i powiedzieć wprost, że jest za stara.
+(function () {
+  var ok = false;
+  try {
+    ok = !!(window.CSS && CSS.supports && CSS.supports('container-type', 'size') && CSS.supports('height', '1dvh') && CSS.supports('selector(:has(a))'));
+    if (ok) new Function('var a; a ||= 1; return a?.b')();
+  } catch (e) { ok = false; }
+  if (ok) location.replace('../?telewizor=1');
+  else document.getElementById('t').innerHTML = '<h1>Ta przeglądarka jest za stara</h1><p>Nie pokaże ekranu meczu.<br>Podłącz do telewizora komputer albo tablet i otwórz na nim ten sam adres.</p>';
+})();
+</script>
+</body>
+</html>

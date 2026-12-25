@@ -30,7 +30,9 @@
   }
   /** back: skaner otwarty z wyniku meczu, więc „Anuluj” wraca do niego. */
   let back = false;
-  function close() { stop(); box?.remove(); box = null; back = false; document.getElementById('app')?.removeAttribute('inert'); }
+  /** mode: skaner w telefonie na kod z telewizora (js/tv.js): { hint, bad, read, hit }. */
+  let mode = null;
+  function close() { stop(); box?.remove(); box = null; back = false; mode = null; document.getElementById('app')?.removeAttribute('inert'); }
   function show(fromMatch = false) {
     if (box) return;
     back = fromMatch;
@@ -61,7 +63,7 @@
     box.innerHTML = `<div class="screen-off__cam"><video playsinline muted autoplay></video><span class="screen-off__frame" aria-hidden="true"></span>
       <p class="screen-off__hint" role="status">Włączam aparat…</p>
       <div class="screen-off__row"><button class="btn" data-scan="cancel" type="button">Anuluj</button><button class="btn" data-scan="flip" type="button" hidden>${FLIP}<span>Drugi aparat</span></button></div></div>`;
-    if (!navigator.mediaDevices?.getUserMedia) { fail('Ta przeglądarka nie włączy aparatu', 'Zeskanuj kod zwykłym aparatem tabletu albo wyślij sobie link z telefonu.'); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { fail('Ta przeglądarka nie włączy aparatu', mode ? 'Zeskanuj kod zwykłym aparatem telefonu.' : 'Zeskanuj kod zwykłym aparatem tabletu albo wyślij sobie link z telefonu.'); return; }
     await open();
   }
   async function open() {
@@ -78,7 +80,7 @@
       const used = got.getVideoTracks()[0]?.getSettings?.() || {};
       video.classList.toggle('screen-off__mirror', used.facingMode === 'user');
       await video.play().catch(() => {});
-      hint(HINT);
+      hint(mode?.hint || HINT);
       if (!cams.length) {
         cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId);
         cam = Math.max(0, cams.findIndex(d => d.deviceId === used.deviceId));
@@ -90,7 +92,7 @@
     } catch (err) {
       if (mine !== run) return;
       if (/NotAllowed|Security/.test(err?.name)) fail('Aparat jest zablokowany', 'Zezwól tej stronie na aparat w ustawieniach przeglądarki (ikonka obok adresu) i spróbuj ponownie.');
-      else if (/NotFound|Overconstrained/.test(err?.name)) fail('Nie widzę aparatu', 'Zeskanuj kod innym aparatem albo wyślij sobie link z telefonu.');
+      else if (/NotFound|Overconstrained/.test(err?.name)) fail('Nie widzę aparatu', mode ? 'Zeskanuj kod innym telefonem.' : 'Zeskanuj kod innym aparatem albo wyślij sobie link z telefonu.');
       else fail('Aparat się nie włączył', 'Zamknij inne aplikacje, które go używają, i spróbuj ponownie.');
     }
   }
@@ -133,7 +135,13 @@
       c.drawImage(video, 0, 0, canvas.width, canvas.height);
       const hit = window.jsQR(c.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' });
       if (hit?.data) {
-        const url = read(hit.data);
+        const url = (mode?.read || read)(hit.data);
+        if (url && mode) {
+          const { hit: done } = mode;
+          close();
+          done(url);
+          return;
+        }
         if (url) {
           stop();
           hint('Łączę z meczem…');
@@ -141,13 +149,14 @@
           join(url);
           return;
         }
-        hint('To nie jest kod ekranu meczu. W telefonie otwórz mecz i dotknij ikonki ekranu.');
+        hint(mode?.bad || 'To nie jest kod ekranu meczu. W telefonie otwórz mecz i dotknij ikonki ekranu.');
       }
     }
     timer = setTimeout(() => look(video, mine), 160);
   }
 
   if (new URLSearchParams(location.search).get('ekran')) mark(false); // ktoś otworzył nowy link zwykłym aparatem
-  if (pending()) show();
-  window.BadmintonScan = { show: () => { mark(true); close(); show(); }, read, pending, open: () => { show(true); void start(); } };
+  const isTv = () => !!window.BadmintonTv?.isTv(); // telewizor nie ma aparatu, więc sam pokazuje kod
+  if (pending() && !isTv()) show();
+  window.BadmintonScan = { show: () => { mark(true); close(); if (isTv()) BadmintonTv.show(); else show(); }, read, pending, open: (opts = null) => { if (!opts && isTv()) { BadmintonTv.show(true); return; } show(true); mode = opts; void start(); } };
 })();

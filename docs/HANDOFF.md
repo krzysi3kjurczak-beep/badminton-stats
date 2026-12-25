@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v478 (25.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v478`; `index.html` → `APP_CACHE_VER = '478'` |
-| **Skrypty** | `js/app.js?v=478`, `js/cloud.js?v=478`, `js/push.js?v=478`, `css/styles.css?v=478`, `css/desk.css?v=478`, `js/desk.js?v=478`, `js/logo.js?v=478` |
+| **Ostatni push** | v479 (25.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v479`; `index.html` → `APP_CACHE_VER = '479'` |
+| **Skrypty** | `js/app.js?v=479`, `js/cloud.js?v=479`, `js/push.js?v=479`, `css/styles.css?v=479`, `css/desk.css?v=479`, `js/desk.js?v=479`, `js/logo.js?v=479` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -907,6 +907,7 @@ matchSeriesExpanded: Set<seriesId>
 | v476 | **Opaska** odzyskuje dźwięk także w tle (po 1,5 / 6 / 20 s) i od razu po powrocie do aplikacji; ikonka znika, gdy mecz skończy się na innym urządzeniu. **Drugi ekran**: rozłączenie (`exit`) i ponowne łączenie z kodu (`connect`) bez przeładowania strony, więc pełny ekran zostaje; zmiana głośności z telefonu pokazuje na nim pasek i gra `pop` (`showVolume`). Tekstu nie da się zaznaczyć nigdzie poza polami do pisania (reguła na `body`, bo okna są poza `#app`). |
 | v477 | Profil w poziomie: dwie stałe kolumny (`.profile-col`, w pionie `display: contents`), pod nimi zegarek i „Wyloguj się” obok siebie, panel admina na całą szerokość; rozwinięty zegarek na całą szerokość. Opisy przy biometrii i powiadomieniach zawijają się zamiast „…”. |
 | v478 | Karta „Smartwatch jako pilot”: klamry tuż przy opisach guzików, cała grupa wyśrodkowana (`.pilot-swap`, kolumna opisów `max-content`). |
+| v479 | **Telewizor jako ekran meczu** (`js/tv.js`, `tv/index.html`): adres `…/badminton-stats/tv` pokazuje kod QR (`?tv=KOD`, jednorazowy, 24 znaki), telefon skanuje go z okna „Pokaż na ekranie” → „Mam telewizor” albo zwykłym aparatem (wtedy pyta o zgodę) i wysyła `{id, k}` kanałem na żywo `tv-KOD`; dalej zwykły `BadmintonScreen.connect`. Bez zmian w bazie. „OK” na pilocie włącza pełny ekran i dźwięk. Po rozłączeniu nowy kod. **Pilot**: strzałki chodzą po dozwolonych guzikach (`next`, ramka `html.tv-keys`), OK klika, „Wstecz” (Escape, LG 461, Samsung 10009) zamyka okna; przytrzymane OK nie powtarza punktu. Stara przeglądarka telewizora dostaje jasny komunikat. Naprawione „Anuluj” w skanerze na ekranie po meczu (`ALLOWED_BOX`). Google Cast odłożone do czasu, aż będzie telewizor do testów (wymaga rejestracji aplikacji). |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |

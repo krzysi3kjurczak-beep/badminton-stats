@@ -30034,6 +30034,7 @@ setInterval(() => {
 // v350: start dopiero tutaj — wcześniej loadState() sięgał po stałe zdefiniowane niżej w pliku,
 // wyjątek kasował całą pamięć lokalną (w tym PIN) przy każdym uruchomieniu.
 window.BadmintonScreen?.boot();
+window.BadmintonTv?.start();
 parseWatchFromUrl();
 parseRefereeFromUrl();
 resolvePendingWatchOnBoot();

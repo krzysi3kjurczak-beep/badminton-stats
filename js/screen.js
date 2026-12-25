@@ -348,7 +348,7 @@
     document.querySelectorAll('.icon-btn--cast').forEach(b => {
       b.hidden = !canShare(open); // mecz skończony na innym urządzeniu
       b.classList.toggle('icon-btn--cast-on', connected());
-      b.setAttribute('aria-label', connected() ? 'Mecz jest na tablecie' : 'Pokaż mecz na tablecie');
+      b.setAttribute('aria-label', connected() ? 'Mecz jest na ekranie' : 'Pokaż mecz na ekranie');
     });
   }
 
@@ -372,7 +372,7 @@
       document.getElementById('app').appendChild(bar);
       const tip = document.createElement('p');
       tip.className = 'screen-tap';
-      tip.textContent = canFull() ? 'Dotknij ekranu: pełny ekran i dźwięk' : 'Dotknij ekranu, żeby włączyć dźwięk';
+      tip.textContent = window.BadmintonTv?.isTv() ? 'Naciśnij OK na pilocie: pełny ekran i dźwięk' : canFull() ? 'Dotknij ekranu: pełny ekran i dźwięk' : 'Dotknij ekranu, żeby włączyć dźwięk';
       document.getElementById('app').appendChild(tip);
     }
     document.documentElement.classList.toggle('screen--set', live);
@@ -384,7 +384,7 @@
   // Na tym ekranie działają tylko guziki meczu i seta; reszta aplikacji jest niedostępna.
   const ALLOWED = ['play-set', 'resume-set-play', 'end-match', 'pick-server', 'draw-server', 'cancel-serve-picker-backdrop',
     'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'pause-set-timer', 'resume-set-timer', 'screen-off', 'screen-scan', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
-  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro';
+  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv';
   function allowed(t) {
     if (!t?.closest) return true;
     if (t.closest(ALLOWED_BOX)) return true;
@@ -441,7 +441,7 @@
   const CAST = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/><path d="M3 12.5a7.5 7.5 0 0 1 7.5 7.5M3 16.5a3.5 3.5 0 0 1 3.5 3.5"/><path d="M3 20h.010"/></svg>';
 
   const canShare = m => !session && !!m && userSession.loggedIn && hasAuthAccount() && isMatchActive(m) && !isMatchArchive(m) && !isMatchEditMode(m) && canEditMatch(m);
-  const castButton = m => canShare(m) ? `<button class="icon-btn icon-btn--cast${connected() ? ' icon-btn--cast-on' : ''}${isAdminOnlyMatchEdit(m) ? ' admin-only' : ''}" data-action="screen-share" type="button" aria-label="${connected() ? 'Mecz jest na tablecie' : 'Pokaż mecz na tablecie'}">${CAST}</button>` : '';
+  const castButton = m => canShare(m) ? `<button class="icon-btn icon-btn--cast${connected() ? ' icon-btn--cast-on' : ''}${isAdminOnlyMatchEdit(m) ? ' admin-only' : ''}" data-action="screen-share" type="button" aria-label="${connected() ? 'Mecz jest na ekranie' : 'Pokaż mecz na ekranie'}">${CAST}</button>` : '';
 
   function screenUrl(m) {
     if (!m.screenOn) {
@@ -484,14 +484,22 @@
     });
   }
 
+  async function qrSvg(url) {
+    const q = (await loadQr())(0, 'M');
+    q.addData(url); q.make();
+    return q.createSvgTag({ cellSize: 4, margin: 12, scalable: true });
+  }
+  /** Numer meczu i kod do wysłania na telewizor (js/tv.js). */
+  const screenKey = m => { screenUrl(m); return { id: m.id, k: m.refereeToken }; };
+
   /** Tablet już pokazuje mecz: głośność i rozłączenie. */
   async function openConnected(m) {
     const vol = Math.round((screens[0]?.vol ?? 1) * 100), silent = !mutesPhone();
-    const answer = showAppConfirm({ title: 'Mecz jest na tablecie', message: ' ', confirmLabel: 'Gotowe', cancelLabel: 'Rozłącz tablet' });
+    const answer = showAppConfirm({ title: 'Mecz jest na ekranie', message: ' ', confirmLabel: 'Gotowe', cancelLabel: 'Rozłącz ekran' });
     const box = document.querySelector('#app-confirm .app-confirm__message');
     if (box) box.outerHTML = `<div class="screen-share screen-share--on">
-        <p>${silent ? 'Dotknij ekranu tabletu, żeby włączyć na nim dźwięk. Na razie dźwięki meczu grają w telefonie.' : 'Dźwięki meczu grają teraz tylko na tablecie.'}</p>
-        <label class="screen-vol"><span>Głośność tabletu</span><input type="range" id="screen-vol" min="0" max="100" step="5" value="${vol}"></label>
+        <p>${silent ? 'Dotknij tabletu albo naciśnij OK na pilocie telewizora, żeby włączyć dźwięk. Na razie dźwięki meczu grają w telefonie.' : 'Dźwięki meczu grają teraz tylko na ekranie.'}</p>
+        <label class="screen-vol"><span>Głośność ekranu</span><input type="range" id="screen-vol" min="0" max="100" step="5" value="${vol}"></label>
         <button class="screen-share__copy" id="screen-again" type="button">Pokaż kod jeszcze raz</button>
       </div>`;
     let again = false, off = false;
@@ -512,7 +520,7 @@
 
   async function openShare(m) {
     const url = screenUrl(m);
-    const answer = showAppConfirm({ title: 'Pokaż na tablecie', message: ' ', confirmLabel: navigator.share ? 'Wyślij link' : 'Kopiuj link', cancelLabel: 'Zamknij' });
+    const answer = showAppConfirm({ title: 'Pokaż na ekranie', message: ' ', confirmLabel: navigator.share ? 'Wyślij link' : 'Kopiuj link', cancelLabel: 'Zamknij' });
     const box = document.querySelector('#app-confirm .app-confirm__message');
     if (box) {
       box.outerHTML = `<div class="screen-share">
@@ -521,15 +529,13 @@
           <p>Zeskanuj kod aparatem tabletu albo wyślij na niego link. Tablet pokaże tylko ten mecz i sam przejdzie do seta. Logowanie nie jest potrzebne.</p>
           <p>Punkty i koniec seta można klikać na tablecie i na telefonie. Kolejny mecz tej ekipy pojawi się sam.</p>
           <p>Kto ma ten link, może zmieniać wynik.</p>
-          ${navigator.share ? '<button class="screen-share__copy" data-action="screen-copy" type="button">Kopiuj link</button>' : ''}
+          <div class="screen-share__more">${navigator.share ? '<button class="screen-share__copy" data-action="screen-copy" type="button">Kopiuj link</button>' : ''}
+          <button class="screen-share__copy screen-share__tv" id="screen-tv-help" type="button">${window.BadmintonTv?.icon || ''}<span>Mam telewizor</span></button></div>
         </div></div>`;
+      document.getElementById('screen-tv-help')?.addEventListener('click', () => { dismissAppConfirm(false); setTimeout(() => void BadmintonTv.openPhone(m), 60); });
       document.querySelector('[data-action="screen-copy"]')?.addEventListener('click', () => void copy(url));
     }
-    loadQr().then(make => {
-      const q = make(0, 'M'), el = document.getElementById('screen-qr');
-      q.addData(url); q.make();
-      if (el) el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 12, scalable: true });
-    }).catch(() => document.getElementById('screen-qr')?.remove());
+    qrSvg(url).then(svg => { const el = document.getElementById('screen-qr'); if (el) el.innerHTML = svg; }).catch(() => document.getElementById('screen-qr')?.remove());
     if (!(await answer)) return;
     if (navigator.share) {
       try { await navigator.share({ title: 'Ekran meczu', url }); } catch (err) { if (err?.name !== 'AbortError') void copy(url); }
@@ -555,5 +561,5 @@
   setInterval(() => { if (!ready()) return; keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
   window.addEventListener('offline', () => closeLink());
 
-  window.BadmintonScreen = { boot, connect, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();
