@@ -317,6 +317,8 @@
   }
 
   function keepLink() {
+    // v482: po połączeniu ekran od razu próbuje przejąć dźwięki, bez czekania na dotknięcie
+    if (session && !window.BadmintonSounds?.ready()) window.BadmintonSounds?.wake?.();
     if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.openLiveChannel || authBootstrapPending) return;
     const token = session ? session.token : userSession.loggedIn ? sharedMatch()?.refereeToken : null;
     if (link && (link.token !== token || !navigator.onLine)) closeLink();
@@ -395,7 +397,7 @@
 
   // Na tym ekranie działają tylko guziki meczu i seta; reszta aplikacji jest niedostępna.
   const ALLOWED = ['play-set', 'resume-set-play', 'end-match', 'pick-server', 'draw-server', 'cancel-serve-picker-backdrop',
-    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'pause-set-timer', 'resume-set-timer', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
+    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
   const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv';
   function allowed(t) {
     if (!t?.closest) return true;

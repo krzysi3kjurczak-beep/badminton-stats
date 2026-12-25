@@ -38,3 +38,13 @@ html.desk { --rail: 212px; --edge: 28px; --desk-list: 392px; scrollbar-color: #3
 /* zegarek: na komputerze tylko informacja */
 .pilot-card--off { opacity: .55; }
 .pilot-card--off .pilot-card__head { cursor: default; }
+
+/* v482: duży monitor: treść na środku wolnego miejsca, a cała aplikacja powiększona do 2 razy.
+   --z ustawia js/app.js (syncUiZoom) według wielkości okna; jednostki vh/vw w stylach są przez nie dzielone. */
+html.desk-big body { zoom: var(--z); }
+.desk .content, .desk .app--ranking .content { margin-left: auto; margin-right: auto; }
+.desk.desk-split .content { max-width: none; }
+.desk.desk-split .content > * { max-width: 1240px; margin-left: auto; margin-right: auto; }
+/* okna na środku, a nie przy górnej krawędzi */
+.desk .overlay-layer:not(.app--set-landscape *) .detail-overlay-shell, .desk .match-info-layer > *, .desk .new-match-layer .new-match-glass { margin-top: auto; margin-bottom: auto; }
+.desk.desk-split .match-hero > .match-hero__clock .match-board__clock-time { font-size: clamp(1.7rem, calc(9vh / var(--z, 1)), 2.1rem) !important; }

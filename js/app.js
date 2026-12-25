@@ -465,16 +465,36 @@ function findTapConfirmAnchor(selector) {
   return [...document.querySelectorAll(selector)].find(el => el.getBoundingClientRect().width > 0) || null;
 }
 
+/* v482: na dużym monitorze cała aplikacja jest powiększona (zoom na body), a przeglądarka podaje pozycje w punktach ekranu.
+   Style „left/top/width” liczą się w punktach aplikacji, więc przy ustawianiu okienek używamy tych czterech funkcji. */
+let uiZoomNow = 1;
+const uiVw = () => window.innerWidth / uiZoomNow;
+const uiVh = () => window.innerHeight / uiZoomNow;
+function uiRect(el) {
+  const r = el.getBoundingClientRect(), z = uiZoomNow;
+  return z === 1 ? r : { left: r.left / z, top: r.top / z, right: r.right / z, bottom: r.bottom / z, width: r.width / z, height: r.height / z };
+}
+/** Im większe okno, tym większa aplikacja (do 2 razy). Laptop, tablet, telefon i drugi ekran bez zmian. */
+function syncUiZoom(desk) {
+  const w = window.innerWidth, h = window.innerHeight, can = 'currentCSSZoom' in Element.prototype;
+  const z = desk && can && w >= 1800 && h >= 900 ? Math.round(Math.max(1, Math.min(2, w / 1280, h / 660)) * 20) / 20 : 1;
+  if (z === uiZoomNow) return;
+  uiZoomNow = z;
+  const root = document.documentElement;
+  root.style.setProperty('--z', z);
+  root.classList.toggle('desk-big', z > 1);
+}
+
 function positionTapConfirm() {
   if (!tapConfirm) return;
   const btn = findTapConfirmAnchor(tapConfirm.selector);
   if (!btn) { closeTapConfirm(false); return; }
   const el = tapConfirm.el;
-  const r = btn.getBoundingClientRect();
+  const r = uiRect(btn);
   const w = el.offsetWidth;
   const h = el.offsetHeight;
   const mid = r.left + r.width / 2;
-  const left = Math.max(12, Math.min(window.innerWidth - w - 12, mid - w / 2));
+  const left = Math.max(12, Math.min(uiVw() - w - 12, mid - w / 2));
   const above = r.top - h - 12 > 8;
   el.classList.toggle('tap-confirm--below', !above);
   el.style.left = `${Math.round(left)}px`;
@@ -499,6 +519,21 @@ function adminToneFromTap() {
   return isAppAdmin() && lastTapEl?.closest?.('.admin-panel, .admin-archive, .admin-only, .admin-card, .guest-rename, .bug-report--admin, .confirm-sheet--admin, .app-confirm--admin') ? 'admin' : '';
 }
 
+/* v482: dymek w kolorze guzika, którego dotyczy: pełne tło, a jeśli go nie ma, ramka albo napis; szary guzik daje szary dymek. */
+function tapConfirmColors(btn) {
+  const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgba = css => { c.clearRect(0, 0, 1, 1); c.fillStyle = '#000'; c.fillStyle = css; c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const vivid = x => x[3] > .15 && Math.max(x[0], x[1], x[2]) - Math.min(x[0], x[1], x[2]) > 45;
+  const st = getComputedStyle(btn), grad = st.backgroundImage.match(/rgba?\([^)]+\)/);
+  const bg = rgba(grad ? grad[0] : st.backgroundColor), edge = rgba(st.borderTopColor), ink = rgba(st.color);
+  const framed = parseFloat(st.borderTopWidth) > 0;
+  const full = bg[3] > .6 && vivid(bg);
+  const main = full ? bg : vivid(ink) ? ink : framed && vivid(edge) ? edge : null;
+  if (!main) return { line: '#6b7689', text: '#c9d1dd', fill: '#232a35' };
+  const hex = x => `rgb(${x[0]}, ${x[1]}, ${x[2]})`;
+  return { line: hex(framed && !full && vivid(edge) ? edge : main), text: hex(main), fill: `rgb(${[23, 28, 36].map((v, i) => Math.round(v + (main[i] - v) * .13)).join(', ')})` };
+}
+
 function showTapConfirm({ title, note = '', tone = adminToneFromTap(), danger = false, confirmLabel = 'Tak', sound = '' }) {
   closeTapConfirm(false);
   const selector = lastTapEl?.isConnected ? tapConfirmSelector(lastTapEl) : '';
@@ -507,6 +542,10 @@ function showTapConfirm({ title, note = '', tone = adminToneFromTap(), danger = 
   el.className = `tap-confirm${danger ? ' tap-confirm--danger' : ''}${tone ? ` tap-confirm--${tone}` : ''}`;
   el.setAttribute('role', 'status');
   el.innerHTML = `<p class="tap-confirm__title">${escAttr(title)}</p>${note ? `<p class="tap-confirm__note">${escAttr(note)}</p>` : ''}<p class="tap-confirm__again">Kliknij jeszcze raz</p>`;
+  const paint = tapConfirmColors(findTapConfirmAnchor(selector));
+  el.style.setProperty('--tc', paint.line, 'important');
+  el.style.setProperty('--tc-text', paint.text, 'important');
+  el.style.setProperty('background', paint.fill, 'important');
   document.body.appendChild(el);
   return new Promise(resolve => {
     tapConfirm = {
@@ -597,17 +636,17 @@ function closeSoundPanel() {
 
 function openSoundPanel(btn) {
   closeSoundPanel();
-  const r = btn.getBoundingClientRect();
+  const r = uiRect(btn);
   const el = document.createElement('div');
   el.id = 'sound-panel';
   el.className = 'sound-panel';
   el.style.top = `${Math.round(r.bottom + 8)}px`;
-  el.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+  el.style.right = `${Math.max(8, Math.round(uiVw() - r.right))}px`;
   el.innerHTML = renderSoundPanelHtml();
   document.body.appendChild(el);
   // na niskim ekranie (poziomo) okienko nie wychodzi poza krawędzie
-  el.style.top = `${Math.max(8, Math.min(Math.round(r.bottom + 8), window.innerHeight - el.offsetHeight - 8))}px`;
-  el.style.right = `${Math.max(8, Math.min(Math.round(window.innerWidth - r.right), window.innerWidth - el.offsetWidth - 8))}px`;
+  el.style.top = `${Math.max(8, Math.min(Math.round(r.bottom + 8), uiVh() - el.offsetHeight - 8))}px`;
+  el.style.right = `${Math.max(8, Math.min(Math.round(uiVw() - r.right), uiVw() - el.offsetWidth - 8))}px`;
   requestAnimationFrame(() => el.classList.add('sound-panel--in'));
 }
 
@@ -10482,8 +10521,8 @@ function syncFormPickerScrollPads(glass) {
     requestAnimationFrame(() => {
       const padding = 16;
       const opensUp = picker.classList.contains('dropdown-picker--flip');
-      const scrollRect = scrollEl.getBoundingClientRect();
-      const menuRect = menu.getBoundingClientRect();
+      const scrollRect = uiRect(scrollEl);
+      const menuRect = uiRect(menu);
 
       if (opensUp) {
         const overflow = scrollRect.top + padding - menuRect.top;
@@ -10502,8 +10541,8 @@ function syncFormPickerScrollPads(glass) {
       }
 
       requestAnimationFrame(() => {
-        const scrollRect2 = scrollEl.getBoundingClientRect();
-        const menuRect2 = menu.getBoundingClientRect();
+        const scrollRect2 = uiRect(scrollEl);
+        const menuRect2 = uiRect(menu);
         if (opensUp && menuRect2.top < scrollRect2.top + padding) {
           scrollEl.scrollTop -= scrollRect2.top + padding - menuRect2.top;
         } else if (!opensUp && menuRect2.bottom > scrollRect2.bottom - padding) {
@@ -10521,7 +10560,7 @@ function scrollFormToEl(selectorOrEl, { offset = 12, smooth = true } = {}) {
     if (!el) return;
     const sc = el.closest('.new-match-layer__scroll');
     if (sc) {
-      const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - offset;
+      const top = uiRect(el).top - uiRect(sc).top + sc.scrollTop - offset;
       sc.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
     } else {
       el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
@@ -10661,6 +10700,7 @@ function syncOrientationLayout() {
   // v469: komputer dostaje ten sam układ i do tego klasę `desk` (js/desk.js, css/desk.css)
   const desk = isDesktopLikeDevice() && !document.documentElement.classList.contains('screen');
   document.documentElement.classList.toggle('desk', desk);
+  syncUiZoom(desk);
   document.documentElement.classList.toggle('land', desk || touchLandscape && window.innerWidth >= 560);
   app.classList.toggle('app--set-landscape', (desk || touchLandscape) && setOpen);
 }
@@ -11491,7 +11531,7 @@ function openAvatarCropper(file) {
       const pts = new Map();
       let lastDist = 0;
       let lastMid = null;
-      const local = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+      const local = e => { const r = stage.getBoundingClientRect(), z = uiZoomNow; return { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z }; };
       stage.addEventListener('pointerdown', e => {
         stage.setPointerCapture?.(e.pointerId);
         pts.set(e.pointerId, local(e));
@@ -13122,24 +13162,24 @@ function positionTimelineSegmentTip(seg, tip) {
   const glass = seg.closest('.match-info-glass');
   if (glass && tip.parentElement !== glass) glass.appendChild(tip);
 
-  const segRect = seg.getBoundingClientRect();
+  const segRect = uiRect(seg);
   const pad = 12;
   const gap = 8;
   const arrowSize = 7;
-  const glassRect = glass?.getBoundingClientRect() || {
+  const glassRect = (glass && uiRect(glass)) || {
     left: pad,
-    right: window.innerWidth - pad,
+    right: uiVw() - pad,
     top: pad,
-    bottom: window.innerHeight - pad,
+    bottom: uiVh() - pad,
   };
 
-  const tipRect = tip.getBoundingClientRect();
+  const tipRect = uiRect(tip);
   const halfW = tipRect.width / 2;
   const segCenterX = segRect.left + segRect.width / 2;
 
   let tipCenterX = segCenterX;
   const minX = Math.max(pad + halfW, glassRect.left + pad + halfW);
-  const maxX = Math.min(window.innerWidth - pad - halfW, glassRect.right - pad - halfW);
+  const maxX = Math.min(uiVw() - pad - halfW, glassRect.right - pad - halfW);
   tipCenterX = Math.max(minX, Math.min(maxX, tipCenterX));
 
   let tipTop = segRect.top - tipRect.height - gap - arrowSize;
@@ -13584,9 +13624,9 @@ function showServeTip(m) {
   tip.setAttribute('role', 'status');
   tip.innerHTML = `<strong>Serwuje ${escAttr(formatTeam(server === 'A' ? m.teamA : m.teamB, getTeamMeta(m, server), m))}</strong><span>Wygrana w poprzednim secie</span>`;
   document.body.appendChild(tip);
-  const r = wrap.getBoundingClientRect();
+  const r = uiRect(wrap);
   const w = tip.offsetWidth;
-  const left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left + r.width / 2 - w / 2));
+  const left = Math.max(12, Math.min(uiVw() - w - 12, r.left + r.width / 2 - w / 2));
   tip.style.left = `${left}px`;
   tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 10)}px`;
   tip.style.setProperty('--tip-x', `${r.left + r.width / 2 - left}px`);
@@ -14701,7 +14741,7 @@ const SERVE_RESIZE_MS = 680;
 
 function lockServeShellSize(shell) {
   if (shell.dataset.sizeLocked) return;
-  const r = shell.getBoundingClientRect();
+  const r = uiRect(shell);
   shell.dataset.sizeLocked = '1';
   // bez animacji: samo „przypięcie” rozmiaru nie może niczego przesunąć
   shell.classList.add('serve-expand-shell--measuring');
@@ -14728,7 +14768,7 @@ function measureServeShellFinalSize(shell) {
   shell.style.removeProperty('width');
   shell.style.removeProperty('height');
   shell.style.removeProperty('max-width');
-  const r = shell.getBoundingClientRect();
+  const r = uiRect(shell);
   shell.classList.remove('serve-expand-shell--live', 'set-play-glass');
   if (layer) {
     layer.className = layerCls;
@@ -17101,6 +17141,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
           <button class="set-play__tool" data-action="live-undo-point" type="button" aria-label="Cofnij punkt">${LIVE_UNDO_ICON}<span>Cofnij<b class="set-play__tool-more"> punkt</b></span></button>
           ${window.BadmintonPilot?.button(m) || ''}
           <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść</span></button>
+          ${canEditMatch(m) && !isMatchRefereeMode(m) && !isMatchArchive(m) ? `<button class="set-play__tool set-play__tool--cancel" data-action="cancel-live-set" type="button">${CLOSE_ICON}<span>Anuluj set</span></button>` : ''}
         </div>`}
       </div></div>`;
 }
@@ -17305,6 +17346,19 @@ function startNextSet(m) {
   }
   render();
   setTimeout(() => { if (setPlayOpen && openMatchId === m.id) showServeTip(m); }, 350);
+}
+
+function resumeLiveSetView() {
+  setPlayOpen = true;
+  setDetailN = null;
+  editSetN = null;
+  const m = matches.find(x => x.id === openMatchId);
+  if (m?.liveSet) {
+    if (m.liveSet.status === 'idle') startSetTimer(m);
+    else if (m.liveSet.status === 'running') ensureSetTimerRunning(m);
+    ensureMatchClockRunning(m);
+  }
+  render();
 }
 
 async function deleteSetFromMatch(m, setN) {
@@ -20316,7 +20370,7 @@ async function captureAppViewRaw(lib) {
     backgroundColor: bg,
     cacheBust: false,
     imagePlaceholder: SHOT_BLANK,
-    style: { margin: '0', marginTop: `${-y}px`, height: `${document.documentElement.scrollHeight}px` },
+    style: { margin: '0', marginTop: `${-y / uiZoomNow}px`, height: `${document.documentElement.scrollHeight / uiZoomNow}px` },
     filter: node => !(node.dataset?.shotSkip || SHOT_SKIP_IDS.includes(node.id)
       || (node.classList && SHOT_SKIP_CLASSES.some(c => node.classList.contains(c)))),
   });
@@ -25498,7 +25552,7 @@ function maybeShowShotSuggest() {
 function showShotSuggest(s) {
   hideShotSuggest(true);
   const btn = document.getElementById('shot-btn');
-  const r = btn.getBoundingClientRect();
+  const r = uiRect(btn);
   const el = document.createElement('div');
   el.id = 'shot-suggest';
   el.className = 'shot-suggest';
@@ -26704,8 +26758,8 @@ function positionAppTour() {
   const target = step.target ? document.querySelector(step.target) : null;
   const card = root.querySelector('.app-tour__card');
   const spot = root.querySelector('.app-tour__spot');
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  const vw = uiVw();
+  const vh = uiVh();
   if (!card) return;
   const cw = Math.min(appTourInside ? 420 : 340, vw - 24);
   card.style.width = `${cw}px`;
@@ -26715,10 +26769,10 @@ function positionAppTour() {
     // nad menu albo nad paskiem akcji zaznaczania — nic klikalnego na dole nie jest zasłonięte
     const land = isLandLayout(); // poziomo menu jest z boku, a dymek siada w prawym dolnym rogu
     const floor = [...document.querySelectorAll(`${shotGalleryOpen || land ? '' : '.bottom-nav, '}.notif-select-actions, .match-list-select-bar`)].filter(isTourTargetVisible);
-    const navTop = Math.min(vh, ...floor.map(el => el.getBoundingClientRect().top));
+    const navTop = Math.min(vh, ...floor.map(el => uiRect(el).top));
     const bar = document.querySelector('.top-bar');
     card.style.left = `${land ? vw - cw - 12 : (vw - cw) / 2}px`;
-    card.style.top = `${top ? (isTourTargetVisible(bar) ? Math.max(0, bar.getBoundingClientRect().bottom) : 0) + 8 : navTop - card.offsetHeight - 10}px`;
+    card.style.top = `${top ? (isTourTargetVisible(bar) ? Math.max(0, uiRect(bar).bottom) : 0) + 8 : navTop - card.offsetHeight - 10}px`;
     return;
   }
   if (!spot || !isTourTargetVisible(target)) {
@@ -26726,7 +26780,7 @@ function positionAppTour() {
     card.style.top = `${Math.max(16, (vh - card.offsetHeight) / 2)}px`;
     return;
   }
-  const r = target.getBoundingClientRect();
+  const r = uiRect(target);
   const pad = 6;
   spot.style.left = `${r.left - pad}px`;
   spot.style.top = `${r.top - pad}px`;
@@ -28481,17 +28535,13 @@ async function onContentClick(e) {
   }
 
   if (e.target.closest('[data-action="resume-set-play"]')) {
-    if (reopenMatchEdit) return;
-    setPlayOpen = true;
-    setDetailN = null;
-    editSetN = null;
+    if (!reopenMatchEdit) resumeLiveSetView();
+    return;
+  }
+
+  if (e.target.closest('[data-action="cancel-live-set"]')) {
     const m = matches.find(x => x.id === openMatchId);
-    if (m?.liveSet) {
-      if (m.liveSet.status === 'idle') startSetTimer(m);
-      else if (m.liveSet.status === 'running') ensureSetTimerRunning(m);
-      ensureMatchClockRunning(m);
-    }
-    render();
+    if (m?.liveSet && requireMatchEdit(m)) void deleteSetFromMatch(m, m.liveSet.n);
     return;
   }
 
@@ -28639,6 +28689,15 @@ async function onContentClick(e) {
     if (matchId == null) return;
     const m = matches.find(x => x.id === matchId);
     if (!m || !requireLiveMatchControl(m) || !canEndMatch(m)) return;
+    // v482: trwający set. Wcześniej pierwsze kliknięcie zamykało go po cichu z bieżącym wynikiem, jeszcze przed potwierdzeniem
+    if (hasActiveLiveSet(m) && !isMatchArchive(m) && !reopenMatchEdit) {
+      showAppConfirm({
+        title: `Set ${m.liveSet.n} jeszcze trwa`,
+        message: `Jest ${m.liveSet.scoreA || 0}:${m.liveSet.scoreB || 0}. Dokończ go albo anuluj, a potem zakończ mecz.`,
+        confirmLabel: 'Wróć do seta', cancelLabel: 'Zamknij',
+      }).then(ok => { if (ok && openMatchId === matchId) resumeLiveSetView(); });
+      return;
+    }
     if (!prepareMatchEnd(m)) return;
     const afterPrep = matches.find(x => x.id === matchId);
     if (!afterPrep || !hasFinishedSets(afterPrep)) return;

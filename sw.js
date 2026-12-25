@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v481';
+const CACHE = 'badminton-stats-v482';
 
 const ASSETS = [
   './',
@@ -160,8 +160,9 @@ self.addEventListener('fetch', e => {
   }
 
   if (NETWORK_FIRST.test(path)) {
+    // v482: przy otwarciu strony zawsze pytamy serwer o nowszą wersję; inaczej przeglądarka mogła do 10 minut pokazywać starą
     e.respondWith(
-      fetch(e.request)
+      (e.request.mode === 'navigate' ? fetch(e.request, { cache: 'no-cache' }) : fetch(e.request))
         .then(res => {
           if (res.ok) {
             const copy = res.clone();

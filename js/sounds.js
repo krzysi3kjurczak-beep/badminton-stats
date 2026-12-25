@@ -91,7 +91,8 @@
     const c = ensureCtx();
     if (c && c.state === 'suspended') c.resume().catch(() => {});
   }
-  ['pointerdown', 'touchstart', 'keydown'].forEach(ev => document.addEventListener(ev, unlock, { capture: true, passive: true }));
+  // v482: także na końcu dotknięcia; Chrome na Androidzie dopiero wtedy uznaje je za zgodę na dźwięk
+  ['pointerdown', 'touchstart', 'keydown', 'pointerup', 'touchend', 'click'].forEach(ev => document.addEventListener(ev, unlock, { capture: true, passive: true }));
 
   /* ---------- próbki ---------- */
   const DATA = window.BADMINTON_SOUND_DATA || {};
@@ -187,6 +188,7 @@
     setSettings: saveSettings,
     anyOn,
     ready: () => ctx?.state === 'running',
+    wake: unlock, // drugi ekran próbuje bez dotknięcia; wiele telewizorów na to pozwala
     setVolume(v) {
       saveSettings({ vol: Math.min(1, Math.max(0, Number(v) || 0)) });
       if (master) master.gain.value = settings.vol;
