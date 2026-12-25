@@ -9,10 +9,10 @@ function dismissBootCover() {
   el.classList.add('boot-cover--out');
   setTimeout(() => { el.hidden = true; }, 240);
   landOnOpen = landOnOpen && userSession.loggedIn && !window.BadmintonScreen?.active();
-  if (landOnOpen) window.BadmintonLogo?.land(LOGO_LAND_DELAY);
+  if (landOnOpen) window.BadmintonLogo?.land(LOGO_LAND_DELAY, LOGO_LAND_MS);
 }
 /** v471: lotka ląduje w logo przy otwarciu, ale tylko u kogoś, kto był już zalogowany i zna aplikację (nie po rejestracji ani logowaniu). */
-const LOGO_LAND_DELAY = 180;
+const LOGO_LAND_DELAY = 500, LOGO_LAND_MS = 900; // v473: chwilę po pokazaniu ekranu i wolniej, żeby lot było widać
 let landOnOpen = false;
 
 const STORAGE_KEY = window.badmintonModeKey?.('badminton-app-state') || 'badminton-app-state'; // v445: tryb testowy ma osobne miejsce
@@ -26509,7 +26509,7 @@ function scheduleNewsTour() {
     appTourEntered = new Set();
     appTourStep = 0;
     renderAppTour();
-  }, landOnOpen && performance.now() < 15000 ? 1000 : 3000); // v471: nowości zaraz po lądowaniu lotki
+  }, landOnOpen && performance.now() < 15000 ? 1700 : 3000); // v471: nowości zaraz po lądowaniu lotki
 }
 
 function getAppTourSteps() {

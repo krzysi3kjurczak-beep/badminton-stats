@@ -53,14 +53,14 @@ const draw=p=>{
 let busy=false;
 const still=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** from: 0 = cały lot, 0.5 = sam powrót (lotka wlatuje i ląduje w logo) */
-function play(from=0){
+function play(from=0,ms=MS){
  if(busy||still())return;
  busy=true;if(!PARTS[0].from)prepare();let t0=0;
- const step=n=>{t0=t0||n;const p=from+(n-t0)/MS;draw(p);if(p<1)requestAnimationFrame(step);else busy=false};
+ const step=n=>{t0=t0||n;const p=from+(n-t0)/ms;draw(p);if(p<1)requestAnimationFrame(step);else busy=false};
  requestAnimationFrame(step);
 }
 btn.addEventListener('click',()=>play());
 /** v471: otwarcie aplikacji: logo czeka bez lotki, a gdy ekran startowy znika, lotka w nim ląduje. */
-function land(delay){if(busy||still())return;prepare();draw(.5);setTimeout(()=>play(.5),delay)}
+function land(delay,ms){if(busy||still())return;prepare();draw(.5);setTimeout(()=>play(.5,ms*2),delay)}
 window.BadmintonLogo={play,land,draw:p=>{if(!PARTS[0].from)prepare();draw(p)}};
 })();
