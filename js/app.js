@@ -24756,7 +24756,7 @@ function renderSecurityCard(cloudUser) {
         <span class="security-row__icon security-row__icon--bio">${BIOMETRIC_ICON}</span>
         <span class="security-row__text">
           <span class="security-row__title">${BIOMETRIC_WORDS.title}</span>
-          <span class="security-row__sub">${BIOMETRIC_WORDS.sub}</span>
+          <span class="security-row__sub security-row__sub--wrap">${BIOMETRIC_WORDS.sub}</span>
         </span>
         ${renderUiSwitch({ on: bioOn, action: bioOn ? 'remove-biometric' : 'register-biometric', label: BIOMETRIC_WORDS.title })}
       </div>` : ''}
@@ -25196,7 +25196,7 @@ function renderProfileNotificationsCard() {
           <span class="security-row__icon">${NOTIF_ICON_PHONE}</span>
           <span class="security-row__text">
             <span class="security-row__title">Powiadomienia na telefon</span>
-            <span class="security-row__sub">${push ? 'Także gdy aplikacja jest zamknięta' : 'Tylko w aplikacji'}</span>
+            <span class="security-row__sub security-row__sub--wrap">${push ? 'Także gdy aplikacja jest zamknięta' : 'Tylko w aplikacji'}</span>
           </span>
           ${renderUiSwitch({ on: push, action: 'toggle-notif-push', label: 'Powiadomienia na telefon' })}
         </div>
@@ -25247,7 +25247,8 @@ function renderProfile() {
   if (adminSub && adminPanelUnlocked && isAppAdmin()) return adminSub === 'trash' ? renderAdminTrash() : adminSub === 'venues' ? renderAdminVenues() : adminSub === 'requests' ? renderAdminRequests() : renderAdminPeople();
 
   return `
-    <div class="profile-panel sub-screen">
+    <div class="profile-panel sub-screen profile-panel--main">
+      <div class="profile-col">
       <div class="profile-top-row">
         ${renderProfileSyncBadge()}
         ${renderSoundBtn()}
@@ -25281,8 +25282,11 @@ function renderProfile() {
       </div>
 
       ${renderSecurityCard(cloudUser)}
+      </div>
 
+      <div class="profile-col">
       ${renderProfileNotificationsCard()}
+      </div>
 
       ${window.BadmintonPilot?.profileCard() || ''}
 

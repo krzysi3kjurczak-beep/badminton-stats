@@ -11068,3 +11068,15 @@ html.screen:has(.set-detail-glass, .match-info-layer) .screen-bar { display: non
 .screen-volume__bar { flex: 1; height: clamp(10px, 2vmin, 18px); border-radius: 99px; background: rgba(255, 255, 255, .14); overflow: hidden; }
 .screen-volume__bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .screen-volume b { flex: none; min-width: 3.2ch; font-size: clamp(1.1rem, 4vmin, 2rem); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* v477: profil w poziomie: dwie stałe kolumny, pod nimi zegarek i wylogowanie obok siebie (karty nie przeskakują przy rozwijaniu) */
+.profile-col { display: contents; }
+.land .profile-panel.profile-panel--main { display: grid; columns: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; align-items: start; }
+.land .profile-panel.profile-panel--main > * { grid-column: 1 / -1; min-width: 0; margin: 0; }
+.land .profile-panel--main > .profile-col { grid-column: auto; display: flex; flex-direction: column; gap: 14px; }
+.land .profile-panel--main > .profile-col > * { margin-top: 0; margin-bottom: 0; }
+.land .profile-panel--main > .pilot-card:not(.pilot-card--open) { grid-column: 1; align-self: stretch; }
+.land .profile-panel--main > .profile-logout { justify-self: center; width: 100%; max-width: 360px; }
+.land .profile-panel--main > .pilot-card:not(.pilot-card--open) + .profile-logout { grid-column: 2; align-self: stretch; max-width: none; }
+.land .profile-panel--main > .profile-delete-own { justify-self: center; }
+.land .profile-panel--main > .pilot-card--open .pilot-swap { max-width: 440px; margin-left: auto; margin-right: auto; }
