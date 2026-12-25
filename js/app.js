@@ -586,7 +586,7 @@ const SOUND_SOME_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="n
 const SOUND_OFF_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></svg>';
 const SOUND_GROUPS = [
   { key: 'click', title: 'Klikanie', sub: 'Przyciski i menu', sample: 'pop' },
-  { key: 'ui', title: 'Akcje', sub: 'Gdy coś wyślesz, usuniesz lub zaplanujesz', sample: 'sweep' },
+  { key: 'ui', title: 'Akcje', sub: 'Gdy coś wyślesz, usuniesz, zaplanujesz lub połączysz opaskę', sample: 'sweep' },
   { key: 'match', title: 'Mecz', sub: 'Start, punkty, koniec meczu i budzik na korcie', sample: 'point' },
   { key: 'notif', title: 'Powiadomienia', sub: 'Nowe wiadomości, wygrane, serduszka od bliskich', sample: 'ding' },
 ];

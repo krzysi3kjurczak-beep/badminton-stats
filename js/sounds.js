@@ -12,7 +12,7 @@
   const KEY = 'badminton-sounds';
   const GROUP_OF = {
     pop: 'click', toggleOn: 'click', toggleOff: 'click',
-    sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui', envelope: 'ui', join: 'ui', tourStep: 'ui', dice: 'ui', lock: 'ui', unlock: 'ui', plan: 'ui', joinGame: 'ui', report: 'ui',
+    sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui', envelope: 'ui', join: 'ui', tourStep: 'ui', dice: 'ui', lock: 'ui', unlock: 'ui', plan: 'ui', joinGame: 'ui', report: 'ui', connected: 'ui',
     whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match', ratchet: 'match', shuttle: 'match', setPoint: 'match',
     ding: 'notif', cheer: 'notif', love: 'notif', react: 'notif',
     courtWarn: 'match', courtEnd: 'match', // v441: budzik na korcie razem z meczem

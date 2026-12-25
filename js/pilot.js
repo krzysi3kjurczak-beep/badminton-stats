@@ -461,6 +461,9 @@
     toggle(m);
     if (wanted) void probe(m); else showToast('Zegarek rozłączony', 'info');
   });
+  /** v483: opaska połączona: dwa matowe tony (dawniej odbicie lotki, jak przy punkcie). Gra w telefonie, także gdy dźwięki meczu gra drugi ekran; wyłącza go grupa „Akcje”. */
+  function playConnected() { sfx('connected'); }
+
   /**
    * Strona nie wie, czy opaska jest połączona z telefonem (przeglądarka tego nie udostępnia),
    * dlatego sprawdzamy to naprawdę: czekamy na naciśnięcie guzika.
@@ -487,7 +490,7 @@
       clearTimeout(late);
       const t = text();
       if (t) { t.className = 'app-confirm__message pilot-probe pilot-probe--ok'; t.innerHTML = `<b>Pilot online.</b><br>${currentMatch() ? 'Od teraz guziki dodają punkty.' : 'Guziki zaczną dodawać punkty, gdy ruszy set.'}`; }
-      if (window.BadmintonSounds?.getSettings().on) sfx('point', { force: true, court: true });
+      playConnected();
       document.querySelector('#app-confirm .app-confirm__actions')?.remove();
       setTimeout(() => { if (t?.isConnected) dismissAppConfirm(true); }, 1600);
     };
@@ -659,6 +662,7 @@
       if (el && !el.dataset.done && wanted && running()) {
         el.dataset.done = '1';
         el.classList.add('pilot-tip--done');
+        playConnected();
         el.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Połączono ponownie</strong><small>Naciśnij guzik na opasce, żeby sprawdzić.</small></span>`;
         setTimeout(() => el.remove(), 3000);
       } else if (el && !el.dataset.done && !wanted) el.remove();
