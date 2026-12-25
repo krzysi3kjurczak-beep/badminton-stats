@@ -14,12 +14,21 @@
 
   const active = () => !!session;
 
+  /* v484: „ekran połączony”: dźwięk gra na ekranie, więc od razu wiadomo, że go słychać. Tylko po prawdziwym połączeniu,
+     nie po odświeżeniu ani przerwie w internecie. Gdy przeglądarka blokuje dźwięk, gra telefon, a ekran odzywa się po dotknięciu. */
+  let greet = false, seenAt = 0;
+  function sayHello() {
+    if (!greet || !session || !link?.on) return;
+    if (hasActiveLiveSet(matches.find(x => Number(x.id) === Number(session.matchId)))) { greet = false; return; }
+    if (window.BadmintonSounds?.ready()) { greet = false; sfx('screenOn'); }
+  }
   function boot() {
     const q = new URLSearchParams(location.search), id = parseInt(q.get('ekran') || '', 10);
     if (id) {
       session = { matchId: id, token: q.get('k') || '' };
       try { sessionStorage.setItem(KEY, JSON.stringify(session)); } catch (_) {}
       history.replaceState({}, document.title, location.pathname);
+      greet = true;
     }
     if (!session) return;
     document.documentElement.classList.add('screen');
@@ -288,8 +297,10 @@
     setScreens([]);
   }
   function setScreens(list) {
-    const before = screens.length;
+    const before = screens.length, fresh = Date.now() - seenAt > 5 * 60000;
     screens = list;
+    if (before || list.length) seenAt = Date.now();
+    if (!before && list.length && fresh && !session) setTimeout(() => { if (screens.length && !screens.some(x => x.sound)) sfx('screenOn'); }, 1500);
     if (!!before !== !!list.length) paintCast();
     // v472: tablet zeskanował kod, więc okno z kodem jest już niepotrzebne
     if (list.length > before && document.querySelector('#app-confirm .screen-share:not(.screen-share--on)')) {
@@ -339,6 +350,7 @@
       });
     }
     announce();
+    sayHello();
   }
   /** Po meczu ekran świeci jeszcze 20 minut (kolejny mecz ekipy), potem tablet może zgasnąć i nie rozładuje się przez noc. */
   function awake() {
@@ -443,6 +455,7 @@
     closeLink();
     closeViews();
     session = { matchId: id, token };
+    greet = true;
     try { sessionStorage.setItem(KEY, JSON.stringify(session)); } catch (_) {}
     if (!userSession.loggedIn) { setSessionRole('spectator'); setWatchSession({ matchId: id, name: null, joinedAt: Date.now() }); }
     document.documentElement.classList.add('screen');

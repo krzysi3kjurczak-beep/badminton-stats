@@ -10,7 +10,7 @@ Nagrania zostały przycięte, zmiksowane i wyrównane pod względem głośności
 | Meta Open Sound, Oculus Audio Pack (Meta) | **CC BY 4.0**, wymaga podania autora | świst rakiety na początku seta, kłódka |
 | SFX Kit (Wyzowl) | CC0 | klik, przełączniki, migawka, seria, budzik na korcie |
 | SoundKit (Soundza) | CC0 | papier, oklaski, świst, syrena na koniec czasu |
-| Własny (synteza, bez nagrań) | nasz | opaska połączona: dwa matowe tony a¹–e² |
+| Własny (synteza, bez nagrań) | nasz | opaska połączona: dwa matowe tony a¹–e²; ekran połączony: trzy tony a¹–e²–a² |
 | CC0 Public Domain Sounds (lavenderdotpet), w tym Kenney i Ben Burnes | CC0 | kartki, kroki, metal |
 
 Oculus Audio Pack: © Meta Platforms, https://github.com/facebookincubator/Meta-open-sound, licencja https://creativecommons.org/licenses/by/4.0/, nagrania zmienione (przycięte, przestrojone, zmiksowane).

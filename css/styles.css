@@ -11241,3 +11241,6 @@ html.screen .match-page__aside .set-row { gap: 8px; }
 html.land:not(.screen) #app .set-live .set-play__tools { position: static; }
 html.land:not(.screen) #app .set-live .set-play__tools > .set-play__tool--pilot { position: absolute; z-index: 3; top: 10px; right: 66px; width: 40px; min-width: 40px; height: 40px; min-height: 40px; margin: 0; padding: 0; border-radius: 50%; }
 @media (min-height: 500px) { html.land:not(.screen) #app .set-live .set-play__tools > .set-play__tool--pilot { top: 14px; } }
+/* v484: w trakcie seta panel z wynikiem prowadzi do seta */
+.match-page:has(.set-row--live) .match-hero { cursor: pointer; transition: background-color .15s ease; }
+.match-page:has(.set-row--live) .match-hero:active:not(:has(button:active, a:active)) { background-color: rgba(61, 214, 140, .07); }
