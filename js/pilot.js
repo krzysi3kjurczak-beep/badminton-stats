@@ -129,10 +129,40 @@
     return `${who} ${court}`;
   }
 
-  function putNames(m) {
-    const me = mySide(m);
-    shown = `next${m.id}`;
-    put(`${shortName(m, me)} vs ${shortName(m, other(me))}`, 'Zaraz gramy');
+  /**
+   * v466: co widać, gdy żaden set nie trwa. Pierwszy set meczu (także po zmianie składów) ma losowanie, więc zaczyna się na telefonie.
+   * Każdy kolejny można zacząć guzikiem „punkt dla nas”: serwuje zwycięzca poprzedniego. Liczy się tylko naciśnięcie, gdy pytanie już widać.
+   */
+  const ASK_MS = 4000, ASK_SAFE_MS = 700; // tyle zostaje wynik seta; tyle pytanie musi być na opasce
+  let ask = null; // { id, n, at }
+  let endOver = false; // wyłączamy, bo seria się skończyła (a nie po długiej przerwie)
+  function idleText(m) {
+    const me = mySide(m), names = `${shortName(m, me)} vs ${shortName(m, other(me))}`;
+    if (isServeDuelActive(m)) return { title: names, artist: 'Losowanie na telefonie' };
+    if (needsServePicker(m)) return { title: names, artist: 'Zacznij na telefonie' };
+    const done = (m.sets || []).filter(s => s.status !== 'live'), n = done.length + 1, prev = done.find(s => s.n === n - 1);
+    const server = prev && prev.scoreA !== prev.scoreB ? (prev.scoreA > prev.scoreB ? 'A' : 'B') : null;
+    return { title: `Zacząć ${n}. set?`, artist: server ? infoLine({ ...m, liveSet: { n, scoreA: 0, scoreB: 0, firstServer: server } }) : names, n };
+  }
+  function putIdle(m, force) {
+    const x = idleText(m), text = `idle${m.id} ${x.title} ${x.artist}`;
+    if (!force && text === shown) return;
+    if (!x.n) ask = null;
+    else if (ask?.id !== m.id || ask.n !== x.n) ask = { id: m.id, n: x.n, at: Date.now() };
+    shown = text;
+    put(x.title, x.artist);
+    try { media.setPositionState(); } catch (_) {} // bez zegara zakończonego seta
+  }
+
+  /** „Punkt dla nas” przy pytaniu o kolejny set. true = naciśnięcie zużyte. */
+  function startFromBand(btn) {
+    const m = ask && matches.find(x => x.id === ask.id);
+    if (!m || btn !== 'me' || !shown.startsWith(`idle${ask.id} Zacząć`) || Date.now() - ask.at < ASK_SAFE_MS) return;
+    if (!usable(m) || !canScoreMatch(m) || hasActiveLiveSet(m) || isServeDuelActive(m) || idleText(m).n !== ask.n) return;
+    ask = null;
+    startNextSet(m);
+    window.BadmintonRally.look(m);
+    sync();
   }
 
   function show(m, force) {
@@ -173,18 +203,28 @@
     // próba bez punktu tylko wtedy, gdy okno z tą informacją naprawdę jest na ekranie
     if (probing && document.querySelector('.pilot-probe')) { probing(); return; }
     const m = currentMatch();
-    if (first) showToast(m ? 'Zegarek działa' : 'Zegarek działa. Punkty policzy, gdy ruszy set.', 'info');
-    if (!m || m.id !== matchId) return;
+    if (first) showToast(m || ask ? 'Zegarek działa' : 'Zegarek działa. Punkty policzy, gdy ruszy set.', 'info');
+    if (!m) { startFromBand(btn); return; }
+    if (m.id !== matchId) return;
     const me = mySide(m), on = !!window.BadmintonSounds?.getSettings().on;
     // potwierdzenie słychać z kortu, także przy zgaszonym ekranie; punkt rywali brzmi niżej
     const what = btn === 'undo' ? 'undo' : btn === 'me' ? me : other(me);
+    if (btn !== 'undo' && window.BadmintonRally.justBegan(m)) { flash(m, 'Set już trwa'); return; }
     if (window.BadmintonRally.repeated(m, what, 'band')) {
       // punkt tej wymiany już jest: bez dźwięku, bo nic się nie zmieniło; na opasce tylko krótki napis
       flash(m, btn === 'undo' ? 'Już cofnięte' : 'Już policzone');
       return;
     }
     if (btn === 'undo') {
-      if (!(m.liveSet.scoreA || m.liveSet.scoreB)) return;
+      if (!(m.liveSet.scoreA || m.liveSet.scoreB)) {
+        if (!window.BadmintonRally.canCancelStart(m)) return;
+        if (on) sfx('undo', { force: true, court: true }); // pomyłkowy start: set znika, wraca pytanie
+        removeSetFromMatch(m, m.liveSet.n, true);
+        window.BadmintonRally.look(m);
+        ask = null; setN = null; breakAt = 0; shown = '';
+        sync();
+        return;
+      }
       if (on) sfx('undo', { force: true, court: true });
       undoLiveSetPoint(m);
     } else {
@@ -223,7 +263,7 @@
         media.playbackState = 'playing';
         setHandlers(true);
         const m = currentMatch() || matches.find(x => x.id === matchId);
-        if (m?.liveSet) show(m, true); else if (m && setN == null) putNames(m);
+        if (m?.liveSet) show(m, true); else if (m && setN == null) putIdle(m, true);
       }
     } catch (_) { blocked = true; }
     pulsing = false;
@@ -235,7 +275,7 @@
     starting = true;
     clearTimeout(endTimer); endTimer = 0;
     try {
-      if (m.liveSet) show(m, true); else putNames(m); // przed dźwiękiem, żeby na opasce nie mignęła sama nazwa aplikacji
+      if (m.liveSet) show(m, true); else putIdle(m, true); // przed dźwiękiem, żeby na opasce nie mignęła sama nazwa aplikacji
       audio = audio || quietLoop();
       await audio.play();
       blocked = false;
@@ -256,7 +296,7 @@
 
   function stop() {
     clearTimeout(endTimer); endTimer = 0;
-    matchId = null; setN = null; armed = null; shown = ''; blocked = false; breakAt = 0;
+    matchId = null; setN = null; armed = null; ask = null; shown = ''; blocked = false; breakAt = 0;
     audio?.pause();
     if (supported()) { setHandlers(false); media.metadata = null; media.playbackState = 'none'; }
   }
@@ -288,6 +328,7 @@
         else if (!blocked) void start(pre);
         return;
       }
+      if (endTimer && endOver && waitingMatch()) { clearTimeout(endTimer); endTimer = 0; breakAt = Date.now(); shown = ''; } // nowa gra serii dotarła chwilę po końcu starej
       if (matchId == null || endTimer) return;
       if (setN == null && !running()) { if (!blocked) { const pre = matches.find(x => x.id === matchId); if (usable(pre)) void start(pre); } }
       const done = matches.find(x => x.id === matchId), wait = waitingMatch(), over = !wait;
@@ -296,7 +337,7 @@
         const s = done?.sets?.find(x => x.n === setN && x.status !== 'live');
         if (s && running()) {
           const me = mySide(done), won = (s.scoreA > s.scoreB) === (me === 'A');
-          shown = '';
+          shown = 'result';
           put(`${!isMatchParticipant(done) ? 'Koniec seta' : won ? 'Wygrany set' : 'Przegrany set'} ${scoreFor(s, me)}`, `Set ${s.n}`);
         }
       }
@@ -305,13 +346,13 @@
         shown = 'wait';
         put('Czekasz na grę', 'Pilot wstrzymany');
       }
-      if (wait && !bench && (wait.id !== matchId || setN == null) && shown !== `next${wait.id}`) { // nowe składy, set jeszcze nie ruszył: od razu nowe nazwy
-        putNames(wait);
-      }
+      // wynik zostaje na chwilę, potem pytanie o kolejny set; nowe składy widać od razu
+      if (wait && !bench && running() && !(shown === 'result' && wait.id === matchId && Date.now() - breakAt < ASK_MS)) putIdle(wait);
       // seria trwa: czekamy na kolejny set albo wejście na kort; po ostatnim meczu wynik zostaje na opasce jeszcze chwilę
-      if (over || Date.now() - breakAt > (bench ? WAIT_MAX_MS : BREAK_MAX_MS)) endTimer = setTimeout(stop, 6000);
+      if (over || Date.now() - breakAt > (bench ? WAIT_MAX_MS : BREAK_MAX_MS)) { endOver = over; endTimer = setTimeout(stop, 6000); }
       return;
     }
+    ask = null;
     if (breakAt) { breakAt = 0; shown = ''; }
     if (endTimer) { clearTimeout(endTimer); endTimer = 0; shown = ''; }
     if (!running()) { if (!blocked) void start(m); return; }
@@ -340,7 +381,7 @@
   /** Okienko w meczu: co robi który guzik, z nazwami stron (tylko do czytania). */
   function keysHtml(m) {
     const map = keyMap(), name = s => `<b>${escAttr(formatTeam(s === 'A' ? m.teamA : m.teamB, getTeamMeta(m, s), m))}</b>`;
-    const what = { me: `punkt dla: ${name(mySide(m))}`, them: `punkt dla: ${name(other(mySide(m)))}`, undo: 'cofnij punkt' };
+    const what = { me: `punkt dla: ${name(mySide(m))} / zatwierdź`, them: `punkt dla: ${name(other(mySide(m)))}`, undo: 'cofnij punkt' };
     const row = (key, icon) => `<li class="pilot-guide__key${key === 'pause' ? ' pilot-guide__key--main' : ''}${map[key] === 'me' ? ' pilot-guide__key--me' : ''}"><i>${icon}</i><span>${what[map[key]]}</span></li>`;
     return `<ul class="pilot-guide__keys">${row('prev', G_PREV)}${row('pause', G_PAUSE)}${row('next', G_NEXT)}</ul>`;
   }
@@ -348,14 +389,14 @@
   /** Profil: rysunek zegarka z guzikami, obok co robią; klamra spina dwa sąsiednie, a jej strzałki zamieniają je miejscami. */
   const KEYS = ['prev', 'pause', 'next'];
   const KEY_ICONS = { prev: G_PREV, pause: G_PAUSE, next: G_NEXT };
-  const ACTS = { me: ['+1', 'Punkt dla nas'], them: ['+1', 'Punkt dla rywali'], undo: ['<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>', 'Cofnij punkt'] };
+  const ACTS = { me: ['+1', 'Punkt dla nas', '/ zatwierdź'], them: ['+1', 'Punkt dla rywali'], undo: ['<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>', 'Cofnij punkt'] };
   const SWAP_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>';
   function swapHtml() {
     const map = keyMap(), act = i => ACTS[map[KEYS[i]]];
     return `<div class="pilot-swap">
         <div class="pilot-swap__watch" aria-hidden="true"></div>
         ${KEYS.map((k, i) => `<i class="pilot-swap__key" style="grid-row:${i + 2}" aria-hidden="true">${KEY_ICONS[k]}</i>
-        <div class="pilot-swap__act pilot-swap__act--${map[k]}" style="grid-row:${i + 2}"><em>${act(i)[0]}</em><span>${act(i)[1]}</span></div>`).join('')}
+        <div class="pilot-swap__act pilot-swap__act--${map[k]}" style="grid-row:${i + 2}"><em>${act(i)[0]}</em><span>${act(i)[1]}${act(i)[2] ? ` <small>${act(i)[2]}</small>` : ''}</span></div>`).join('')}
         ${[0, 1].map(i => `<b class="pilot-swap__brace pilot-swap__brace--${i}" aria-hidden="true"></b>
         <button class="pilot-swap__btn pilot-swap__btn--${i}" data-pilot-swap="${i}" type="button" aria-label="Zamień miejscami: ${act(i)[1]} i ${act(i + 1)[1]}">${SWAP_ICON}</button>`).join('')}
       </div>`;
@@ -367,7 +408,7 @@
     if (box) box.outerHTML = `<div class="pilot-guide">
         <p>Połącz i otwórz na zegarku sterowanie muzyką.</p>
         ${keysHtml(m)}
-        <p>Po punkcie zobaczysz na zegarku wynik oraz kto serwuje i z której strony, np.&nbsp;„Ty&nbsp;z&nbsp;prawej”.</p>
+        <p>Zegarek pokaże wynik i&nbsp;kto serwuje, np.&nbsp;„Ty&nbsp;z&nbsp;prawej”. Po secie zapyta o&nbsp;następny.</p>
         <p class="pilot-guide__hint">Guziki zmienisz w profilu.</p>
         <label class="pilot-guide__skip"><input type="checkbox" class="match-filters__draws-cb" id="pilot-skip"${userSession.pilotNoHelp ? ' checked' : ''}><span>Nie pokazuj następnym razem</span></label>
       </div>`;
@@ -534,17 +575,12 @@
     tipSet = String(m.id);
     try { localStorage.setItem(TIP_KEY, tipSet); localStorage.setItem(`${TIP_KEY}-day`, todayIso()); } catch (_) {}
   }
-  const root = document.documentElement;
-  function closeTip() { document.getElementById('pilot-tip')?.remove(); root.classList.remove('has-pilot-tip'); }
-  /** W widoku meczu podpowiedź odsuwa treść, a nie zakrywa (miejsce, godzina kortu, „Rozpocznij set”). */
-  function placeTip(tip) {
-    const bar = document.querySelector('.match-page__top')?.getBoundingClientRect();
-    if (!bar) return;
-    tip.style.top = `${Math.round(bar.bottom + window.scrollY + 6)}px`;
-    tip.style.left = `${Math.round(bar.left)}px`;
-    tip.style.width = `${Math.round(Math.min(bar.width, 460))}px`;
-    root.style.setProperty('--pilot-tip-h', `${tip.offsetHeight + 14}px`);
-    root.classList.add('has-pilot-tip');
+    function closeTip() { document.getElementById('pilot-tip')?.remove(); }
+  /** v466: pływa nad widokiem. W meczu tuż pod górnym paskiem, w secie na dole. Niczego nie przesuwa i czeka na decyzję. */
+  function placeTip(tip, inMatch) {
+    const bar = inMatch && document.querySelector('.match-page__top')?.getBoundingClientRect();
+    tip.classList.toggle('pilot-tip--match', !!bar);
+    tip.style.top = bar ? `${Math.max(8, Math.round(bar.bottom + 8))}px` : '';
   }
   function offerTip() {
     if (typeof matches === 'undefined') return;
@@ -553,28 +589,34 @@
     const inSet = usable(m) && setPlayOpen && setDetailN == null && hasActiveLiveSet(m) && !!document.querySelector('.set-live');
     const inMatch = usable(m) && !setPlayOpen && !matchInfoOpen && !isMatchEditMode(m) && !!document.querySelector('.match-page:not(.match-page--info-open)');
     const here = inSet || inMatch;
-    if (el && (!here || wanted || el.dataset.view !== `${inSet ? 'set' : 'match'}-${m.id}`)) { closeTip(); return; }
-    if (el && inMatch) { placeTip(el); return; }
-    if (!el) root.classList.remove('has-pilot-tip');
+    // okno na wierzchu (losowanie, pytanie, samouczek): powiadomienie czeka schowane, żeby nic na siebie nie nachodziło
+    const busy = isServePickerTransitioning() || !!m && isServeDuelActive(m) || !!document.querySelector('.serve-picker-layer, #app-confirm, #app-alert, #app-tour, #serve-tip, #score-pick, .pick-dialog, #court-alarm');
+    if (el) {
+      if (wanted || !m || el.dataset.match !== String(m.id) || hasActiveLiveSet(m) && (m.liveSet.scoreA || m.liveSet.scoreB || getLiveSetElapsed(m) > 60)) { closeTip(); return; }
+      const view = inSet ? 'set' : 'match';
+      if (here && !busy && (el.hidden || el.dataset.view !== view)) { el.dataset.view = view; placeTip(el, inMatch); }
+      el.hidden = !here || busy;
+      return;
+    }
     if (el || !here || wanted || !supported() || window.BadmintonScreen?.active()) return;
     if (!userSession.loggedIn || !isMatchParticipant(m) || !canScoreMatch(m) || isMatchRefereeMode(m) || !window.matchMedia('(pointer: coarse)').matches) return;
     const key = String(m.id);
     if (tipCount() >= 3 && !used() || tipSet === key || hasActiveLiveSet(m) && getLiveSetElapsed(m) > 60) return; // nie przeszkadzamy w środku seta
     try { if (localStorage.getItem(TIP_KEY) === key || m.rotationFromMatchId && localStorage.getItem(`${TIP_KEY}-day`) === todayIso()) return; } catch (_) {}
-    if (isServePickerTransitioning() || document.querySelector('#app-confirm, #app-alert, #app-tour, #serve-tip, #score-pick, .pick-dialog, #court-alarm')) return;
+    if (busy) return;
     tipDone(m);
     tipCount(1);
     const tip = document.createElement('div');
     tip.id = 'pilot-tip';
-    tip.className = `pilot-tip${inMatch ? ' pilot-tip--match' : ''}`;
-    tip.dataset.view = `${inSet ? 'set' : 'match'}-${m.id}`;
+    tip.className = 'pilot-tip';
+    tip.dataset.match = String(m.id);
+    tip.dataset.view = inSet ? 'set' : 'match';
     tip.setAttribute('role', 'status');
     tip.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Masz smartwatch lub opaskę?</strong><small>Możesz z ręki dodawać punkty.</small></span>
       <button type="button" class="pilot-tip__btn pilot-tip__btn--main" data-pilot-tip="show">Połącz pilota</button>
       <button type="button" class="pilot-tip__btn" data-pilot-tip="later">Nie teraz</button>`;
     document.body.appendChild(tip);
-    if (inMatch) placeTip(tip); // zostaje do wyboru, żeby treść nie skakała sama pod palcem
-    else setTimeout(() => { if (tip.isConnected) closeTip(); }, 15000);
+    placeTip(tip, inMatch);
   }
   document.addEventListener('click', e => {
     const what = e.target.closest?.('[data-pilot-tip]')?.dataset.pilotTip;
@@ -588,8 +630,13 @@
     }
   });
   setInterval(offerTip, 1200);
+  window.addEventListener('resize', () => setTimeout(() => { // obrót telefonu
+    const tip = document.getElementById('pilot-tip');
+    if (tip) placeTip(tip, tip.dataset.view === 'match');
+  }, 120));
 
   window.BadmintonPilot = {
+    sync: () => { if (wanted) sync(); }, // zmiana z innego telefonu: napis na opasce od razu
     icon: ICON,
     cardOpen: () => cardOpen,
     profileCard,

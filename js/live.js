@@ -115,6 +115,7 @@
       pendingRemoteMatchUi = mergeRemoteMatchUi(pendingRemoteMatchUi, reconcileRemoteMatchView(before, matches[i]));
     }
     applyLeagueStateUiFromCloud();
+    window.BadmintonPilot?.sync();
   }
 
   function receive(d) {
@@ -157,15 +158,20 @@
      Cofnięcie: przez 5 s od innej osoby, 2 s własne. Plus na ekranie i w telefonie: chroni tylko przed punktem dodanym właśnie gdzie indziej. */
   const RALLY = { band: 5000, undo: { theirs: 5000, mine: 2000 }, screen: 4000 };
   let mark = null, lastPt = null, lastUndo = null;
+  let began = null; // { id, n, at }: set, który ruszył na naszych oczach i nie ma jeszcze żadnego punktu
   function look(m, mine = false) {
     const ls = m?.liveSet;
-    if (!ls) { mark = null; return; }
+    if (!ls) { mark = began = null; return; }
     const now = { id: m.id, n: ls.n, A: ls.scoreA || 0, B: ls.scoreB || 0 };
     if (mark && mark.id === now.id && mark.n === now.n) {
       const dA = now.A - mark.A, dB = now.B - mark.B, at = Date.now();
+      if (dA || dB) began = null;
       if (dA > 0 || dB > 0) { lastPt = { side: dB > 0 ? 'B' : 'A', at, mine }; lastUndo = null; }
       else if (dA < 0 || dB < 0) { lastUndo = { side: dB < 0 ? 'B' : 'A', at, mine }; lastPt = null; }
-    } else { lastPt = lastUndo = null; }
+    } else {
+      lastPt = lastUndo = null;
+      began = !now.A && !now.B ? { id: now.id, n: now.n, at: Date.now() } : null;
+    }
     mark = now;
   }
   /** Czy to kliknięcie dotyczy wymiany, która już jest policzona. what: 'A' | 'B' | 'undo', from: 'band' | 'screen' */
@@ -182,7 +188,11 @@
     return now - lastPt.at < RALLY.band;
   }
   setInterval(() => { const m = liveMatch(); if (m) look(m); }, 250);
-  window.BadmintonRally = { look, repeated, sincePoint: () => lastPt ? Date.now() - lastPt.at : Infinity };
+  /** v466: przez pierwsze 5 s seta opaska nie dodaje punktu, bo to spóźnione „zacznij set” od kogoś innego. */
+  const justBegan = m => { look(m); return !!began && Date.now() - began.at < RALLY.band; };
+  /** Set bez żadnego punktu, zaczęty przed chwilą: „cofnij” na opasce może go jeszcze anulować. */
+  const canCancelStart = m => { look(m); return !!began && began.n > 1 && Date.now() - began.at < 60000; };
+  window.BadmintonRally = { look, repeated, justBegan, canCancelStart, sincePoint: () => lastPt ? Date.now() - lastPt.at : Infinity };
 
   setInterval(keep, 700);
   window.addEventListener('offline', close);

@@ -14937,10 +14937,14 @@ function patchContent(el, html) {
 /** v445: ten sam ekran po zmianie danych dostaje tylko różnice; inny ekran rysuje się od zera. */
 let paintedScreen = '';
 let paintedFirst = null;
-function paintScreen(html) {
-  const key = JSON.stringify([profileOpen, adminArchiveOpen, adminBugsOpen, adminSub, currentTab,
+function getScreenKey() {
+  return JSON.stringify([profileOpen, adminArchiveOpen, adminBugsOpen, adminSub, currentTab,
     currentTab === 'stats' ? [statsSubView, h2hEntityView] : currentTab === 'matches' ? matchesRosterTab : playersRosterTab,
     openMatchId, openPlayerId, openTeamId, openPlannedSessionId, setDetailN, isSpectatorReadOnly()]);
+}
+
+function paintScreen(html) {
+  const key = getScreenKey();
   if (key === paintedScreen && paintedFirst && content.firstElementChild === paintedFirst) patchContent(content, html);
   else content.innerHTML = html;
   paintedScreen = key;
@@ -17309,6 +17313,18 @@ function saveArchiveSet(m) {
   render();
 }
 
+/** Kolejny set (bez losowania: zaczyna zwycięzca poprzedniego) — z guzika w telefonie albo z opaski. */
+function startNextSet(m) {
+  beginLiveSet(m);
+  assignNextSetServer(m);
+  if (openMatchId === m.id && editSetN == null) {
+    setPlayOpen = true;
+    setDetailN = null;
+  }
+  render();
+  setTimeout(() => { if (setPlayOpen && openMatchId === m.id) showServeTip(m); }, 350);
+}
+
 async function deleteSetFromMatch(m, setN) {
   if (testLocked('matches', m.id)) return;
   const pickerFlow = openMatchId === m.id && (servePickerPhase || servePickerMatchId === m.id);
@@ -17319,6 +17335,10 @@ async function deleteSetFromMatch(m, setN) {
     ? await showTapConfirm({ title: 'Na pewno anulować set?', confirmLabel: 'Anuluj set', danger: true })
     : await showAppConfirm({ title: 'Usunąć set?', message: 'Usunąć ten set? Tej operacji nie można cofnąć.', confirmLabel: 'Usuń', danger: true });
   if (!ok) return;
+  removeSetFromMatch(m, setN, live);
+}
+
+function removeSetFromMatch(m, setN, live) {
   if (scorePick) closeScorePick();
 
   // v411: czas anulowanego seta nie wlicza się do czasu meczu (ani do gry, ani do przerw)
@@ -22300,6 +22320,7 @@ async function executeAdminUnlock(useBiometric) {
     if (useBiometric) adminBioBusy = false;
   }
   render();
+  scheduleNavGuardSync(); // okno PIN-u zniknęło bez kliknięcia — wpis schodzi, zanim widok pojedzie do panelu
   if (!adminPanelUnlocked) requestAnimationFrame(() => focusSheetField(document.getElementById('admin-unlock-pin')));
   else if (adminReturn) {
     // v434: widać, jak kłódka się otwiera, i wracamy tam, skąd admin przyszedł
@@ -28484,11 +28505,7 @@ content?.addEventListener('click', async e => {
       }
       render();
     } else {
-      beginLiveSet(m);
-      assignNextSetServer(m);
-      setPlayOpen = true;
-      render();
-      setTimeout(() => { if (setPlayOpen && openMatchId === m.id) showServeTip(m); }, 350);
+      startNextSet(m);
     }
     return;
   }
@@ -29599,7 +29616,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'test-mode-close', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'test-mode-close', 'admin-unlock-close', 'admin-delete-pick-close', 'close-delete-account', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',
@@ -29616,6 +29633,39 @@ const BACK_SCREEN_ACTIONS = [
 let navGuardDepth = Number(history.state?.bmBack) || 0;
 let navPopSuppress = 0;
 let navTrimForward = false; // v431: po cofnięciu własnych wpisów usuń też „do przodu”
+
+/* v466: cofnięcie wpisu przywraca przewinięcie sprzed otwarcia okna (często samą górę). Gdy zamknęło się tylko okno,
+   a ekran pod nim jest ten sam, strona zostaje dokładnie tam, gdzie była. Zmiana ekranu działa jak dotąd. */
+const navGuardScreens = []; // ekran, na którym powstał wpis o danej głębokości
+let navLastScrollY = 0;
+let navHoldStop = null;
+window.addEventListener('scroll', () => { if (!navHoldStop) navLastScrollY = window.scrollY; }, { passive: true });
+
+function pushNavGuard() {
+  navGuardDepth++;
+  navGuardScreens[navGuardDepth] = getScreenKey();
+  history.pushState({ bmBack: navGuardDepth }, '');
+}
+
+function holdScroll(y) {
+  navHoldStop?.();
+  const keep = () => { if (Math.abs(window.scrollY - y) > 1) window.scrollTo({ top: y, behavior: 'instant' }); };
+  const timer = setTimeout(() => navHoldStop?.(), 250); // gdyby cofnięcie nie przyszło
+  navHoldStop = () => {
+    clearTimeout(timer);
+    window.removeEventListener('scroll', keep);
+    navHoldStop = null;
+    navLastScrollY = window.scrollY;
+  };
+  window.addEventListener('scroll', keep);
+  return keep;
+}
+
+/** Przeglądarka przywraca przewinięcie tuż po `popstate` — dwie klatki później puszczamy. */
+function releaseScrollSoon() {
+  const stop = navHoldStop;
+  if (stop) requestAnimationFrame(() => requestAnimationFrame(() => { if (navHoldStop === stop) stop(); }));
+}
 
 function findVisibleAction(actions) {
   for (const action of actions) {
@@ -29651,17 +29701,16 @@ function getBackDepth() {
 function syncNavGuards() {
   const want = getBackDepth();
   if (want > navGuardDepth) {
-    while (navGuardDepth < want) {
-      navGuardDepth++;
-      history.pushState({ bmBack: navGuardDepth }, '');
-    }
+    while (navGuardDepth < want) pushNavGuard();
   } else if (want < navGuardDepth) {
     // Zamknięto coś strzałką w aplikacji — zdejmujemy nadmiarowe wpisy, żeby „wstecz” nie było „puste”.
     // v406: cofamy tylko po własnych wpisach — nigdy poza aplikację (to wyglądało jak samoczynne przeładowanie)
     const own = Number(history.state?.bmBack) || 0;
     const n = Math.min(navGuardDepth - want, own);
+    const sameScreen = navGuardScreens[navGuardDepth] === getScreenKey();
     navGuardDepth = want;
     if (n <= 0) return;
+    if (sameScreen) holdScroll(window.scrollY);
     navPopSuppress++;
     // v431: samo cofnięcie zostawiało wpisy „do przodu” — gest od prawej krawędzi pokazywał wtedy podgląd
     // (szary pas z boku) i zamykał okna. Cofamy o jeden więcej i dokładamy świeży wpis, który je kasuje.
@@ -29676,19 +29725,25 @@ function scheduleNavGuardSync() {
 }
 
 window.addEventListener('popstate', e => {
+  const leftScreen = navGuardScreens[navGuardDepth];
   navGuardDepth = Number(e.state?.bmBack) || 0;
   if (navPopSuppress > 0) {
     navPopSuppress--;
     if (navTrimForward) {
       navTrimForward = false;
-      navGuardDepth++;
-      history.pushState({ bmBack: navGuardDepth }, '');
+      pushNavGuard();
     }
+    releaseScrollSoon();
     return;
   }
   const target = findBackTarget();
   if (target) {
+    const y = navLastScrollY;
     target.click();
+    if (leftScreen === getScreenKey()) {
+      holdScroll(y)();
+      releaseScrollSoon();
+    }
   } else if (navGuardDepth === 0 && isMainAppUi()) {
     exitArmedUntil = Date.now() + EXIT_CONFIRM_MS;
     showToast('Naciśnij wstecz jeszcze raz, aby wyjść');
