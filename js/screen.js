@@ -712,5 +712,5 @@
 
   /** Ekran, który nie pokazuje trwającego meczu, przyjmie nowy (czeka na stronie startowej albo stoi na wyniku). */
   const free = () => !!document.getElementById('screen-tv') || (!!session && matches.find(x => Number(x.id) === Number(session.matchId))?.status !== 'active');
-  window.BadmintonScreen = { asksHere, bandTag, touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { icon: CAST, asksHere, bandTag, touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();

@@ -1109,13 +1109,16 @@ const BIOMETRIC_KIND = (() => {
     return a / b > 2 ? 'face' : 'touch';
   }
   if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'ipad';
+  if (/Windows/i.test(ua)) return 'hello';
+  if (/Macintosh/i.test(ua)) return 'touch';
   return 'finger';
 })();
 const BIOMETRIC_WORDS = {
   face: { title: 'Face ID', sub: 'Twarz zamiast PIN-u', unlock: 'Odblokuj przez Face ID', confirm: 'Potwierdź przez Face ID', hint: 'Chcesz Face ID zamiast PIN-u? Włącz je', fail: 'Nie udało się użyć Face ID' },
   touch: { title: 'Touch ID', sub: 'Odcisk palca zamiast PIN-u', unlock: 'Odblokuj przez Touch ID', confirm: 'Potwierdź przez Touch ID', hint: 'Chcesz Touch ID zamiast PIN-u? Włącz je', fail: 'Nie udało się użyć Touch ID' },
   ipad: { title: 'Face ID lub Touch ID', sub: 'Twarz lub odcisk palca zamiast PIN-u', unlock: 'Odblokuj biometrią', confirm: 'Potwierdź biometrią', hint: 'Chcesz Face ID lub Touch ID zamiast PIN-u? Włącz je', fail: 'Nie udało się odczytać biometrii' },
-  finger: { title: 'Biometria', sub: 'Odcisk palca zamiast PIN-u', unlock: 'Odblokuj biometrią', confirm: 'Potwierdź biometrią', hint: 'Chcesz odcisk palca zamiast PIN-u? Włącz „Biometria”', fail: 'Nie udało się odczytać biometrii' },
+  finger: { title: 'Odcisk palca', sub: 'Albo twarz, jeśli telefon to potrafi', unlock: 'Odblokuj odciskiem palca', confirm: 'Potwierdź odciskiem palca', hint: 'Chcesz odcisk palca zamiast PIN-u? Włącz go', fail: 'Nie udało się odczytać odcisku palca' },
+  hello: { title: 'Windows Hello', sub: 'Twarz, odcisk palca albo kod tego komputera', unlock: 'Odblokuj przez Windows Hello', confirm: 'Potwierdź przez Windows Hello', hint: 'Chcesz Windows Hello zamiast PIN-u? Włącz je', fail: 'Nie udało się użyć Windows Hello' },
 }[BIOMETRIC_KIND];
 const BIOMETRIC_ICON = `<span class="biometric-icon" aria-hidden="true"><img src="icons/${BIOMETRIC_KIND === 'face' ? 'biometric-face.svg?v=435' : 'biometric-fingerprint.png'}" width="48" height="48" alt=""></span>`;
 const PICKER_CHEVRON = '<svg class="dropdown-picker__chevron-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
@@ -21390,8 +21393,14 @@ function hasPin() {
   return !!userSession.pinHash;
 }
 
+/** v492: biometria włączona na tym urządzeniu wystarcza, PIN jest tylko dla tych, którzy jej nie chcą. */
+function bioOnHere() {
+  const id = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser()?.id : null;
+  return id ? hasBiometricEnrolled(id) : Object.keys(getBiometricStore()).length > 0; // konto jeszcze się wczytuje
+}
+
 function needsPinSetup() {
-  return userSession.loggedIn && !hasPin();
+  return userSession.loggedIn && !hasPin() && !bioOnHere();
 }
 
 function sanitizePinInput(el) {
@@ -21468,7 +21477,6 @@ async function verifyUserPinOrThrow(pin) {
 }
 
 async function verifySecurityAction({ pinInputId, useBiometric = false } = {}) {
-  if (!hasPin()) throw new Error('Najpierw ustaw PIN w ustawieniach logowania');
   const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
   if (useBiometric) {
     if (!cloudUser || !hasBiometricEnrolled(cloudUser.id)) {
@@ -21477,6 +21485,7 @@ async function verifySecurityAction({ pinInputId, useBiometric = false } = {}) {
     await verifyDeviceBiometric(cloudUser);
     return;
   }
+  if (!hasPin()) throw new Error('Najpierw włącz zabezpieczenie w profilu, w karcie Bezpieczeństwo');
   const pin = document.getElementById(pinInputId)?.value || '';
   if (!/^\d{4}$/.test(pin)) throw new Error('Wpisz 4-cyfrowy PIN');
   await verifyUserPinOrThrow(pin);
@@ -21500,9 +21509,20 @@ function renderProfileAvatarStack({ avatarHtml, changeAction, removeAction, remo
     </div>`;
 }
 
+let bioPlatform = null; // czy to urządzenie ma Face ID, czytnik palca albo Windows Hello
+window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().then(ok => { bioPlatform = ok; if (!ok && profileOpen) render(); }).catch(() => {});
 function canUseBiometric() {
-  return typeof window.PublicKeyCredential !== 'undefined';
+  return typeof window.PublicKeyCredential !== 'undefined' && bioPlatform !== false;
 }
+
+/** v492: w oknach najpierw biometria; pole PIN odsłania „Użyj PIN-u”. */
+const pinInsteadLink = () => hasPin() ? '<button class="security-form__link sheet-pin-link" data-action="sheet-use-pin" type="button">Użyj PIN-u</button>' : '';
+const NO_LOCK_NOTE = '<p class="confirm-sheet__warn">Najpierw włącz zabezpieczenie w profilu, w karcie Bezpieczeństwo.</p>';
+document.addEventListener('click', e => {
+  if (!e.target.closest?.('[data-action="sheet-use-pin"]')) return;
+  document.body.classList.add('sheet-pin');
+  focusSheetField(document.querySelector('.confirm-sheet .pin-input'));
+});
 
 function bufferToBase64(buf) {
   const bytes = new Uint8Array(buf);
@@ -22399,11 +22419,11 @@ function renderTestModeSheet() {
         <label class="confirm-sheet__field">
           <span class="confirm-sheet__label">PIN</span>
           <input class="profile-card__input pin-input" id="test-mode-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
-        </label>` : '<p class="confirm-sheet__warn">Najpierw ustaw PIN w karcie Bezpieczeństwo.</p>'}
+        </label>` : bioReady ? '' : NO_LOCK_NOTE}
         ${testSheetError ? `<p class="auth-screen__error">${escAttr(testSheetError)}</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${hasPin() && bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="test-mode-biometric" type="button"${testSheetBusy ? ' disabled' : ''}>${BIOMETRIC_ICON}<span>Potwierdź biometrią</span></button>` : ''}
-          <button class="btn btn--full btn--admin" data-action="test-mode-confirm" type="button"${hasPin() && !testSheetBusy ? '' : ' disabled'}>${testSheetBusy ? 'Chwila…' : on ? 'Zakończ test' : 'Włącz'}</button>
+          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="test-mode-biometric" type="button"${testSheetBusy ? ' disabled' : ''}>${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>${pinInsteadLink()}` : ''}
+          <button class="btn btn--full btn--admin sheet-pin-only" data-action="test-mode-confirm" type="button"${hasPin() && !testSheetBusy ? '' : ' disabled'}>${testSheetBusy ? 'Chwila…' : on ? 'Zakończ test' : 'Włącz'}</button>
           <button class="btn btn--outline btn--full" data-action="test-mode-close" type="button"${testSheetBusy ? ' disabled' : ''}>Anuluj</button>
         </div>
       </div>
@@ -22425,7 +22445,7 @@ async function executeTestMode(useBiometric) {
     try { sessionStorage.setItem('badminton-after-mode', JSON.stringify({ at: Date.now(), on: !isTestMode() })); } catch (_) {}
     await (isTestMode() ? BadmintonCloud.endTestMode() : BadmintonCloud.startTestMode(buildTestLeague));
   } catch (err) {
-    testSheetError = useBiometric && !testSheetBusy ? `${BIOMETRIC_WORDS.fail}. Wpisz PIN albo spróbuj jeszcze raz` : err.message || 'Nie udało się zmienić trybu';
+    testSheetError = useBiometric && !testSheetBusy ? `${BIOMETRIC_WORDS.fail}. ${hasPin() ? 'Spróbuj jeszcze raz albo użyj PIN-u' : 'Spróbuj jeszcze raz'}` : err.message || 'Nie udało się zmienić trybu';
     if (/Nieprawidłowy PIN/.test(testSheetError)) adminPinTries((adminPinTries() || []).concat(Date.now()));
     try { sessionStorage.removeItem('badminton-after-mode'); } catch (_) {}
     testSheetBusy = false;
@@ -22496,12 +22516,12 @@ function renderAdminUnlockModal() {
         <label class="confirm-sheet__field">
           <span class="confirm-sheet__label">PIN</span>
           <input class="profile-card__input pin-input" id="admin-unlock-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
-        </label>` : '<p class="confirm-sheet__warn">Najpierw ustaw PIN w karcie Bezpieczeństwo.</p>'}
+        </label>` : bioReady ? '' : NO_LOCK_NOTE}
         ${adminUnlockError ? `<p class="auth-screen__error">${escAttr(adminUnlockError)}</p>` : ''}
         ${hasPin() && !bioReady && canUseBiometric() ? `<p class="confirm-sheet__hint">${BIOMETRIC_WORDS.hint} w profilu, w karcie Bezpieczeństwo.</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${hasPin() && bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="admin-unlock-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.unlock}</span></button>` : ''}
-          <button class="btn btn--full btn--admin" data-action="admin-unlock-confirm" type="button"${hasPin() ? ' disabled' : ' hidden'}>Odblokuj</button>
+          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="admin-unlock-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.unlock}</span></button>${pinInsteadLink()}` : ''}
+          <button class="btn btn--full btn--admin sheet-pin-only" data-action="admin-unlock-confirm" type="button"${hasPin() ? ' disabled' : ' hidden'}>Odblokuj</button>
           <button class="btn btn--outline btn--full" data-action="admin-unlock-close" type="button">Anuluj</button>
         </div>
       </div>
@@ -22510,7 +22530,7 @@ function renderAdminUnlockModal() {
 
 function canUnlockAdminWithBiometric() {
   const user = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
-  return hasPin() && !!user && hasBiometricEnrolled(user.id);
+  return !!user && hasBiometricEnrolled(user.id);
 }
 
 /** v435: włączona biometria pyta od razu; po rezygnacji zostaje pole PIN. */
@@ -22539,7 +22559,7 @@ async function executeAdminUnlock(useBiometric) {
     adminMenuOpen = !adminReturn; // odblokowanie „po drodze” nie rozwija menu
   } catch (err) {
     if (!adminUnlockOpen || adminPanelUnlocked) return;
-    adminUnlockError = useBiometric ? `${BIOMETRIC_WORDS.fail}. Wpisz PIN albo spróbuj jeszcze raz` : err.message || 'Nieprawidłowy PIN';
+    adminUnlockError = useBiometric ? `${BIOMETRIC_WORDS.fail}. ${hasPin() ? 'Spróbuj jeszcze raz albo użyj PIN-u' : 'Spróbuj jeszcze raz'}` : err.message || 'Nieprawidłowy PIN';
     if (/Nieprawidłowy PIN/.test(adminUnlockError)) adminPinTries((adminPinTries() || []).concat(Date.now()));
   } finally {
     if (useBiometric) adminBioBusy = false;
@@ -24875,7 +24895,7 @@ document.addEventListener('click', e => {
     if (adminMenuOpen) scrollToAdminPanel(40);
   } else if (action === 'admin-unlock-close') {
     adminUnlockOpen = false;
-    if (adminReturn && hasPin()) leaveAdminGate(); // rezygnacja też wraca tam, skąd admin przyszedł
+    if (adminReturn && !needsPinSetup()) leaveAdminGate(); // rezygnacja też wraca tam, skąd admin przyszedł
     else { adminReturn = null; render(); }
   } else if (action === 'admin-unlock-confirm') {
     void executeAdminUnlock(false);
@@ -25013,7 +25033,7 @@ function renderChangeGoogleModal() {
   if (!changeGoogleOpen) return '';
   const cloudUser = typeof BadmintonCloud !== 'undefined' ? BadmintonCloud.getUser() : null;
   const pinOn = hasPin();
-  const bioReady = pinOn && cloudUser && hasBiometricEnrolled(cloudUser.id);
+  const bioReady = cloudUser && hasBiometricEnrolled(cloudUser.id);
   const email = userSession.authEmail || cloudUser?.email || '';
   return `
     <div class="confirm-sheet" data-confirm="change-google">
@@ -25022,11 +25042,11 @@ function renderChangeGoogleModal() {
         <h3 class="confirm-sheet__title">Zmienić konto Google?</h3>
         ${email ? `<p class="confirm-sheet__hint">Teraz: <strong>${escAttr(email)}</strong></p>` : ''}
         <p class="confirm-sheet__hint">Wybierzesz inne konto Google. Twój profil, mecze i statystyki przejdą na nie bez zmian.</p>
-        ${pinOn ? renderPinInput('google-confirm-pin', 'PIN', 'off') : '<p class="confirm-sheet__warn">Najpierw ustaw PIN w karcie Bezpieczeństwo.</p>'}
+        ${pinOn ? renderPinInput('google-confirm-pin', 'PIN', 'off') : bioReady ? '' : NO_LOCK_NOTE}
         ${changeGoogleError ? `<p class="auth-screen__error">${escAttr(changeGoogleError)}</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="change-google-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>` : ''}
-          <button class="btn btn--primary btn--full" data-action="confirm-change-google" type="button" disabled${pinOn ? '' : ' hidden'}>Wybierz inne konto</button>
+          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="change-google-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>${pinInsteadLink()}` : ''}
+          <button class="btn btn--primary btn--full sheet-pin-only" data-action="confirm-change-google" type="button" disabled${pinOn ? '' : ' hidden'}>Wybierz inne konto</button>
           <button class="btn btn--outline btn--full" data-action="close-change-google" type="button">Anuluj</button>
         </div>
       </div>
@@ -25054,18 +25074,19 @@ function renderSecurityCard(cloudUser) {
   const bioAvailable = canUseBiometric() && !!cloudUser;
   const bioOn = bioAvailable && hasBiometricEnrolled(cloudUser.id);
   const email = userSession.authEmail || cloudUser?.email || '';
-  let pinBody = '';
-  if (!pinOn) {
-    pinBody = `
+  const secured = pinOn || bioOn;
+  const askPin = !pinOn && (pinSetupChosen || !secured && !bioAvailable);
+  const bioFirst = !secured && bioAvailable && !pinSetupChosen;
+  const pinBody = askPin ? `
       <div class="security-form__pair">
         ${renderPinInput('pin-setup-new', 'Nowy PIN')}
         ${renderPinInput('pin-setup-confirm', 'Powtórz')}
       </div>
       ${pinSetupError ? `<p class="auth-screen__error">${escAttr(pinSetupError)}</p>` : ''}
-      <button class="btn btn--secondary btn--full" data-action="confirm-pin-setup" type="button" disabled id="pin-setup-submit">Zapisz PIN</button>`;
-  }
+      <button class="btn btn--secondary btn--full" data-action="confirm-pin-setup" type="button" disabled id="pin-setup-submit">Zapisz PIN</button>
+      ${bioAvailable && !bioOn ? `<button class="security-form__link" data-action="security-want-bio" type="button">Wróć: ${BIOMETRIC_WORDS.title} zamiast PIN-u</button>` : ''}` : '';
   return `
-    <div class="profile-card security-card${pinOn ? '' : ' security-card--attention'}" id="pin-setup-banner">
+    <div class="profile-card security-card${secured ? '' : ' security-card--attention'}" id="pin-setup-banner">
       <h3 class="profile-card__title">Bezpieczeństwo</h3>
       ${provider === 'google' ? `
       <div class="security-row">
@@ -25076,16 +25097,13 @@ function renderSecurityCard(cloudUser) {
         </span>
         <button class="security-row__btn" data-action="open-change-google" type="button">Zmień</button>
       </div>` : ''}
-      <div class="security-row">
-        <span class="security-row__icon">${renderPinLockIcon(pinOn)}</span>
-        <span class="security-row__text">
-          <span class="security-row__title">PIN</span>
-          <span class="security-row__sub">${pinOn ? 'Ustawiony' : isAppAdmin() ? 'Ustaw — otwiera funkcje admina' : 'Ustaw — chroni zmianę konta Google'}</span>
-        </span>
-        ${pinOn ? '<button class="security-row__btn" data-action="security-pin-change" type="button">Zmień</button>' : ''}
-      </div>
-      ${pinBody ? `<div class="security-form">${pinBody}</div>` : ''}
-      ${bioAvailable ? `
+      ${bioFirst ? `
+      <div class="security-first">
+        <p class="security-first__text">${isAppAdmin() ? 'Zabezpiecz funkcje admina i zmianę konta.' : 'Zabezpiecz zmianę konta i swoje dane.'} Wystarczy jedno dotknięcie.</p>
+        <button class="btn btn--primary btn--full btn--biometric" data-action="register-biometric" type="button">${BIOMETRIC_ICON}<span>Włącz ${BIOMETRIC_WORDS.title === 'Odcisk palca' ? 'odcisk palca' : BIOMETRIC_WORDS.title}</span></button>
+        <button class="security-form__link" data-action="security-want-pin" type="button">Wolę PIN</button>
+      </div>` : ''}
+      ${bioAvailable && !bioFirst ? `
       <div class="security-row">
         <span class="security-row__icon security-row__icon--bio">${BIOMETRIC_ICON}</span>
         <span class="security-row__text">
@@ -25094,8 +25112,27 @@ function renderSecurityCard(cloudUser) {
         </span>
         ${renderUiSwitch({ on: bioOn, action: bioOn ? 'remove-biometric' : 'register-biometric', label: BIOMETRIC_WORDS.title })}
       </div>` : ''}
+      ${bioFirst ? '' : `
+      <div class="security-row">
+        <span class="security-row__icon">${renderPinLockIcon(secured)}</span>
+        <span class="security-row__text">
+          <span class="security-row__title">PIN</span>
+          <span class="security-row__sub security-row__sub--wrap">${pinOn ? 'Ustawiony' : bioOn ? 'Nie jest potrzebny. Przyda się, gdy zmienisz telefon' : isAppAdmin() ? 'Ustaw — otwiera funkcje admina' : 'Ustaw — chroni zmianę konta Google'}</span>
+        </span>
+        ${pinOn ? '<button class="security-row__btn" data-action="security-pin-change" type="button">Zmień</button>' : bioOn && !askPin ? '<button class="security-row__btn" data-action="security-want-pin" type="button">Ustaw</button>' : ''}
+      </div>`}
+      ${pinBody ? `<div class="security-form">${pinBody}</div>` : ''}
     </div>`;
 }
+let pinSetupChosen = false; // „Wolę PIN”
+document.addEventListener('click', e => {
+  const act = e.target.closest?.('[data-action="security-want-pin"], [data-action="security-want-bio"]')?.dataset.action;
+  if (!act) return;
+  pinSetupChosen = act === 'security-want-pin';
+  pinSetupError = '';
+  updateSecurityCardDOM();
+  if (pinSetupChosen) document.getElementById('pin-setup-new')?.focus({ preventScroll: true });
+});
 
 /** v355: zmiana PIN-u w osobnym oknie — najpierw obecny PIN, dopiero potem nowy. */
 function updateSecurityCardDOM() {
@@ -25215,8 +25252,8 @@ function renderDeleteTeamModal() {
         </label>
         ${deleteTeamError ? `<p class="auth-screen__error">${escAttr(deleteTeamError)}</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="delete-team-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>` : ''}
-          <button class="btn btn--danger btn--full" data-action="confirm-delete-team" type="button" disabled>Usuń drużynę</button>
+          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="delete-team-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>${pinInsteadLink()}` : ''}
+          <button class="btn btn--danger btn--full sheet-pin-only" data-action="confirm-delete-team" type="button" disabled>Usuń drużynę</button>
           <button class="btn btn--outline btn--full" data-action="close-delete-team" type="button">Anuluj</button>
         </div>
       </div>
@@ -25244,8 +25281,8 @@ function renderDeletePlayerModal() {
         </label>
         ${deletePlayerError ? `<p class="auth-screen__error">${escAttr(deletePlayerError)}</p>` : ''}
         <div class="confirm-sheet__actions">
-          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="delete-player-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>` : ''}
-          <button class="btn btn--danger btn--full" data-action="confirm-delete-player" type="button" disabled>${isGuest ? 'Usuń gościa' : 'Usuń zawodnika'}</button>
+          ${bioReady ? `<button class="btn btn--secondary btn--full btn--biometric" data-action="delete-player-biometric" type="button">${BIOMETRIC_ICON}<span>${BIOMETRIC_WORDS.confirm}</span></button>${pinInsteadLink()}` : ''}
+          <button class="btn btn--danger btn--full sheet-pin-only" data-action="confirm-delete-player" type="button" disabled>${isGuest ? 'Usuń gościa' : 'Usuń zawodnika'}</button>
           <button class="btn btn--outline btn--full" data-action="close-delete-player" type="button">Anuluj</button>
         </div>
       </div>
@@ -25306,6 +25343,34 @@ function updateDeletePlayerConfirmButton() {
   btn.disabled = !/^\d{4}$/.test(pin);
 }
 
+/** v363: pierwszy raz w aplikacji → krótki przewodnik po głównych funkcjach (po PIN-ie albo biometrii). */
+function startFirstTour() {
+  if (userSession.tourDoneAt) return false;
+  profileOpen = false;
+  currentTab = 'matches';
+  render();
+  setTimeout(() => { if (appTourStep < 0) startAppTour(); }, 450);
+  return true;
+}
+
+/**
+ * v492: iPhone po zalogowaniu wraca czasem prosto na ekran główny (logowanie Google otwiera się osobno i gubi znacznik),
+ * więc zabezpieczenie i samouczek pokazują się też wtedy: raz na otwarcie aplikacji, gdy nic innego się nie dzieje.
+ */
+let firstRunAsked = false;
+setInterval(() => {
+  if (!userSession.loggedIn || !hasAuthAccount() || userSession.playerId == null || authBootstrapPending || getSessionRole() !== 'player' || document.hidden) return;
+  if (appTourStep >= 0 || setPlayOpen || newMatchOpen || notifCenterOpen || passwordRecoveryOpen || shouldShowInviteOnboarding() || getPlayerLiveMatch(userSession.playerId)
+    || document.querySelector('.pick-dialog, #app-confirm, #app-alert, #bug-report-root, .confirm-sheet, .tap-confirm, #install-sheet')) return;
+  if (needsPinSetup()) {
+    if (firstRunAsked || profileOpen) return;
+    firstRunAsked = true;
+    pinSetupOpen = true;
+    profileOpen = true;
+    render();
+  } else if (!userSession.tourDoneAt && !profileOpen) startFirstTour();
+}, 2500);
+
 async function confirmPinSetup() {
   pinSetupError = '';
   const pin = document.getElementById('pin-setup-new')?.value || '';
@@ -25323,18 +25388,11 @@ async function confirmPinSetup() {
   try {
     await setUserPin(pin);
     pinSetupOpen = false;
+    pinSetupChosen = false;
     saveState();
     sfx('lock');
     showToast('PIN zapisany', 'success');
-    if (!userSession.tourDoneAt) {
-      // v363: pierwszy raz w aplikacji → krótki przewodnik po głównych funkcjach
-      profileOpen = false;
-      currentTab = 'stats';
-      render();
-      setTimeout(() => startAppTour(), 450);
-      return;
-    }
-    render();
+    if (!startFirstTour()) render();
   } catch (err) {
     pinSetupError = err.message || 'Nie udało się zapisać PIN';
     render();
@@ -26153,7 +26211,18 @@ function buildPendingInviteUrl() {
   return base;
 }
 
+/** v492: na telefonie gra się w zainstalowanej aplikacji. Nie dotyczy komputera, dodatkowego ekranu, telewizora, kibica i sędziego z linku. */
+const openedPlain = location.search.length < 2;
+function mustInstallFirst() {
+  if (!openedPlain || isStandaloneApp() || getMobileOs() === 'other' || isInviteInstallSkipped()) return false;
+  if (authBootstrapPending || passwordRecoveryOpen || typeof BadmintonCloud === 'undefined' || !BadmintonCloud.isConfigured()) return false;
+  if (getSessionRole() === 'spectator' || hasRefereeNamePending() || isWatchFlowActive() || isRefereeFlowActive()) return false;
+  if (window.BadmintonScreen?.active() || window.BadmintonScreen?.recentDev?.() || document.getElementById('screen-tv')) return false;
+  return !(userSession.loggedIn && getPlayerLiveMatch(userSession.playerId)); // nie w trakcie gry
+}
+
 function shouldShowInviteOnboarding() {
+  if (mustInstallFirst()) return true;
   if (userSession.loggedIn || passwordRecoveryOpen) return false;
   if (hasRefereeNamePending() || isWatchFlowActive() || isRefereeFlowActive()) return false;
   if (getSessionRole() === 'spectator') return false;
@@ -26186,6 +26255,11 @@ function renderInviteSteps(step) {
     </ol>`;
 }
 
+// v492: Safari: mały prostokąt z dwiema kreskami pod spodem (menu strony), trzy kropki i „dodaj”
+const onboardIcon = d => `<svg class="onboard__ios" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ONBOARD_ICON_PAGE_IOS = onboardIcon('<rect x="4" y="4" width="16" height="9" rx="2.4"/><path d="M4 17h16M4 21h10"/>');
+const ONBOARD_ICON_DOTS_IOS = onboardIcon('<circle cx="12" cy="12" r="10"/><path d="M7.6 12h.01M12 12h.01M16.4 12h.01" stroke-width="2.8"/>');
+const ONBOARD_ICON_ADD_IOS = onboardIcon('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/>');
 const ONBOARD_ICON_SHARE_IOS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>';
 
 /** Android: link, który system przekaże zainstalowanej aplikacji (WebAPK) zamiast zostać w Chrome. */
@@ -26218,11 +26292,11 @@ function renderInviteInstallStep({ sheet = false } = {}) {
   const os = getMobileOs();
   const skip = sheet
     ? '<button class="onboard__link" data-action="close-install-sheet" type="button">Nie teraz — zostań w przeglądarce</button>'
-    : '<button class="onboard__link" data-action="onboard-skip-install" type="button">Pomiń — zaloguj się w przeglądarce</button>';
-  if (inviteInstalledHere) {
+    : '<button class="onboard__link" data-action="onboard-skip-install" type="button">Nie da się zainstalować? Wejdź przez przeglądarkę</button>';
+  if (inviteInstalledHere || isAppMarkedInstalled() && !deferredInstallPrompt) {
     return `
       <h1 class="onboard__title">Zainstalowano!</h1>
-      <p class="onboard__text">${sheet ? 'Od teraz otwieraj aplikację z ekranu głównego.' : 'Teraz zaloguj się już w aplikacji.'}</p>
+      <p class="onboard__text">${sheet || userSession.loggedIn ? 'Od teraz otwieraj aplikację z ekranu głównego.' : 'Teraz zaloguj się już w aplikacji.'}</p>
       ${os === 'android' ? `<a class="btn btn--primary btn--full onboard__cta" href="${escAttr(buildOpenInstalledAppIntent())}">Otwórz aplikację</a>
       <p class="onboard__hint">Nie otwiera się? Znajdziesz ją na ekranie głównym telefonu.</p>` : `<p class="onboard__hint">Znajdziesz ją na ekranie głównym telefonu.</p>`}
       ${skip}`;
@@ -26235,13 +26309,18 @@ function renderInviteInstallStep({ sheet = false } = {}) {
       ${skip}`;
   }
   const lead = `<p class="onboard__text">${APP_NAME} pojawi się na ekranie głównym telefonu jak zwykła aplikacja — bez przeglądarki.</p>`;
+  const chromeIos = /CriOS|FxiOS|EdgiOS/i.test(navigator.userAgent);
   const steps = os === 'ios'
-    ? [`Dotknij ${ONBOARD_ICON_SHARE_IOS} <b>Udostępnij</b>`, 'Wybierz <b>Do ekranu początkowego</b>', `Otwórz <b>${APP_NAME}</b> z ekranu`]
+    ? [chromeIos ? `Dotknij ${ONBOARD_ICON_SHARE_IOS} w pasku adresu` : `Dotknij ${ONBOARD_ICON_PAGE_IOS} po lewej stronie paska adresu albo ${ONBOARD_ICON_DOTS_IOS} po prawej`,
+      ...(chromeIos ? [] : [`Wybierz ${ONBOARD_ICON_SHARE_IOS} <b>Udostępnij</b>`]),
+      `Przewiń w dół i wybierz ${ONBOARD_ICON_ADD_IOS} <b>Do ekranu początkowego</b>`,
+      'Dotknij <b>Dodaj</b> w rogu',
+      `Otwórz <b>${APP_NAME}</b> z ekranu telefonu`]
     : ['Dotknij <b>⋮</b> u góry', 'Wybierz <b>Zainstaluj aplikację</b> lub <b>Dodaj do ekranu głównego</b>', `Otwórz <b>${APP_NAME}</b> z ekranu`];
   return `
     <h1 class="onboard__title">Zainstaluj aplikację</h1>
     ${lead}
-    <ol class="onboard__howto">${steps.map(t => `<li><span>${t}</span></li>`).join('')}</ol>
+    <ol class="onboard__howto${os === 'ios' ? ' onboard__howto--ios' : ''}">${steps.map(t => `<li><span>${t}</span></li>`).join('')}</ol>
     ${skip}`;
 }
 
@@ -26268,11 +26347,11 @@ function renderInviteOnboarding() {
     <div class="onboard">
       <header class="onboard__head">
         <img class="onboard__logo" src="${LOGO_HERO}" width="52" height="52" alt="" decoding="async">
-        <p class="onboard__invite">${inviteOnboardingHeadline(ctx)}</p>
+        <p class="onboard__invite">${ctx ? inviteOnboardingHeadline(ctx) : 'Badminton App działa jako aplikacja na telefonie'}</p>
       </header>
-      ${renderInviteSteps(step)}
+      ${userSession.loggedIn ? '' : renderInviteSteps(step)}
       <section class="onboard__card">${body}</section>
-      <button class="onboard__spectator" data-action="choose-role-spectator" type="button">Tylko popatrz jako kibic</button>
+      ${userSession.loggedIn ? '' : '<button class="onboard__spectator" data-action="choose-role-spectator" type="button">Tylko popatrz jako kibic</button>'}
     </div>`;
 }
 
@@ -26370,6 +26449,7 @@ function render() {
   clearStuckOverlays();
   queueMicrotask(startMatchViewAtTop); // po narysowaniu ekranu
   queueMicrotask(returnAfterModeSwitch);
+  queueMicrotask(() => { if (!document.querySelector('.confirm-sheet')) document.body.classList.remove('sheet-pin'); });
   if (!isAppAdmin()) adminPanelUnlocked = false;
   syncAdminRing();
   if (!profileOpen || !adminPanelUnlocked) testSheetOpen = false;
@@ -26660,26 +26740,7 @@ const APP_TOUR_STEPS = [
   {
     welcome: true,
     title: 'Witaj w lidze!',
-    text: 'Poznaj aplikację krok po kroku. Dotykaj podświetlonych miejsc, wchodź do środka i sprawdzaj — dymek podpowie, co widzisz.',
-  },
-  {
-    target: '#profile-btn',
-    title: 'Twój profil',
-    text: 'Zdjęcie, imię, bezpieczeństwo, powiadomienia i dźwięki. Dotknij, żeby zajrzeć.',
-    inside: () => {
-      const pink = document.querySelector('.personal-notify')?.getBoundingClientRect();
-      return pink && pink.top < window.innerHeight * 0.6 ? 'W tej różowej karcie wybierzesz bliskich, którzy dowiedzą się, jak Ci poszło, albo wyślesz im link do założenia konta.'
-        : 'U góry głośniczek ustawia dźwięki i wibracje, a robaczek zgłasza błąd. Przewiń w dół: znajdziesz tam zdjęcie, PIN, powiadomienia na urządzenie i różową kartę dla bliskich.';
-    },
-  },
-  {
-    target: '.bottom-nav__item[data-tab="stats"]',
-    title: 'Statystyki',
-    text: 'Rankingi, konfrontacje i liczby z całej ligi. Dotknij, żeby zajrzeć.',
-    inside: () => (statsSubView === 'global' ? 'Liczby całej ligi. Kafelek „Zawodników” przenosi do listy graczy, a na górze zmienisz singiel, debel i sezon.'
-      : statsSubView === 'players' ? 'Trzy pierwsze miejsca mają złotą, srebrną i brązową obwódkę. Dotknij zawodnika, żeby zobaczyć jego profil.'
-      : statsSubView === 'h2h' ? 'Wybierz dwie osoby albo dwie drużyny i sprawdź, kto częściej wygrywa.'
-      : 'Wejdź w dowolną kartę: globalne, rankingi albo konfrontację. Ostatniego dnia miesiąca dostaniesz też jego podsumowanie.'),
+    text: 'Poznaj aplikację krok po kroku. Dotykaj miejsc z zieloną ramką i strzałką, a dymek podpowie, co widzisz.',
   },
   {
     target: '.bottom-nav__item[data-tab="matches"]',
@@ -26712,6 +26773,37 @@ const APP_TOUR_STEPS = [
     inside: () => (window.BadmintonPilot?.cardOpen() ? 'Klamra ze strzałkami zamienia dwa guziki miejscami. Zegarek połączysz w meczu, taką samą ikonką u góry.' : 'Dotknij „Smartwatch jako pilot”, żeby rozwinąć.'),
   },
   {
+    cast: true,
+    title: 'Dodatkowy ekran',
+    text: 'Pokaż czas i punkty na tablecie, telewizorze albo drugim telefonie. W meczu dotknij tej ikonki u góry i zeskanuj kod.',
+  },
+  {
+    target: '#notif-center-btn',
+    title: 'Powiadomienia',
+    text: 'Zaproszenia, wyniki, osiągnięcia i awanse. Dotknij, żeby zajrzeć.',
+    inside: () => (notifListSelectMode ? 'Dotykaj kolejnych powiadomień, a na dole wybierz: koperta zmienia przeczytane na nowe i odwrotnie, kosz usuwa.'
+      : 'Złote to sukcesy, różowe są od bliskich — odpowiesz im reakcją. Przesuń powiadomienie w bok, żeby je usunąć, albo przytrzymaj, żeby zaznaczyć kilka.'),
+  },
+  {
+    target: '#profile-btn',
+    title: 'Twój profil',
+    text: 'Zdjęcie, imię, bezpieczeństwo, powiadomienia i dźwięki. Dotknij, żeby zajrzeć.',
+    inside: () => {
+      const pink = document.querySelector('.personal-notify')?.getBoundingClientRect();
+      return pink && pink.top < window.innerHeight * 0.6 ? 'W tej różowej karcie wybierzesz bliskich, którzy dowiedzą się, jak Ci poszło, albo wyślesz im link do założenia konta.'
+        : 'U góry głośniczek ustawia dźwięki i wibracje, a robaczek zgłasza błąd. Przewiń w dół: znajdziesz tam zdjęcie, PIN, powiadomienia na urządzenie i różową kartę dla bliskich.';
+    },
+  },
+  {
+    target: '.bottom-nav__item[data-tab="stats"]',
+    title: 'Statystyki',
+    text: 'Rankingi, konfrontacje i liczby z całej ligi. Dotknij, żeby zajrzeć.',
+    inside: () => (statsSubView === 'global' ? 'Liczby całej ligi. Kafelek „Zawodników” przenosi do listy graczy, a na górze zmienisz singiel, debel i sezon.'
+      : statsSubView === 'players' ? 'Trzy pierwsze miejsca mają złotą, srebrną i brązową obwódkę. Dotknij zawodnika, żeby zobaczyć jego profil.'
+      : statsSubView === 'h2h' ? 'Wybierz dwie osoby albo dwie drużyny i sprawdź, kto częściej wygrywa.'
+      : 'Wejdź w dowolną kartę: globalne, rankingi albo konfrontację. Ostatniego dnia miesiąca dostaniesz też jego podsumowanie.'),
+  },
+  {
     target: '.bottom-nav__item[data-tab="players"]',
     title: 'Zawodnicy i drużyny',
     text: 'Gracze, goście i pary deblowe. Dotknij, żeby zajrzeć.',
@@ -26734,13 +26826,6 @@ const APP_TOUR_STEPS = [
     text: 'Tu czekają Twoje zrzuty. Dotknij, żeby je zobaczyć.',
     inside: () => (shotSelectMode ? 'Zaznaczone mają zieloną obwódkę. Dotykaj kolejnych, a potem zapisz je w galerii telefonu, udostępnij albo usuń.'
       : 'Dotknij zdjęcia, żeby je powiększyć, albo przytrzymaj, żeby zaznaczyć kilka naraz.'),
-  },
-  {
-    target: '#notif-center-btn',
-    title: 'Powiadomienia',
-    text: 'Zaproszenia, wyniki, osiągnięcia i awanse. Dotknij, żeby zajrzeć.',
-    inside: () => (notifListSelectMode ? 'Dotykaj kolejnych powiadomień, a na dole wybierz: koperta zmienia przeczytane na nowe i odwrotnie, kosz usuwa.'
-      : 'Złote to sukcesy, różowe są od bliskich — odpowiesz im reakcją. Przesuń powiadomienie w bok, żeby je usunąć, albo przytrzymaj, żeby zaznaczyć kilka.'),
   },
   {
     target: '#pwa-install',
@@ -26998,17 +27083,17 @@ function renderAppTour() {
         <div class="app-tour__dots">${dots}</div>
         <div class="app-tour__btns">
           ${appTourStep > 0 || appTourInside ? '<button class="btn btn--outline app-tour__btn" data-tour="back" type="button">Wstecz</button>' : ''}
-          ${mustEnter ? '<span class="app-tour__tap">Dotknij podświetlonego miejsca</span>' : `<button class="btn btn--primary app-tour__btn${wait ? ' app-tour__btn--later' : ''}"${wait ? ` style="animation-delay:${wait}ms"` : ''} data-tour="next" type="button">${last ? 'Gotowe' : 'Dalej'}</button>`}
+          ${mustEnter ? '<span class="app-tour__tap">Dotknij ramki</span>' : `<button class="btn btn--primary app-tour__btn${wait ? ' app-tour__btn--later' : ''}"${wait ? ` style="animation-delay:${wait}ms"` : ''} data-tour="next" type="button">${last ? 'Gotowe' : 'Dalej'}</button>`}
         </div>
       </div>`;
   const text = appTourInside ? getTourInsideText(step) + (last ? APP_TOUR_END : '') : step.text;
   const fold = appTourInside ? `<button class="app-tour__fold" data-tour="fold" type="button" aria-label="${appTourSmall ? 'Rozwiń dymek' : 'Zwiń dymek'}" aria-expanded="${!appTourSmall}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${appTourSmall ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}"/></svg></button>` : '';
   root.innerHTML = `
     ${appTourInside ? '' : `<div class="app-tour__shade${visible ? ' app-tour__shade--clear' : ''}"></div>`}
-    ${visible ? `<button class="app-tour__spot" data-tour="open" type="button" aria-label="Otwórz: ${escAttr(step.title)}"></button>` : ''}
+    ${visible ? `<button class="app-tour__spot" data-tour="open" type="button" aria-label="Otwórz: ${escAttr(step.title)}"><i class="app-tour__ring"></i><i class="app-tour__hand"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21L4 11h5V3h6v8h5z"/></svg></i></button>` : ''}
     <div class="app-tour__card${step.welcome ? ' app-tour__card--welcome' : ''}" role="dialog" aria-live="polite" aria-label="${escAttr(step.title)}">
       ${step.welcome ? '<span class="app-tour__hello" aria-hidden="true">🏸</span>' : ''}
-      ${step.band ? `<span class="app-tour__shuttle app-tour__band">${window.BadmintonPilot?.icon || ''}</span>` : ''}${step.shuttle ? `<span class="app-tour__shuttle app-tour__shuttle--mark">${renderShuttleIcon(34, 'shuttle-icon')}</span>` : ''}
+      ${step.band ? `<span class="app-tour__shuttle app-tour__band">${window.BadmintonPilot?.icon || ''}</span>` : ''}${step.cast ? `<span class="app-tour__shuttle app-tour__cast">${window.BadmintonScreen?.icon || ''}</span>` : ''}${step.shuttle ? `<span class="app-tour__shuttle app-tour__shuttle--mark">${renderShuttleIcon(34, 'shuttle-icon')}</span>` : ''}
       ${step.welcome ? '' : `<button class="app-tour__close" data-tour="skip" type="button" aria-label="Zamknij samouczek">${CLOSE_ICON.replace('width="22" height="22"', 'width="19" height="19"')}</button>`}
       ${fold}
       <p class="app-tour__title">${escAttr(step.title)}</p>
@@ -27070,9 +27155,10 @@ function positionAppTour() {
   spot.style.top = `${r.top - pad}px`;
   spot.style.width = `${r.width + pad * 2}px`;
   spot.style.height = `${r.height + pad * 2}px`;
+  spot.classList.toggle('app-tour__spot--up', r.top < vh / 2); // strzałka z tej strony, gdzie jest miejsce i nie ma dymka
   const ch = card.offsetHeight;
-  const below = r.bottom + pad + 12;
-  const above = r.top - pad - 12 - ch;
+  const below = r.bottom + pad + 54;
+  const above = r.top - pad - 54 - ch;
   const top = below + ch <= vh - 8 ? below : Math.max(8, above);
   if (isLandLayout() && r.right < 140) { // cel w pasku z lewej: dymek obok, a nie na nim
     card.style.left = `${r.right + pad + 14}px`;
@@ -28424,10 +28510,13 @@ async function onContentClick(e) {
     if (!user) return;
     registerDeviceBiometric(user)
       .then(() => {
+        pinSetupOpen = false;
+        pinSetupChosen = false;
+        sfx('lock');
         showToast(`${BIOMETRIC_WORDS.title}: włączono`, 'success');
-        updateSecurityCardDOM();
+        if (!startFirstTour()) updateSecurityCardDOM();
       })
-      .catch(err => showToast(err.message || 'Nie udało się włączyć biometrii', 'error'));
+      .catch(() => showToast(`Nie udało się włączyć: ${BIOMETRIC_WORDS.title}. Spróbuj jeszcze raz albo wybierz PIN`, 'warn'));
     return;
   }
 

@@ -11460,3 +11460,30 @@ html.screen .set-detail-glass .set-detail__next-row .set-detail__back { font-siz
 .avatar-xs, .avatar-sm, .avatar-md, .avatar-frame.avatar-xs, .avatar-frame.avatar-sm, .avatar-frame.avatar-md { border-width: 1px; }
 .avatar-lg, .avatar-frame.avatar-lg { border-width: 1.5px; }
 :is(.match-board, .set-play__side, .serve-picker__choice, .set-detail-face, .top-bar__avatar) :is(.avatar-xs, .avatar-sm, .avatar-md) { border-width: 1px; }
+
+/* v492: biometria najpierw */
+body:not(.sheet-pin) .confirm-sheet:has(.btn--biometric) :is(.sheet-pin-only, .confirm-sheet__field:has(.pin-input)), body.sheet-pin .sheet-pin-link { display: none; }
+.confirm-sheet:has(.sheet-pin-only) .btn--biometric, .security-first .btn--biometric { min-height: 60px; font-size: 1.05rem; }
+.confirm-sheet:has(.sheet-pin-only) .btn--biometric { border-color: var(--accent); }
+.sheet-pin-link { align-self: center; min-height: 40px; }
+.security-first { display: grid; gap: 10px; padding: 6px 0 2px; }
+.security-first__text { margin: 0; color: var(--text-secondary); font-size: .92rem; line-height: 1.45; }
+.security-first .security-form__link { min-height: 40px; justify-self: center; }
+/* v492: instalacja na iPhonie */
+.onboard__howto svg.onboard__ios, .onboard__howto--ios svg { width: 26px; height: 26px; margin: 0 2px; vertical-align: -7px; }
+.onboard__howto--ios li { line-height: 1.65; }
+/* v492: wyraźniejsze miejsce do dotknięcia w samouczku */
+.app-tour__spot { box-shadow: 0 0 0 9999px rgba(0, 0, 0, .78), 0 0 0 3px var(--accent), 0 0 26px 8px rgba(61, 214, 140, .55); animation: none; }
+.app-tour__ring { position: absolute; inset: -3px; border: 3px solid var(--accent); border-radius: 17px; pointer-events: none; animation: app-tour-ring 1.5s ease-out infinite; }
+.app-tour__hand { position: absolute; left: 50%; bottom: 100%; width: 34px; height: 34px; margin: 0 0 8px -17px; color: var(--accent); pointer-events: none; animation: app-tour-hand .9s ease-in-out infinite alternate; }
+.app-tour__hand svg { width: 100%; height: 100%; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .8)); }
+.app-tour__spot--up .app-tour__hand { bottom: auto; top: 100%; margin: 8px 0 0 -17px; }
+.app-tour__spot--up .app-tour__hand svg { transform: rotate(180deg); }
+.app-tour__cast { display: grid; place-items: center; width: 58px; height: 58px; margin-left: auto; margin-right: auto; border: 2px solid var(--accent); border-radius: 16px; color: var(--accent); background: #101820; }
+.app-tour__cast svg { width: 32px; height: 32px; }
+@keyframes app-tour-ring { from { transform: scale(1); opacity: 1; } to { transform: scale(1.35, 1.5); opacity: 0; } }
+@keyframes app-tour-hand { from { translate: 0 -5px; } to { translate: 0 5px; } }
+@media (prefers-reduced-motion: reduce) { .app-tour__ring, .app-tour__hand { animation: none; } }
+.app-tour__dots { gap: 4px; }
+.app-tour__dot { width: 5px; height: 5px; }
+.app-tour__tap { white-space: nowrap; }
