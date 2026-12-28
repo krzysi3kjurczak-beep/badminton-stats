@@ -10878,7 +10878,9 @@ html.screen .roster-rotation-layer { padding: 10px !important; }
 .roster-rotation-layer .team-card__new-label { display: none; }
 .roster-rotation-layer .team-card { padding: 10px 12px; margin-bottom: 10px; }
 .roster-rotation-layer .new-match__team-title { margin-bottom: 6px; }
-.roster-rotation-layer #roster-rotation-submit { position: sticky; bottom: 0; z-index: 5; margin-top: 10px; box-shadow: 0 -10px 18px 6px rgba(15, 20, 25, .75); }
+.rotation-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: stretch; gap: 8px; margin-top: 10px; border-radius: 14px; background: var(--bg-base); box-shadow: 0 0 0 6px var(--bg-base), 0 -10px 18px 10px rgba(15, 20, 25, .75); }
+.rotation-bar[hidden] { display: none; }
+.rotation-bar #roster-rotation-submit { flex: 1 1 auto; width: auto; min-width: 0; margin: 0; }
 html.screen .roster-rotation-layer .team-card__new { display: none; }
 html.screen:has(.roster-rotation-layer) .screen-bar { display: none; }
 .land .new-match-glass#roster-rotation-glass { columns: auto; max-width: 900px; }
@@ -11422,7 +11424,7 @@ html.screen .set-detail-glass .set-detail__bars .info-stat__val { font-size: 1.5
 .lineup-head__back { padding: 4px 0; }
 .lineup-head { gap: 8px; }
 .lineup-head__icon { flex: none; display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; padding: 0; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg-elevated); color: var(--text-secondary); cursor: pointer; }
-.lineup-head__icon:last-child { border-color: var(--accent); color: var(--accent); }
+.lineup-head__icon[data-action="rotation-next"] { border-color: var(--accent); color: var(--accent); }
 .lineup-head__icon:active { background: rgba(255, 255, 255, .08); }
 .lineup-tip { margin: 0 0 10px; color: var(--text-secondary); font-size: .9rem; }
 .lineup-rest__who--tap { min-height: 44px; padding: 5px 12px 5px 6px; border: 1px solid rgba(255, 146, 72, .45); border-radius: 999px; background: none; color: inherit; font: inherit; cursor: pointer; }

@@ -9847,6 +9847,9 @@ function openRosterRotationForMatch(m) {
   return true;
 }
 
+/** v503: miotełka, następna propozycja i „Gramy!” na jednym pasku, który zostaje na dole przy przewijaniu. */
+const rotationBarOn = draft => getDrawPool(draft).length >= 4 && draftShowsLineup(draft);
+
 function renderRosterRotationForm(m) {
   const draft = rosterRotationDraft;
   if (!draft || Number(rosterRotationSourceMatchId) !== Number(m.id)) return '';
@@ -9857,7 +9860,11 @@ function renderRosterRotationForm(m) {
           <button class="match-info-glass__close" data-action="close-roster-rotation" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <h2 class="new-match__title">Zmiana składów</h2>
           <div id="roster-rotation-players">${renderNewMatchPlayersSection(draft)}</div>
-          <button class="btn btn--primary btn--full new-match__submit" id="roster-rotation-submit" data-action="create-roster-rotation" type="button"${draftSubmitAttrs(draft)}>Gramy!</button>
+          <div class="rotation-bar" id="rotation-bar"${rotationBarOn(draft) ? '' : ' hidden'}>
+            <button type="button" class="lineup-head__icon" data-action="rotation-clear" aria-label="Wyczyść składy">${BROOM_ICON}</button>
+            <button type="button" class="lineup-head__icon" data-action="rotation-next" aria-label="Następna propozycja">${NEXT_LINEUP_ICON}</button>
+            <button class="btn btn--primary btn--full new-match__submit" id="roster-rotation-submit" data-action="create-roster-rotation" type="button"${draftSubmitAttrs(draft)}>Gramy!</button>
+          </div>
         </div>
       </div>
     </div>`;
@@ -10628,6 +10635,7 @@ function syncMatchSubmitVisibility() {
   if (rr && rosterRotationDraft) {
     rr.hidden = !draftShowsLineup(rosterRotationDraft);
     rr.disabled = !draftLineupReady(rosterRotationDraft);
+    document.getElementById('rotation-bar').hidden = !rotationBarOn(rosterRotationDraft);
   }
 }
 
@@ -10660,9 +10668,7 @@ function renderNewMatchPlayersSection(draft) {
       const from = lineupSource(draft);
       const title = from === 'own' ? 'Twój wybór' : draft.rankN ? `Propozycja ${draft.rankN + 1}` : 'Proponowane składy';
       return `${renderPresentPicker(draft)}${ok && showTeams ? `
-        <div class="lineup-head"><div class="lineup-head__text"><strong>${title}</strong>${from === 'suggested' && !draft.rankN ? '' : '<button type="button" class="lineup-head__back" data-action="lineup-suggest">Wróć do najlepszej</button>'}</div>
-          <button type="button" class="lineup-head__icon" data-action="rotation-clear" aria-label="Wyczyść składy">${BROOM_ICON}</button>
-          <button type="button" class="lineup-head__icon" data-action="rotation-next" aria-label="Następna propozycja">${NEXT_LINEUP_ICON}</button></div>
+        <div class="lineup-head"><div class="lineup-head__text"><strong>${title}</strong>${from === 'suggested' && !draft.rankN ? '' : '<button type="button" class="lineup-head__back" data-action="lineup-suggest">Wróć do najlepszej</button>'}</div></div>
         ${lineupTipSeen() ? '' : '<p class="lineup-tip">Dotknij osoby, żeby ją zamienić.</p>'}
         ${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}${renderLineupRest(draft)}` : ''}`;
     }
