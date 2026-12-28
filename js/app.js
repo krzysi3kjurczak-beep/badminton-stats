@@ -16378,7 +16378,8 @@ function renderMatchInviteRow(m) {
     && !hasActiveReferee(m) && isMatchLiveActive(m) && !hasFreshRefereeRequest(m);
   const showRefereeRequest = canRequestRef;
   const fanBtn = active ? window.BadmintonFan?.button(m) || '' : ''; // v494
-  if (!showWatch && !showRefereeInvite && !adminRefInvite && !showRefereeRequest && !fanBtn) return '';
+  const tvBtn = active ? window.BadmintonFan?.tvButton() || '' : ''; // v498: adres i kod dla telewizora kibica
+  if (!showWatch && !showRefereeInvite && !adminRefInvite && !showRefereeRequest && !fanBtn && !tvBtn) return '';
 
   // v425: górny rząd = kibicowanie / zaproszenie grającego / „Sędziuj”; fioletowe zaproszenie admina zawsze niżej,
   // wyśrodkowane, szerokości jednego przycisku z górnego rzędu
@@ -16391,7 +16392,7 @@ function renderMatchInviteRow(m) {
       </button>` : '';
 
   return `
-    <div class="match-invite-row${rowCls}${adminRefInvite ? ' match-invite-row--with-admin' : ''}">
+    <div class="match-invite-row${tvBtn ? ' match-invite-row--tv' : ''}${rowCls}${adminRefInvite ? ' match-invite-row--with-admin' : ''}">
       ${fanBtn}
       ${showWatch ? `
       <button class="match-invite-row__btn match-invite-row__btn--watch" data-action="share-watch-invite" type="button">
@@ -16408,7 +16409,7 @@ function renderMatchInviteRow(m) {
         ${WHISTLE_ICON}
         ${canRefereeWithoutConsent(m) ? 'Sędziuj' : 'Poproś o sędziowanie'}
       </button>` : ''}
-      ${adminBtn}
+      ${adminBtn}${tvBtn}
     </div>`;
 }
 
@@ -20292,7 +20293,7 @@ function renderWelcomeScreen({ fromSpectator = false } = {}) {
           <button class="welcome-role-card" data-action="choose-role-spectator" type="button">
             <span class="welcome-role-card__icon welcome-role-card__icon--spectator">${WELCOME_ICON_SPECTATOR}</span>
             <span class="welcome-role-card__text">
-              <span class="welcome-role-card__title">Obserwuj jako kibic</span>
+              <span class="welcome-role-card__title">Poznaj jako obserwator</span>
               <span class="welcome-role-card__desc">Wyniki i statystyki bez logowania.</span>
             </span>
             ${WELCOME_CHEVRON}
@@ -26440,7 +26441,7 @@ function renderInviteOnboarding() {
       </header>
       ${userSession.loggedIn ? '' : renderInviteSteps(step)}
       <section class="onboard__card">${body}</section>
-      ${userSession.loggedIn ? '' : '<button class="onboard__spectator" data-action="choose-role-spectator" type="button">Tylko popatrz jako kibic</button>'}
+      ${userSession.loggedIn ? '' : '<button class="onboard__spectator" data-action="choose-role-spectator" type="button">Poznaj jako obserwator</button>'}
     </div>`;
 }
 

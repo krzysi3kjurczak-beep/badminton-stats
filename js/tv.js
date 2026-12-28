@@ -139,7 +139,7 @@
   }
 
   /* ---------- pilot: strzałki, OK, „Wstecz” ---------- */
-  const LAYERS = ['.tap-confirm', '#app-alert', '#app-confirm', '#screen-tv', '#fan-who', '#fan-tv', '#score-pick', '.pick-dialog', '#court-alarm', '.roster-rotation-layer', '.serve-picker-layer', '.match-info-layer', '.overlay-layer'];
+  const LAYERS = ['.tap-confirm', '#app-alert', '#app-confirm', '#screen-tv', '#fan-who', '#fan-send', '#fan-tv', '#score-pick', '.pick-dialog', '#court-alarm', '.roster-rotation-layer', '.serve-picker-layer', '.match-info-layer', '.overlay-layer'];
   const DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   const BACK_KEYS = new Set(['Escape', 'GoBack', 'BrowserBack', 'XF86Back']);
   const CANCEL = '[data-action="app-confirm-cancel"], [data-action="app-alert-ok"], [data-action="score-pick-close"], [data-action="close-match-info"], [data-action="cancel-serve-picker"], .set-detail__back, [data-action="close-roster-rotation"]';

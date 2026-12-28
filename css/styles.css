@@ -11521,7 +11521,7 @@ body:not(.sheet-pin) .confirm-sheet:has(.btn--biometric) :is(.sheet-pin-only, .c
 @keyframes fan-row { from { opacity: 0; transform: translateY(12px) scale(.92); } }
 html.fan-on .match-page { padding-bottom: 96px; }
 .land .fan-bar { left: auto; right: 14px; bottom: 12px; margin: 0; align-items: flex-end; width: min(400px, 60vw); }
-html.fan-link :is(.bottom-nav, .match-page__top, .match-invite-row, .fab-anchor, .match-series-strip__edit) { display: none !important; }
+html.fan-link :is(.bottom-nav, .match-page__top, .match-invite-row__btn:not(.match-invite-row__btn--tv), .fab-anchor, .match-series-strip__edit) { display: none !important; }
 html.fan-link { --nav-height: 0px; }
 #fan-float { position: fixed; inset: 0; z-index: 100000; pointer-events: none; overflow: hidden; }
 .fan-float__sky span { position: absolute; bottom: -8%; font-size: calc(2.3rem * var(--s, 1)); line-height: 1; opacity: 0; animation: fan-up 2.4s cubic-bezier(.25, .6, .45, 1) both; will-change: transform; }
@@ -11625,3 +11625,19 @@ html.screen .match-hero__warm strong { font-size: clamp(1.2rem, calc(6vmin / var
 .fan-who .btn:focus-visible, .tv-keys .fan-who .btn:focus { outline: 4px solid #fff; outline-offset: 3px; }
 @media (min-width: 900px) and (min-height: 560px) { .fan-who__in { zoom: 1.35; } }
 @media (min-width: 1700px) { .fan-who__in { zoom: 2; } }
+
+/* v498: mecz na telewizorze kibica */
+.match-invite-row--tv { flex-wrap: wrap; }
+.match-invite-row--three > .match-invite-row__btn:nth-child(3) { flex-basis: 100%; }
+.match-invite-row > .match-invite-row__btn--tv { flex: 1 0 100%; max-width: none; min-height: 40px; padding: 6px 10px; border-color: transparent; background: none; color: var(--text-secondary); box-shadow: none; }
+.match-invite-row__btn--tv svg { flex: none; width: 20px; height: 20px; }
+.tv-help__url--big { font-size: 1.3rem; text-align: center; }
+.tv-help .screen-share__copy { justify-self: center; }
+#fan-tv { align-content: center; }
+.fan-tv__qr { display: grid; justify-items: center; gap: 2vmin; }
+.fan-tv__code { box-sizing: border-box; width: 34vmin; height: 34vmin; padding: 1.8vmin; border-radius: 3vmin; background: #fff; }
+.fan-tv__code svg { display: block; width: 100%; height: 100%; }
+.fan-tv .fan-tv__qr p { margin: 0; font-size: clamp(.95rem, 2.9vmin, 1.9rem); }
+@media (orientation: landscape) { #fan-tv:has(.fan-tv__qr) { grid-template-columns: minmax(0, 1fr) auto; gap: 5vmin; } #fan-tv:has(.fan-tv__qr) .fan-tv__match { padding: 2.6vmin 1.6vmin; gap: 1.6vmin; } }
+@media (orientation: portrait) { #fan-tv { gap: 4vmin; } }
+#fan-send .btn { margin-top: 20px; }

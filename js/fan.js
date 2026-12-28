@@ -168,9 +168,10 @@
   const ICON = line('<path d="M6 21V3.5M6 4.5l13 4.6L6 13.8"/>'); // chorągiewka: kibicowanie
   const SMILE = line('<circle cx="12" cy="12" r="9"/><path d="M8 14.2a4.8 4.8 0 008 0M9 9.4h.01M15 9.4h.01"/>'); // buźka: reakcje
   const SOUND = on => line(`<path d="M11 5L6 9H3v6h3l5 4z"/>${on ? '<path d="M15.5 8.5a5 5 0 010 7M18.6 5.4a9 9 0 010 13.2"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'}`);
+  const TVICON = line('<rect x="2" y="4.5" width="20" height="13" rx="2"/><path d="M8 21h8"/>');
   const PEN = line('<path d="M4 20h4L19 9l-4-4L4 16z"/>');
   let open = false, openedAt = 0, key = '';
-  const busy = () => !!document.querySelector('#app-confirm, #app-alert, #app-tour, .serve-watch, .pick-dialog, #install-sheet, .confirm-sheet, #fan-invite, #fan-who, #fan-tv, #screen-gone') || profileOpen || notifCenterOpen || rolePickerOpen || matchInfoOpen;
+  const busy = () => !!document.querySelector('#app-confirm, #app-alert, #app-tour, .serve-watch, .pick-dialog, #install-sheet, .confirm-sheet, #fan-invite, #fan-who, #fan-send, #fan-tv, #screen-gone') || profileOpen || notifCenterOpen || rolePickerOpen || matchInfoOpen;
   function paint() {
     if (!ready()) return;
     const m = current(), fan = !!m && isFan(m) && currentTab === 'matches' && !openPlayerId;
@@ -189,7 +190,7 @@
       key = '';
     }
     bar.hidden = busy();
-    const named = !userSession.loggedIn, tv = !!window.BadmintonScreen?.active(), now = [live, open, soundOn(), named && myName(), tv].join('|');
+    const named = !userSession.loggedIn, tv = !!window.BadmintonScreen?.active(), cast = !tv && setPlayOpen, now = [live, open, soundOn(), named && myName(), tv, cast].join('|');
     if (now === key) return;
     key = now;
     const at = bar.contains(document.activeElement) ? document.activeElement.dataset.fan || 'open' : '';
@@ -199,7 +200,7 @@
         : `<div class="fan-bar__foot">
           <button type="button" class="fan-bar__side" data-fan="sound" aria-pressed="${soundOn()}" aria-label="Dźwięki meczu: ${soundOn() ? 'włączone' : 'wyłączone'}">${SOUND(soundOn())}</button>
           <button type="button" class="fan-bar__main" data-fan="open" aria-expanded="false">${SMILE}<span>Zareaguj</span></button>
-          ${named ? `<button type="button" class="fan-bar__side" data-fan="name" aria-label="Twoje imię: ${escAttr(myName() || 'brak')}">${PEN}</button>` : ''}
+          ${named ? `<button type="button" class="fan-bar__side" data-fan="name" aria-label="Twoje imię: ${escAttr(myName() || 'brak')}">${PEN}</button>` : ''}${cast ? `<button type="button" class="fan-bar__side" data-fan="tv" aria-label="Oglądaj na telewizorze">${TVICON}</button>` : ''}
         </div>`;
     if (at) (bar.querySelector(open ? '[data-fan-kind]' : `[data-fan="${at}"]`) || bar.querySelector('button'))?.focus({ preventScroll: true }); // pilot zostaje na pasku
   }
@@ -269,6 +270,10 @@
       showToast(soundOn() ? 'Dźwięki meczu włączone' : 'Dźwięki meczu wyłączone', 'info');
     } else if (act === 'name') askName();
     else if (act === 'name-ok') endName();
+    else if (act === 'tv') void tvHelp();
+    else if (act === 'tv-share') void shareTv();
+    else if (act === 'send-pick') { const c = sendCode; closeSend(); void sendTo(c, Number(e.target.closest('[data-fan-match]').dataset.fanMatch)); }
+    else if (act === 'send-close') closeSend();
     else if (act === 'close') finish();
     else if (act === 'enter') { const m = current(); closeTip(); if (m) enter(m); }
     else if (act === 'later') closeTip();
@@ -316,7 +321,7 @@
     el.innerHTML = `<div class="fan-invite__panel" role="dialog" aria-label="Zagraj też"><span class="fan-invite__pic" aria-hidden="true">🏸</span>
       <h2>Też chcesz pograć w badmintona?</h2><p>Załóż konto, umawiaj się na grę i zbieraj własne wyniki, odznaki i miejsca w rankingu.</p>
       <button type="button" class="btn btn--primary btn--full" data-fan="join">Załóż konto</button>
-      <button type="button" class="btn btn--outline btn--full" data-fan="browse">Obejrzyj aplikację jako kibic</button>
+      <button type="button" class="btn btn--outline btn--full" data-fan="browse">Poznaj jako obserwator</button>
       <button type="button" class="fan-invite__back" data-fan="stay">Wróć do wyniku</button></div>`;
     document.body.appendChild(el);
   }
@@ -349,9 +354,17 @@
   /* ---------- v495: TV kibica: lista meczów na żywo, potem ekran meczu bez guzików zmieniających wynik ---------- */
   let tvKey = '';
   const liveNow = () => matches.filter(m => m.status === 'active' && isMatchLiveActive(m) && !isMatchArchive(m) && Date.now() - Math.max(m.updatedAt || 0, m.createdAt || 0) < 4 * 3600000).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  function listHtml(list, act) {
+    const side = (m, s) => `<span class="fan-tv__side">${renderSideAvatars(m, s, 'avatar-sm')}<b>${escAttr(formatTeam(s === 'A' ? m.teamA : m.teamB, getTeamMeta(m, s), m))}</b></span>`;
+    return `<div class="fan-tv__list">${list.map(m => {
+      const ls = hasActiveLiveSet(m) ? m.liveSet : null;
+      return `<button type="button" class="fan-tv__match" data-fan="${act}" data-fan-match="${m.id}">${side(m, 'A')}<span class="fan-tv__score"><strong>${m.scoreA || 0}:${m.scoreB || 0}</strong><small>${ls ? `set ${ls.n} · ${ls.scoreA || 0}:${ls.scoreB || 0}` : (m.sets || []).length ? 'przerwa' : 'rozgrzewka'}</small></span>${side(m, 'B')}</button>`;
+    }).join('')}</div>`;
+  }
   function paintTv() {
     let el = document.getElementById('fan-tv');
     const show = onTv() && !window.BadmintonScreen?.active();
+    listenTv(show);
     if (!show) { if (el) { el.remove(); tvKey = ''; document.getElementById('app')?.removeAttribute('inert'); } return; }
     if (!el) {
       el = document.createElement('div');
@@ -361,16 +374,13 @@
       document.getElementById('app')?.setAttribute('inert', '');
       tvKey = '';
     }
-    const side = (m, s) => `<span class="fan-tv__side">${renderSideAvatars(m, s, 'avatar-sm')}<b>${escAttr(formatTeam(s === 'A' ? m.teamA : m.teamB, getTeamMeta(m, s), m))}</b></span>`;
     const list = ready() ? liveNow() : [];
     if (!el.firstChild) {
-      el.innerHTML = `<div class="fan-tv__in"><h1>Kibicuj na żywo</h1>${userSession.loggedIn && myName() ? '' : `<label class="fan-tv__who"><span>Twoje imię</span>${field('fan-tv-name')}</label>`}<div class="fan-tv__body"></div></div>`;
+      el.innerHTML = `<div class="fan-tv__in"><h1>Kibicuj na żywo</h1>${userSession.loggedIn && myName() ? '' : `<label class="fan-tv__who"><span>Twoje imię</span>${field('fan-tv-name')}</label>`}<div class="fan-tv__body"></div></div>${window.BadmintonScreen.kind === 'phone' ? '' : `<aside class="fan-tv__qr"><div class="fan-tv__code" role="img" aria-label="Kod QR do zeskanowania telefonem"></div><p>Zeskanuj telefonem,<br>a mecz otworzy się tutaj sam</p></aside>`}`;
+      void paintQr();
       if (!myName()) document.getElementById('fan-tv-name')?.focus({ preventScroll: true });
     }
-    const html = list.length ? `<p>Wybierz mecz</p><div class="fan-tv__list">${list.map(m => {
-      const ls = hasActiveLiveSet(m) ? m.liveSet : null;
-      return `<button type="button" class="fan-tv__match" data-fan="pick" data-fan-match="${m.id}">${side(m, 'A')}<span class="fan-tv__score"><strong>${m.scoreA || 0}:${m.scoreB || 0}</strong><small>${ls ? `set ${ls.n} · ${ls.scoreA || 0}:${ls.scoreB || 0}` : (m.sets || []).length ? 'przerwa' : 'rozgrzewka'}</small></span>${side(m, 'B')}</button>`;
-    }).join('')}</div>` : `<p>${!navigator.onLine ? 'Brak internetu na tym urządzeniu' : ready() && matches.length ? 'Teraz nikt nie gra. Gdy zacznie się mecz, pojawi się tutaj sam.' : 'Szukam meczów…'}</p>`;
+    const html = list.length ? `<p>Wybierz mecz</p>${listHtml(list, 'pick')}` : `<p>${!navigator.onLine ? 'Brak internetu na tym urządzeniu' : ready() && matches.length ? 'Teraz nikt nie gra. Gdy zacznie się mecz, pojawi się tutaj sam.' : 'Szukam meczów…'}</p>`;
     if (html === tvKey) return;
     tvKey = html;
     const at = document.activeElement?.dataset?.fanMatch;
@@ -385,6 +395,128 @@
     window.BadmintonScreen.connectFan(id);
     paintTv();
   }
+
+  /* ---------- v498: kod QR na TV kibica: telefon wysyła na telewizor numer meczu i imię, kanałem „tv-KOD” jak w js/tv.js ---------- */
+  const CODE = /^[A-Za-z0-9]{24}$/;
+  const appUrl = () => location.origin + location.pathname.replace(/index\.html$/i, '');
+  let tvCode = '', tvCh = null, tvRetry = 0;
+  async function paintQr() {
+    const box = document.querySelector('.fan-tv__code');
+    if (!box) return;
+    tvCode = window.BadmintonTv.newCode();
+    try { box.innerHTML = await window.BadmintonScreen.qrSvg(`${appUrl()}?kibicTv=${tvCode}`); }
+    catch (_) { document.querySelector('.fan-tv__qr')?.remove(); }
+  }
+  function listenTv(on) {
+    if (!on) { if (tvCh) BadmintonCloud.closeLiveChannel(tvCh); tvCh = null; tvCode = ''; return; }
+    if (tvCh || !tvCode || !ready() || !navigator.onLine || Date.now() < tvRetry) return;
+    const c = BadmintonCloud.openLiveChannel(`tv-${tvCode}`, { broadcast: { self: false } });
+    if (!c) return;
+    tvCh = c;
+    let taken = false;
+    c.on('broadcast', { event: 'fan' }, x => {
+      const id = Number(x?.payload?.id);
+      if (tvCh !== c || !liveNow().some(m => Number(m.id) === id)) return; // meczu jeszcze tu nie ma: telefon ponowi prośbę
+      void c.send({ type: 'broadcast', event: 'ok', payload: {} });
+      if (taken) return;
+      taken = true;
+      const n = plain(x.payload.n);
+      if (n) setName(n);
+      setTimeout(() => { closeName(); window.BadmintonScreen.connectFan(id); paintTv(); }, 400);
+    });
+    c.subscribe(status => {
+      if (tvCh !== c || status === 'SUBSCRIBED') return;
+      tvCh = null; tvRetry = Date.now() + 4000; BadmintonCloud.closeLiveChannel(c);
+    });
+  }
+
+  /* telefon */
+  function readCode(text) {
+    let u;
+    try { u = new URL(String(text)); } catch (_) { return null; }
+    const c = u.searchParams.get('kibicTv') || '', dir = p => p.replace(/index\.html$/, '');
+    return u.origin === location.origin && dir(u.pathname) === dir(location.pathname) && CODE.test(c) ? c : null;
+  }
+  const tvText = () => `📺 Kibicuj na telewizorze 🏸 Wpisz w przeglądarce telewizora: ${FAN_TV_ADDRESS}`;
+  async function shareTv() {
+    try {
+      if (navigator.share) await navigator.share({ text: tvText() });
+      else { await navigator.clipboard.writeText(tvText()); showToast('Skopiowano adres na telewizor', 'success'); }
+    } catch (err) { if (err?.name !== 'AbortError') showToast(`Nie udało się wysłać. Adres: ${FAN_TV_ADDRESS}`, 'warn'); }
+  }
+  async function tvHelp() {
+    const m = current();
+    const answer = showAppConfirm({ title: 'Oglądaj na telewizorze', message: ' ', confirmLabel: 'Zeskanuj kod', cancelLabel: 'Zamknij' });
+    const el = document.querySelector('#app-confirm .app-confirm__message');
+    if (el) {
+      const [host, path] = FAN_TV_ADDRESS.split('/');
+      el.outerHTML = `<div class="tv-help"><span class="tv-help__pic">${window.BadmintonTv.icon}</span>
+        <ol><li>Otwórz przeglądarkę na telewizorze i wpisz adres:<strong class="tv-help__url tv-help__url--big">${host}<wbr>/${path}</strong></li>
+        <li>Zeskanuj telefonem kod, który się tam pokaże. Mecz otworzy się sam. Możesz też wybrać go pilotem.</li></ol>
+        <button class="screen-share__copy" data-fan="tv-share" type="button">${navigator.share ? 'Wyślij adres' : 'Kopiuj adres'}</button></div>`;
+    }
+    if (!(await answer)) return;
+    window.BadmintonScan.open({ hint: 'Skieruj aparat na kod QR na telewizorze', bad: 'To nie jest kod z telewizora kibica', read: readCode, hit: c => void sendTo(c, m?.id) });
+  }
+  let sendCode = '';
+  const closeSend = () => { document.getElementById('fan-send')?.remove(); sendCode = ''; };
+  /** Który mecz: otwarty, ten, któremu już kibicuję, własny albo jedyny, który trwa. Gdy trudno zgadnąć, telefon pyta. */
+  async function sendTo(c, id = null) {
+    const list = liveNow(), has = x => x && list.find(m => Number(m.id) === Number(x));
+    const m = has(id) || has(state?.id) || has(getWatchSession()?.matchId) || (userSession.loggedIn && has(getPlayerLiveMatch(userSession.playerId)?.id)) || (list.length === 1 ? list[0] : null);
+    if (!list.length) { showToast('Teraz nikt nie gra. Zeskanuj kod, gdy zacznie się mecz.', 'warn'); return; }
+    if (!m) {
+      closeSend();
+      sendCode = c;
+      const el = document.createElement('div');
+      el.id = 'fan-send';
+      el.className = 'screen-off fan-tv';
+      el.innerHTML = `<div class="fan-tv__in"><h1>Który mecz na telewizor?</h1><p></p>${listHtml(list, 'send-pick')}<button type="button" class="btn btn--outline" data-fan="send-close">Anuluj</button></div>`;
+      document.body.appendChild(el);
+      return;
+    }
+    if (!userSession.loggedIn && !myName()) { askName(() => void sendTo(c, m.id)); return; }
+    showToast('Łączę z telewizorem…', 'info');
+    const ok = await sendFan(c, { id: Number(m.id), n: isMatchParticipant(m) ? '' : myName() }); // grający pokazuje mecz komuś innemu, więc imię wpisze ten ktoś
+    if (!ok) { showToast('Telewizor nie odpowiada. Odśwież na nim stronę i zeskanuj nowy kod.', 'error'); return; }
+    showToast('Mecz jest na telewizorze', 'success');
+    if (!userSession.loggedIn && openMatchId !== m.id) { primeWatchEntry(m.id); write(sessionStorage, LINK_KEY, '1'); openMatch(m.id); }
+  }
+  function sendFan(c, payload) {
+    const ch = BadmintonCloud.openLiveChannel(`tv-${c}`, { broadcast: { self: false } });
+    if (!ch) return Promise.resolve(false);
+    return new Promise(done => {
+      let again = 0;
+      const end = ok => { clearInterval(again); clearTimeout(stopAt); BadmintonCloud.closeLiveChannel(ch); done(ok); };
+      const stopAt = setTimeout(() => end(false), 12000);
+      ch.on('broadcast', { event: 'ok' }, () => end(true));
+      ch.subscribe(status => {
+        if (status !== 'SUBSCRIBED' || again) return;
+        const go = () => void ch.send({ type: 'broadcast', event: 'fan', payload });
+        go();
+        again = setInterval(go, 1200);
+      });
+    });
+  }
+  // kod zeskanowany zwykłym aparatem telefonu
+  const scanned = q.get('kibicTv') || '';
+  if (scanned) {
+    history.replaceState({}, document.title, location.pathname);
+    if (CODE.test(scanned)) {
+      if (!json(localStorage, 'badminton-app-state')?.userSession?.loggedIn) write(sessionStorage, 'badminton-app-role', 'spectator');
+      const since = Date.now();
+      let asked = false;
+      const wait = setInterval(() => {
+        if (!ready()) return;
+        if (!userSession.loggedIn && !asked) { asked = true; void BadmintonCloud.syncLeagueForSpectator?.()?.catch?.(() => {}); }
+        if (!liveNow().length && Date.now() - since < 9000) return;
+        clearInterval(wait);
+        void sendTo(scanned);
+      }, 300);
+    }
+  }
+  const tvButton = () => window.BadmintonScreen?.active() ? '' : `<button class="match-invite-row__btn match-invite-row__btn--tv" data-fan="tv" type="button">${TVICON}Oglądaj na telewizorze</button>`;
+
   let synced = 0;
   function syncTv() { // bez konta: lista meczów prosto z chmury i zmiany na żywo
     if (!onTv() || !ready() || synced || typeof BadmintonCloud === 'undefined' || !BadmintonCloud.isConfigured()) return;
@@ -399,5 +531,5 @@
     if (onTv()) { syncTv(); paintTv(); }
   }, 300);
 
-  window.BadmintonFan = { start, stop, enter, isFan, linkOnly, release, receive, button, nextInSeries, onTv, paintTv, icon: ICON, clearMutes: () => write(localStorage, MUTE_KEY, null), markLink: () => write(sessionStorage, LINK_KEY, '1') };
+  window.BadmintonFan = { tvButton, readCode, start, stop, enter, isFan, linkOnly, release, receive, button, nextInSeries, onTv, paintTv, icon: ICON, clearMutes: () => write(localStorage, MUTE_KEY, null), markLink: () => write(sessionStorage, LINK_KEY, '1') };
 })();

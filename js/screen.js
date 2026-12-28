@@ -522,7 +522,7 @@
     'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
   // kibic: oglądanie setów i statystyk; reszta (punkty, koniec, składy) i tak się u niego nie pokazuje
   const ALLOWED_FAN = ['open-set', 'resume-set-play', 'close-set-play', 'toggle-match-info', 'close-match-info', 'screen-off', 'screen-close', 'screen-leave', 'screen-browse'];
-  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv, #fan-who';
+  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv, #fan-who, #fan-send';
   function allowed(t) {
     if (!t?.closest) return true;
     if (t.closest(ALLOWED_BOX)) return true;

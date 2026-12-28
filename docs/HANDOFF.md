@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v497 (28.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v497`; `index.html` → `APP_CACHE_VER = '497'` |
-| **Skrypty** | `js/app.js?v=497`, `js/cloud.js?v=497`, `js/push.js?v=497`, `css/styles.css?v=497`, `css/desk.css?v=497`, `js/desk.js?v=497`, `js/logo.js?v=497` |
+| **Ostatni push** | v498 (28.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v498`; `index.html` → `APP_CACHE_VER = '498'` |
+| **Skrypty** | `js/app.js?v=498`, `js/cloud.js?v=498`, `js/push.js?v=498`, `css/styles.css?v=498`, `css/desk.css?v=498`, `js/desk.js?v=498`, `js/logo.js?v=498` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -926,6 +926,7 @@ matchSeriesExpanded: Set<seriesId>
 | v495 | **TV kibica**: adres `…/kibic` → `?kibic=1`, lista meczów na żywo, potem `BadmintonScreen.connectFan` (sesja ekranu bez kodu, tylko podgląd, `html.screen--fan`), inne sety i statystyki guzikiem u góry. |
 | v496 | Zaproszenie dla kibica ma dopisek z krótkim adresem na telewizor: `tinyurl.com/kibicTV` → `/kibic/` (`FAN_TV_ADDRESS`, `payload.after`). „Zareaguj” zamienia się w rząd ikon (zwija się po 7 s, po dotknięciu obok albo „Wstecz”). Imię kibica przed pierwszą reakcją: widok `#fan-who` (`askName`) po wejściu w kibicowanie bez konta i pole na starcie TV kibica (`#fan-tv-name`); `js/tv.js` obsługuje pola `data-tv-text` pilotem. Rozgrzewka u kibica jest w widoku meczu (`.match-hero--fanwarm`), bez okienka. Miejsce testowe fioletowe także w wybranym polu (`.place-field--test`), a `getPickVenues` nigdy nie daje ukrytych i testowych nie-adminowi. |
 | v497 | Imię kibica bez konta jest obowiązkowe: usunięty guzik „Tylko oglądam”. „Wstecz” na pilocie wraca z pytania o imię do listy meczów. |
+| v498 | „Oglądaj na telewizorze” (guzik w meczu, w secie ikona na pasku kibica): adres `FAN_TV_ADDRESS`, wysyłanie i skaner. TV kibica pokazuje kod QR `?kibicTv=KOD`; telefon wysyła kanałem `tv-KOD` zdarzenie `fan` `{id, n}` (mecz i imię), telewizor odpowiada `ok` i robi `connectFan`; bez zapisów w bazie i bez prawa do zmian. Rola bez logowania nazywa się wszędzie „Poznaj jako obserwator”. |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
