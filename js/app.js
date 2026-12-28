@@ -13868,6 +13868,8 @@ document.addEventListener('click', e => {
 /* v499: admin siłą zmienia stronę serwującą — trzy szybkie kliknięcia kafelka strony. Włącza się w panelu admina, osobno na każdym urządzeniu. */
 const FORCE_SERVE_KEY = 'badminton-admin-force-serve';
 const FORCE_SERVE_GAP_MS = 550;
+let forceServeInfo = false; // instrukcja w panelu admina, rozwijana znakiem „i”
+const INFO_CIRCLE_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.6"/><path d="M12 7.4h.01" stroke-width="2.6"/></svg>';
 function forceServeOn() {
   try { return isAppAdmin() && localStorage.getItem(FORCE_SERVE_KEY) === '1'; } catch (_) { return false; }
 }
@@ -13910,6 +13912,7 @@ function forceServe(m, side) {
     forceServe(matches.find(x => x.id === openMatchId), side);
   });
   document.addEventListener('click', e => {
+    if (e.target.closest?.('[data-action="admin-force-serve-info"]')) { forceServeInfo = !forceServeInfo; updateAdminPanelDOM(); return; }
     if (!e.target.closest?.('[data-action="admin-force-serve"]') || !isAppAdmin() || !adminPanelUnlocked) return;
     try { if (forceServeOn()) localStorage.removeItem(FORCE_SERVE_KEY); else localStorage.setItem(FORCE_SERVE_KEY, '1'); } catch (_) {}
     updateAdminPanelDOM();
@@ -22313,15 +22316,16 @@ function renderAdminPanel() {
         <h4 class="admin-group__title">Mecz na żywo</h4>
         <div class="admin-test admin-test--serve">
           <span class="admin-test__text"><strong>Wymuszona zmiana serwisu</strong><small>${forceServeOn() ? 'Włączona na tym urządzeniu' : 'Wyłączona'}</small></span>
+          <button class="admin-test__info" data-action="admin-force-serve-info" type="button" aria-expanded="${forceServeInfo}" aria-label="Jak to działa">${INFO_CIRCLE_ICON}</button>
           ${renderUiSwitch({ on: forceServeOn(), action: 'admin-force-serve', label: 'Wymuszona zmiana serwisu' })}
-          <ul class="admin-test__how">
+          ${forceServeInfo ? `<ul class="admin-test__how">
             <li><b>Jak:</b> w trwającym secie kliknij szybko 3 razy kafelek strony, która ma serwować. Klikaj w zdjęcie, nazwę albo puste miejsce obok, nie w punkty ani plus.</li>
             <li>Fioletowa ramka potwierdza zmianę, a lotka przeskakuje.</li>
             <li><b>Przed pierwszym punktem:</b> set zapisze się z nową stroną zaczynającą, także w statystykach.</li>
             <li><b>W trakcie seta:</b> zmienia się to, kto serwuje teraz, i tak policzy się następny punkt. Początek seta zostaje bez zmian.</li>
             <li>Każdy kolejny set zaczyna jak zwykle zwycięzca poprzedniego.</li>
             <li><b>Pierwszy set:</b> działa od pierwszego punktu, bo zaczynającego wybiera się przed startem.</li>
-          </ul>
+          </ul>` : ''}
         </div>
       </div>
       ${renderAdminGroup('Zawodnicy', [

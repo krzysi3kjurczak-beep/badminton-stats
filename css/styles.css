@@ -11658,3 +11658,6 @@ html.screen .match-hero__warm strong { font-size: clamp(1.2rem, calc(6vmin / var
 .admin-test--serve .ui-switch--on { border-color: var(--admin); background: var(--admin-bg); } .admin-test--serve .ui-switch--on .ui-switch__knob { background: var(--admin); }
 .admin-test__how { flex: 1 0 100%; display: grid; gap: 6px; margin: 0; padding: 10px 0 0 16px; border-top: 1px solid var(--admin-border); color: var(--text-secondary); font-size: .8rem; line-height: 1.4; }
 .admin-test__how b { color: var(--text-primary); font-weight: 600; }
+.admin-test__info { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin: -6px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer; }
+.admin-test__info[aria-expanded="true"] { background: var(--admin-bg); color: var(--admin); }
+.admin-test--serve { gap: 10px 8px; }
