@@ -10419,7 +10419,7 @@ function swapRotationPlayer(draft, slot, id) {
   draft.leftSlots = {};
   draft.guestSlot = null; draft.guestError = '';
   ['A', 'B'].forEach(side => syncDraftSideTeam(draft, side));
-  draft.openPlayerPickerSlot = was ? null : ['a1', 'a2', 'b1', 'b2'].find(sl => !draft.slots[sl]) || null;
+  draft.openPlayerPickerSlot = ['a1', 'a2', 'b1', 'b2'].find(sl => !draft.slots[sl]) || null; // pełny skład zamyka listę
 }
 
 /** Ktoś chce usiąść za odpoczywającego: reszta układa się od nowa najlepiej, jak się da. */
@@ -10428,11 +10428,12 @@ function swapRotationRest(draft, inId, outId) {
   proposeRotationLineup(draft, 0, inId);
 }
 
-/** Wszyscy obecni na hali poza tym, kogo zamieniamy; pod imieniem, gdzie teraz są. */
+/** Obecni na hali poza tym, kogo zamieniamy; pod imieniem, gdzie teraz są. */
 function renderRotationSwapGrid(draft, slot) {
   const cur = Number(draft.slots[slot]) || null, at = id => Object.keys(draft.slots).find(sl => Number(draft.slots[sl]) === id);
-  const list = getDrawPool(draft).filter(id => id !== cur).sort((a, b) => !!at(a) - !!at(b) || getPlayerName(a).localeCompare(getPlayerName(b), 'pl'));
   const full = Object.values(draft.slots).every(Boolean);
+  // v503: dopóki skład nie jest pełny, już wpisani znikają z listy; do zamiany wracają wszyscy dopiero przy czterech
+  const list = getDrawPool(draft).filter(id => id !== cur && (full || !at(id))).sort((a, b) => !!at(a) - !!at(b) || getPlayerName(a).localeCompare(getPlayerName(b), 'pl'));
   return `<div class="pick-grid__section">${cur ? `Kto zamiast: ${escAttr(getPlayerName(cur))}?` : 'Kto tu zagra?'}</div><div class="pick-grid">${list.map(id =>
     renderRotationTile(id, `data-action="rotation-swap" data-slot="${slot}"`, at(id) ? `gra w ${draftSlotSide(at(id))}` : full ? 'odpoczywa' : 'wolny')).join('')}
     <button type="button" class="pick-tile pick-tile--add" data-action="pick-new-guest" data-slot="${slot}"><span class="pick-tile__plus">+</span><span class="pick-tile__name">Nowy gość</span></button></div>`;
