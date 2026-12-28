@@ -335,6 +335,30 @@
 
   /* ---------- połączenie telefon–tablet (kanał na żywo, bez zapisów w bazie) ---------- */
   let link = null, screens = [], retryAt = 0, tracked = '';
+  /* v490: telefon, który ostatnio pokazał mecz na ekranie, „prowadzi” go: tylko jego opaska pyta o kolejny set,
+     a ekran rysuje na guziku startu znak guzika tej opaski. { by: gracz, at: kiedy pokazał, key: guzik opaski } */
+  let op = null, opSent = 0;
+  const outShare = () => { try { return JSON.parse(localStorage.getItem(OUT_KEY) || 'null'); } catch (_) { return null; } };
+  const opNow = () => screens.map(x => x.op).find(x => x && Number(x.by) > 0) || null;
+  const mineOut = () => { const o = outShare(); return !!o && !!link && o.token === link.token; };
+  const asksHere = () => session || !connected() || (opNow() ? Number(opNow().by) === Number(userSession.playerId) : mineOut());
+  function tellOp() {
+    if (session || !link?.on || !connected() || !userSession.playerId || !mineOut() || Date.now() - opSent < 2500) return;
+    const me = { by: Number(userSession.playerId), at: outShare().at, key: window.BadmintonPilot?.startKey() || '' }, now = opNow();
+    if (now && (now.by !== me.by ? now.at >= me.at : now.at === me.at && now.key === me.key)) return;
+    opSent = Date.now();
+    void link.ch.send({ type: 'broadcast', event: 'op', payload: me });
+  }
+  function takeOp(x) {
+    const next = { by: Number(x?.by), at: Number(x?.at), key: ['prev', 'pause', 'next'].includes(x?.key) ? x.key : '' };
+    if (!(next.by > 0) || !(next.at > 0) || next.at > Date.now() + 864e5 || (op && op.by !== next.by && op.at > next.at)) return;
+    const paint = op?.key !== next.key;
+    op = next;
+    announce();
+    if (paint && !document.querySelector('.set-live, .serve-picker-layer, .roster-rotation-layer')) render();
+  }
+  /** Znak guzika opaski na „Rozpocznij set” (tylko na dodatkowym ekranie). */
+  const bandTag = () => session && op?.key ? `<i class="band-key" aria-hidden="true">${window.BadmintonPilot.keyIcon(op.key)}</i>` : '';
 
   /** Telefon: trwający mecz pokazany na ekranie. */
   function sharedMatch() {
@@ -397,6 +421,7 @@
       else {
         ch.on('broadcast', { event: 'vol' }, x => { window.BadmintonSounds?.setVolume(x.payload?.v); showVolume(); sfx('pop', { force: true }); clearTimeout(volSaid); volSaid = setTimeout(announce, 900); }); // v487: jedno zgłoszenie po całym przesunięciu, bo wiele naraz zrywało łącze
         ch.on('broadcast', { event: 'stop' }, () => exit());
+        ch.on('broadcast', { event: 'op' }, x => { if (link === mine) takeOp(x.payload); });
       }
       ch.subscribe(status => {
         if (link !== mine) return;
@@ -405,6 +430,7 @@
       });
     }
     announce();
+    tellOp();
     sayHello();
   }
   /** Po meczu ekran świeci jeszcze 20 minut (kolejny mecz ekipy), potem tablet może zgasnąć i nie rozładuje się przez noc. */
@@ -416,7 +442,7 @@
   /** Tablet mówi, że jest i czy gra dźwięki (przeglądarka pozwala na nie dopiero po dotknięciu ekranu). */
   function announce() {
     if (!session || !link?.on) return;
-    const s = window.BadmintonSounds?.getSettings() || {}, me = { role: 'screen', d: kind, dev: touchDev(), sound: !!(window.BadmintonSounds?.ready() && s.on && s.match), vol: s.vol ?? 1 };
+    const s = window.BadmintonSounds?.getSettings() || {}, me = { role: 'screen', d: kind, dev: touchDev(), sound: !!(window.BadmintonSounds?.ready() && s.on && s.match), vol: s.vol ?? 1, ...(op ? { op } : {}) };
     const key = JSON.stringify(me);
     if (key === tracked) return;
     tracked = key;
@@ -514,7 +540,7 @@
   function exit() {
     if (!session) return;
     closeLink();
-    session = null;
+    session = null; op = null;
     closeViews();
     try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PENDING_WATCH_KEY); sessionStorage.removeItem(WATCH_SESSION_KEY); } catch (_) {}
     touchDev();
@@ -526,7 +552,7 @@
   function connect(id, token) {
     closeLink();
     closeViews();
-    session = { matchId: id, token };
+    session = { matchId: id, token }; op = null;
     greet = true;
     try { sessionStorage.setItem(KEY, JSON.stringify(session)); } catch (_) {}
     if (!userSession.loggedIn) { setSessionRole('spectator'); setWatchSession({ matchId: id, name: null, joinedAt: Date.now() }); }
@@ -685,5 +711,5 @@
 
   /** Ekran, który nie pokazuje trwającego meczu, przyjmie nowy (czeka na stronie startowej albo stoi na wyniku). */
   const free = () => !!document.getElementById('screen-tv') || (!!session && matches.find(x => Number(x.id) === Number(session.matchId))?.status !== 'active');
-  window.BadmintonScreen = { touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { asksHere, bandTag, touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();

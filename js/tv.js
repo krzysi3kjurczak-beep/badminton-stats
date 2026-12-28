@@ -10,7 +10,8 @@
   if (params.get('telewizor')) { try { sessionStorage.setItem(KEY, '1'); } catch (_) {} }
   const isTv = () => { try { return sessionStorage.getItem(KEY) === '1'; } catch (_) { return false; } };
   const appUrl = () => location.origin + location.pathname.replace(/index\.html$/i, '');
-  const tvAddress = () => `${appUrl()}tv`.replace(/^https?:\/\//, '');
+  // v490: krótki adres założony na TinyURL; w kopii pod innym adresem zostaje zwykły
+  const tvAddress = () => location.host === 'krzysi3kjurczak-beep.github.io' ? 'tinyurl.com/kortTV' : `${appUrl()}tv`.replace(/^https?:\/\//, '');
 
   /* ---------- telewizor ---------- */
   let box = null, ch = null, code = '', timer = 0, lock = null, joining = false, shownAt = 0;

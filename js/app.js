@@ -350,14 +350,19 @@ function canRefereeScore(m) {
   return false;
 }
 
+/** v490: gdy mecz ma sędziego, punkty dodaje i sety zaczyna tylko on; reszta ogląda. Gracz może sędziego usunąć przy jego imieniu. */
+function refereeOnly(m) {
+  return hasActiveReferee(m) && !isMatchRefereeMode(m);
+}
+
 function canScoreMatch(m) {
-  return canEditMatch(m) || canRefereeScore(m);
+  return (canEditMatch(m) && !refereeOnly(m)) || canRefereeScore(m);
 }
 
 function requireMatchScore(m) {
   if (isAdminOnlyMatchEdit(m) && !canRefereeScore(m) && adminGate()) return false;
   if (!canScoreMatch(m)) {
-    showToast('Brak uprawnień do wpisywania punktów', 'warn');
+    showToast(refereeOnly(m) && canEditMatch(m) ? 'Punkty dodaje sędzia' : 'Brak uprawnień do wpisywania punktów', 'warn');
     return false;
   }
   return true;
@@ -432,7 +437,7 @@ const SFX_BY_ACTION = {
   'notif-list-mark-unread': 'envelope', 'mark-all-notifications-read': 'envelope', 'match-list-select-link': 'none',
   // v428: kostka przy każdym losowaniu
   'random-team-name': 'dice', 'random-new-team-name': 'dice', 'random-match-team-name': 'dice', 'random-team-detail-name': 'dice',
-  'draw-server': 'dice', 'draw-doubles-lineup': 'dice', 'generate-auth-password': 'dice',
+  'draw-doubles-lineup': 'dice', 'generate-auth-password': 'dice',
   'time-row': 'none', // gra samo przewijanie
   'sound-open': 'none', 'sound-toggle': 'none',
 };
@@ -10224,15 +10229,22 @@ function getLineupLoad(draft, pool) {
   return { load, opponents };
 }
 
-/** v456: najlepszy następny skład: grają ci, którzy siedzieli, schodzą ci, którzy grają najdłużej, pary i rywale jak najrzadziej powtarzani. */
-function suggestDoublesLineup(draft) {
-  const pool = getDrawPool(draft);
-  if (pool.length < 4) return null;
+/**
+ * v456: najlepszy następny skład: grają ci, którzy siedzieli, schodzą ci, którzy grają najdłużej, pary i rywale jak najrzadziej powtarzani.
+ * v490: cała lista od najlepszego do najbardziej powtórzonego; mustRest = kto chce usiąść, mustPlay = kto ma wejść.
+ */
+function rankDoublesLineups(draft, mustPlay = null) {
+  const all = getDrawPool(draft);
+  draft.mustRest = (draft.mustRest || []).filter(id => all.includes(id) && id !== mustPlay).slice(-Math.max(0, all.length - 4) || all.length);
+  if (all.length <= 4) draft.mustRest = [];
+  const pool = all.filter(id => !draft.mustRest.includes(id));
+  if (pool.length < 4) return [];
   const { partners, lastPairs } = getLineupHistory(draft);
   const { load, opponents } = getLineupLoad(draft, pool);
-  let best = null; let bestCost = Infinity;
+  const list = [];
   eachDoublesLineup(pool, lineup => {
     const plays = new Set(lineup.flat());
+    if (mustPlay && !plays.has(mustPlay)) return;
     let cost = Math.random();
     pool.forEach(id => {
       const l = load.get(id);
@@ -10241,35 +10253,82 @@ function suggestDoublesLineup(draft) {
     });
     lineup.forEach(p => { const k = pairKey(p[0], p[1]); cost += (partners.get(k) || 0) * 40 + (lastPairs.includes(k) ? 400 : 0); });
     lineup[0].forEach(a => lineup[1].forEach(b => { cost += (opponents.get(pairKey(a, b)) || 0) * 6; }));
-    if (cost < bestCost) { bestCost = cost; best = lineup; }
+    list.push([cost, Math.random() < 0.5 ? lineup : [lineup[1], lineup[0]]]);
   });
-  return Math.random() < 0.5 ? best : [best[1], best[0]];
+  return list.sort((x, y) => x[0] - y[0]).map(x => x[1]);
 }
 
-/** „Losuj inne”: prawdziwy los spośród wszystkich składów z obecnych, tylko inny niż ten na ekranie. */
-function drawOtherLineup(draft) {
-  const now = lineupKey(draftLineup(draft));
-  const all = [];
-  eachDoublesLineup(getDrawPool(draft), l => { if (lineupKey(l) !== now) all.push(l); });
-  if (!all.length) return null;
-  const l = all[Math.floor(Math.random() * all.length)];
-  return Math.random() < 0.5 ? l : [l[1], l[0]];
-}
-
-function proposeRotationLineup(draft) {
-  const lineup = suggestDoublesLineup(draft);
+/** Propozycja numer n z listy od najlepszej. Bez numeru: liczona od nowa. */
+function proposeRotationLineup(draft, n = 0, mustPlay = null) {
+  if (!n || !draft.ranked?.length) { draft.ranked = rankDoublesLineups(draft, mustPlay); n = 0; }
+  draft.rankN = draft.ranked.length ? n % draft.ranked.length : 0;
+  const lineup = draft.ranked[draft.rankN];
   draft.suggestedKey = lineupKey(lineup);
-  draft.drawnKey = '';
+  draft.manual = false;
+  draft.openRestId = null;
   if (!lineup) return;
   draft.lineupOpen = true;
   draft.leftSlots = {};
   applyLineupToDraft(draft, lineup);
 }
 
-/** suggested / drawn / own: skąd wziął się skład na ekranie. */
+/** suggested / own: skąd wziął się skład na ekranie. */
 function lineupSource(draft) {
   const k = lineupKey(draftLineup(draft));
-  return k && k === draft.suggestedKey ? 'suggested' : k && k === draft.drawnKey ? 'drawn' : 'own';
+  return k && k === draft.suggestedKey ? 'suggested' : 'own';
+}
+
+/** v490: dwie strzałki: następny skład z listy; po własnych zmianach najpierw wraca najlepszy. */
+function nextRotationLineup(draft) {
+  proposeRotationLineup(draft, lineupSource(draft) === 'suggested' ? (draft.rankN || 0) + 1 : 0);
+}
+
+function clearRotationLineup(draft) {
+  draft.mustRest = []; draft.ranked = null; draft.suggestedKey = ''; draft.leftSlots = {}; draft.openRestId = null;
+  draft.guestSlot = null; draft.guestError = '';
+  applyPairToDraftSide(draft, 'A', []);
+  applyPairToDraftSide(draft, 'B', []);
+  draft.manual = true;
+  draft.openPlayerPickerSlot = 'a1';
+}
+
+/** Wybrany wchodzi na to miejsce; jeśli grał gdzie indziej, zamienia się z tym, kogo zastępuje. */
+function swapRotationPlayer(draft, slot, id) {
+  const from = Object.keys(draft.slots).find(sl => Number(draft.slots[sl]) === id), was = draft.slots[slot] || null;
+  draft.slots[slot] = id;
+  if (from && from !== slot) draft.slots[from] = was;
+  draft.manual = true;
+  draft.leftSlots = {};
+  draft.guestSlot = null; draft.guestError = '';
+  ['A', 'B'].forEach(side => syncDraftSideTeam(draft, side));
+  draft.openPlayerPickerSlot = was ? null : ['a1', 'a2', 'b1', 'b2'].find(sl => !draft.slots[sl]) || null;
+}
+
+/** Ktoś chce usiąść za odpoczywającego: reszta układa się od nowa najlepiej, jak się da. */
+function swapRotationRest(draft, inId, outId) {
+  draft.mustRest = [...(draft.mustRest || []).filter(x => x !== outId), outId];
+  proposeRotationLineup(draft, 0, inId);
+}
+
+/** Wszyscy obecni na hali poza tym, kogo zamieniamy; pod imieniem, gdzie teraz są. */
+function renderRotationSwapGrid(draft, slot) {
+  const cur = Number(draft.slots[slot]) || null, at = id => Object.keys(draft.slots).find(sl => Number(draft.slots[sl]) === id);
+  const list = getDrawPool(draft).filter(id => id !== cur).sort((a, b) => !!at(a) - !!at(b) || getPlayerName(a).localeCompare(getPlayerName(b), 'pl'));
+  const full = Object.values(draft.slots).every(Boolean);
+  return `<div class="pick-grid__section">${cur ? `Kto zamiast: ${escAttr(getPlayerName(cur))}?` : 'Kto tu zagra?'}</div><div class="pick-grid">${list.map(id =>
+    renderRotationTile(id, `data-action="rotation-swap" data-slot="${slot}"`, at(id) ? `gra w ${draftSlotSide(at(id))}` : full ? 'odpoczywa' : 'wolny')).join('')}
+    <button type="button" class="pick-tile pick-tile--add" data-action="pick-new-guest" data-slot="${slot}"><span class="pick-tile__plus">+</span><span class="pick-tile__name">Nowy gość</span></button></div>`;
+}
+
+function renderRotationTile(id, attrs, meta) {
+  return `<button type="button" class="pick-tile" ${attrs} data-player-id="${id}">${renderAvatarHtml(getPlayerName(id), getPlayerAvatarUrl(id), 'avatar-sm')}
+      <span class="pick-tile__name">${escAttr(getPlayerName(id))}</span><span class="pick-tile__meta">${meta}</span></button>`;
+}
+
+const NEXT_LINEUP_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg>';
+const LINEUP_TIP_KEY = 'badminton-lineup-tip';
+function lineupTipSeen(done) {
+  try { if (done) localStorage.setItem(LINEUP_TIP_KEY, '1'); return localStorage.getItem(LINEUP_TIP_KEY) === '1'; } catch (_) { return true; }
 }
 
 function randomDoublesLineup(draft) {
@@ -10291,7 +10350,7 @@ let lineupDrawTimer = null;
 function runDoublesLineupDraw() {
   const draft = getDoublesMatchDraft();
   if (!draft || draft.lineupDrawing) return;
-  const final = draft.rotationSourceId != null ? drawOtherLineup(draft) : computeFairDoublesLineup(draft);
+  const final = computeFairDoublesLineup(draft);
   if (!final) {
     appAlert('Zaznacz co najmniej 4 osoby, które są na hali i nie grają w innym meczu.', 'warn');
     return;
@@ -10311,10 +10370,9 @@ function runDoublesLineupDraw() {
     if (i >= frames) {
       draft.lineupDrawing = false;
       applyLineupToDraft(draft, final);
-      draft.drawnKey = lineupKey(final);
       refreshMatchFormPlayersDOM();
       window.BadmintonSounds?.vibrate(70); // v430: wynik losowania
-      if (draft.rotationSourceId == null) showToast('Wylosowano składy', 'success'); // przy zmianie składów mówi o tym nagłówek
+      showToast('Wylosowano składy', 'success');
       return;
     }
     applyLineupToDraft(draft, randomDoublesLineup(draft));
@@ -10417,7 +10475,7 @@ function confirmPresentGuest() {
     return;
   }
   if (res.created) trackProvisionalDraftGuest(draft, res.player.id);
-  const own = draft.rotationSourceId == null || (lineupSource(draft) === 'own' && !!lineupKey(draftLineup(draft)));
+  const own = draft.rotationSourceId == null || (lineupSource(draft) === 'own' && (draft.manual || !!lineupKey(draftLineup(draft))));
   draft.presentIds = normalizePresentIds([...(draft.presentIds || []), res.player.id]);
   if (!own) proposeRotationLineup(draft); // nowy gość od razu wchodzi do propozycji
   draft.presentGuestOpen = false;
@@ -10461,10 +10519,16 @@ function renderLineupRest(draft) {
   if (playing.length < 4 || playing.some(id => !id)) return '';
   const rest = getDrawPool(draft).filter(id => !playing.includes(id));
   if (!rest.length) return '';
+  const rotation = draft.rotationSourceId != null, open = rotation && rest.includes(draft.openRestId) ? draft.openRestId : null;
+  const face = id => `${renderAvatarHtml(getPlayerName(id), getPlayerAvatarUrl(id), 'avatar-xs')}<strong>${escAttr(getPlayerName(id))}</strong>`;
   return `
     <div class="lineup-rest" role="status">
       <span class="lineup-rest__label">${rest.length > 1 ? 'Odpoczywają' : 'Odpoczywa'}:</span>
-      ${rest.map(id => `<span class="lineup-rest__who">${renderAvatarHtml(getPlayerName(id), getPlayerAvatarUrl(id), 'avatar-xs')}<strong>${escAttr(getPlayerName(id))}</strong></span>`).join('')}
+      ${rest.map(id => rotation
+        ? `<button type="button" class="lineup-rest__who lineup-rest__who--tap${id === open ? ' lineup-rest__who--open' : ''}" data-action="rotation-rest" data-player-id="${id}" aria-expanded="${id === open}">${face(id)}</button>`
+        : `<span class="lineup-rest__who">${face(id)}</span>`).join('')}
+      ${open ? `<div class="lineup-rest__panel"><div class="pick-grid__section">Kto usiądzie zamiast: ${escAttr(getPlayerName(open))}?</div>
+        <div class="pick-grid">${playing.map(id => renderRotationTile(id, 'data-action="rotation-sit"', 'usiądzie')).join('')}</div></div>` : ''}
     </div>`;
 }
 
@@ -10475,11 +10539,13 @@ function renderNewMatchPlayersSection(draft) {
     if (draft.rotationSourceId != null) {
       const ok = getDrawPool(draft).length >= 4;
       const from = lineupSource(draft);
-      const title = draft.lineupDrawing ? 'Losowanie…' : { suggested: 'Proponowane składy', drawn: 'Wylosowane składy', own: 'Twój wybór' }[from];
+      const title = from === 'own' ? 'Twój wybór' : draft.rankN ? `Propozycja ${draft.rankN + 1}` : 'Proponowane składy';
       return `${renderPresentPicker(draft)}${ok && showTeams ? `
-        <div class="lineup-head"><strong>${title}</strong>${from === 'suggested' || draft.lineupDrawing ? '' : '<button type="button" class="lineup-head__back" data-action="lineup-suggest">Wróć do propozycji</button>'}</div>
-        ${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}${renderLineupRest(draft)}
-        <button type="button" class="lineup-other" data-action="draw-doubles-lineup"${draft.lineupDrawing ? ' disabled' : ''}>${DICE_ICON}<span>Losuj inne</span></button>` : ''}`;
+        <div class="lineup-head"><div class="lineup-head__text"><strong>${title}</strong>${from === 'suggested' && !draft.rankN ? '' : '<button type="button" class="lineup-head__back" data-action="lineup-suggest">Wróć do najlepszej</button>'}</div>
+          <button type="button" class="lineup-head__icon" data-action="rotation-clear" aria-label="Wyczyść składy">${BROOM_ICON}</button>
+          <button type="button" class="lineup-head__icon" data-action="rotation-next" aria-label="Następna propozycja">${NEXT_LINEUP_ICON}</button></div>
+        ${lineupTipSeen() ? '' : '<p class="lineup-tip">Dotknij osoby, żeby ją zamienić.</p>'}
+        ${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}${renderLineupRest(draft)}` : ''}`;
     }
     return `${renderPresentPicker(draft)}${showTeams ? `${renderDoublesTeamBlock(draft, 'A', 'Drużyna A')}${renderDoublesTeamBlock(draft, 'B', 'Drużyna B')}${renderLineupRest(draft)}` : ''}`;
   }
@@ -13659,6 +13725,27 @@ function showServeTip(m) {
 }
 document.addEventListener('pointerdown', hideServeTip, true);
 
+/** v490: dotknięcie panelu rozgrzewki pokazuje dymek przy guziku, który ją kończy. */
+document.addEventListener('click', e => {
+  const hero = e.target.closest?.('.match-page .match-hero');
+  if (!hero || e.target.closest('button, a, [data-action], [role="button"]') || window.BadmintonScreen?.active()) return;
+  const m = matches.find(x => x.id === openMatchId), btn = document.querySelector('.match-page .match-actions__main[data-action="play-set"]');
+  if (!m || !btn || getTimingPhase(m) !== 'warmup') return;
+  hideServeTip();
+  btn.scrollIntoView({ block: 'nearest' });
+  const tip = document.createElement('div');
+  tip.id = 'serve-tip';
+  tip.className = `serve-tip serve-tip--start${isMatchRefereeMode(m) ? ' serve-tip--referee' : ''}`;
+  tip.setAttribute('role', 'status');
+  tip.innerHTML = `<strong>${escAttr(btn.textContent.trim())}</strong><span>To zakończy rozgrzewkę</span>`;
+  document.body.appendChild(tip);
+  const r = uiRect(btn), w = tip.offsetWidth, left = Math.max(12, Math.min(uiVw() - w - 12, r.left + r.width / 2 - w / 2));
+  tip.style.left = `${left}px`;
+  tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 12)}px`;
+  tip.style.setProperty('--tip-x', `${r.left + r.width / 2 - left}px`);
+  setTimeout(() => tip.remove(), SERVE_TIP_MS);
+});
+
 const SERVE_MARK = () => `<span class="set-play__serve-mark">${renderShuttleIcon(22, 'shuttle-icon set-play__shuttle')}</span>`;
 
 /** Przenosi lotkę do strony serwującej bez rysowania widoku od nowa. */
@@ -15066,8 +15153,9 @@ document.addEventListener('click', e => {
   sfx('point');
 }, true);
 
-function confirmServeSide(m, side) {
+function confirmServeSide(m, side, drawn = false) {
   if (!m?.serveDuel || servePickerPhase) return;
+  if (!drawn) window.BadmintonLive?.sendDraw(m, { side, start: side, steps: 0 });
   servePickerChosenSide = side;
   earlyPoints.length = 0;
   servePickerPhase = 'confirm';
@@ -15109,15 +15197,25 @@ function drawServeSide(m) {
   let steps = 20 + Math.floor(Math.random() * 9); // 20–29 przeskoków ≈ 2,3–3 s
   // strona przy ostatnim przeskoku = start, jeśli liczba przeskoków nieparzysta
   if ((steps % 2 === 1) !== (start === side)) steps++;
+  window.BadmintonLive?.sendDraw(m, { side, start, steps }); // v490: pozostałe telefony pokazują to samo losowanie
+  runServeDraw(choices, start, steps, () => true, () => {
+    serveDrawRunning = false;
+    confirmServeSide(m, side, true);
+  }, current => sfx('ratchet', { alt: current === 'B' })); // v428: ząbek zegarka dokładnie z przeskokiem podświetlenia
+}
+
+/** Przeskoki podświetlenia; te same na telefonie losującym i na oglądających (js/live.js). steps 0 = sam wybór. */
+function runServeDraw(choices, start, steps, alive, done, onStep) {
   const delayFor = i => {
     const t = i / steps;
     return 45 + Math.round(t * t * t * 190); // 45 ms → ~235 ms pod koniec
   };
   let i = 0;
   const tick = () => {
+    if (!alive()) return;
     const current = i % 2 === 0 ? start : (start === 'A' ? 'B' : 'A');
     choices.forEach(btn => btn.classList.toggle('serve-picker__choice--drawing', btn.dataset.side === current));
-    sfx('ratchet', { alt: current === 'B' }); // v428: ząbek zegarka dokładnie z przeskokiem podświetlenia
+    onStep?.(current);
     i++;
     if (i < steps) {
       setTimeout(tick, delayFor(i));
@@ -15125,11 +15223,10 @@ function drawServeSide(m) {
     }
     setTimeout(() => {
       choices.forEach(btn => btn.classList.remove('serve-picker__choice--drawing'));
-      serveDrawRunning = false;
-      confirmServeSide(m, side);
+      done();
     }, 260);
   };
-  tick();
+  if (steps) tick(); else done();
 }
 
 function cancelServePicker(m) {
@@ -16111,6 +16208,7 @@ function getRecordedRefereeDisplayName(m) {
 }
 
 function renderMatchRefereeChip(m) {
+  if (window.BadmintonScreen?.active()) return ''; // v490: dodatkowy ekran nie pokazuje sędziego
   if (isMatchRefereeMode(m)) {
     const me = m.refereePlayerId ? (getPlayer(m.refereePlayerId)?.displayName || '') : (getRefereeSession()?.displayName?.trim() || m.refereeGuestName?.trim() || '');
     return `<p class="match-referee-chip">${me ? `Sędziujesz jako <strong>${escAttr(me)}</strong>` : 'Tryb sędziego'}</p>`;
@@ -16218,7 +16316,7 @@ function renderMatchResumeBtn(m) {
 function canStartNextSetFromDetail(m, set) {
   if (!m || !set || set.status === 'live') return false;
   if (!isMatchActive(m) || isMatchArchive(m) || isMatchEditMode(m) || reopenMatchEdit) return false;
-  if (!(canEditMatch(m) || canRefereeControlMatch(m))) return false;
+  if (!(canEditMatch(m) || canRefereeControlMatch(m)) || refereeOnly(m)) return false;
   if (hasActiveLiveSet(m) || isServeDuelActive(m)) return false;
   const lastN = Math.max(0, ...(m.sets || []).filter(s => s.status !== 'live').map(s => s.n));
   return set.n === lastN;
@@ -16233,8 +16331,8 @@ function renderMatchActionsHtml(m) {
   const archive = isMatchArchive(m);
   const duelActive = isServeDuelActive(m);
   const hasOngoingSet = hasActiveLiveSet(m);
-  const canPlaySet = (editable || refereeCtl) && (active || editing) && !hasOngoingSet && !duelActive;
-  const duelBlocksPlay = (editable || refereeCtl) && (active || editing) && !hasOngoingSet && duelActive;
+  const canPlaySet = !refereeOnly(m) && (editable || refereeCtl) && (active || editing) && !hasOngoingSet && !duelActive;
+  const duelBlocksPlay = !refereeOnly(m) && (editable || refereeCtl) && (active || editing) && !hasOngoingSet && duelActive;
   const canEnd = (editable || refereeCtl) && canEndMatch(m);
   const nextSetN = Math.max(0, ...(m.sets || []).map(s => s.n || 0)) + 1;
   const playSetLabel = reopenMatchEdit ? 'Dodaj set' : `Rozpocznij set ${nextSetN}`;
@@ -16252,7 +16350,8 @@ function renderMatchActionsHtml(m) {
   if ((active || editing) && editable) {
     return `
               <div class="match-actions">
-                ${canPlaySet ? window.BadmintonScreen?.startsOnPhone(m) ? BadmintonScreen.startNote() : `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${playSetLabel}</button>` : ''}
+                ${refereeOnly(m) && active && !hasOngoingSet && !window.BadmintonScreen?.active() ? '<p class="match-actions__ref">Kolejny set zacznie sędzia</p>' : ''}
+                ${canPlaySet ? window.BadmintonScreen?.startsOnPhone(m) ? BadmintonScreen.startNote() : `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${window.BadmintonScreen?.bandTag() || ''}<span>${playSetLabel}</span></button>` : ''}
                 ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled match-actions__main" type="button" disabled>${playSetLabel}</button>` : ''}
                 ${pair('btn--end-match')}
                 ${editing ? `<button class="set-play__cancel" data-action="cancel-match-edit" type="button" aria-label="Anuluj zmiany">${CANCEL_SET_ICON} Anuluj zmiany</button>` : ''}
@@ -16261,7 +16360,7 @@ function renderMatchActionsHtml(m) {
   if ((active || editing) && refereeCtl && !editable) {
     return `
               <div class="match-actions match-actions--referee">
-                ${canPlaySet ? window.BadmintonScreen?.startsOnPhone(m) ? BadmintonScreen.startNote() : `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${playSetLabel}</button>` : ''}
+                ${canPlaySet ? window.BadmintonScreen?.startsOnPhone(m) ? BadmintonScreen.startNote() : `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${window.BadmintonScreen?.bandTag() || ''}<span>${playSetLabel}</span></button>` : ''}
                 ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled match-actions__main" type="button" disabled>${playSetLabel}</button>` : ''}
                 ${pair('btn--end-match')}
               </div>`;
@@ -17147,7 +17246,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
   const long = ['A', 'B'].some(sd => formatTeam(sd === 'A' ? m.teamA : m.teamB, getTeamMeta(m, sd), m).length > 13);
   return `<div class="set-live${doubles ? ' set-live--doubles' : ''}${long ? ' set-live--long' : ''}"><div class="set-live__in">
         ${refereeMode && showRefereeTag ? renderMatchRefereeChip(m).replace('class="match-referee-chip"', 'class="match-referee-chip match-referee-chip--overlay"') : ''}
-        ${showTitle ? `<div class="set-play__head"><p class="set-play__set-n">Set ${ls.n}${readonly ? ' · podgląd' : ''}</p></div>` : ''}
+        ${showTitle ? `<div class="set-play__head"><p class="set-play__set-n">Set ${ls.n}${readonly && !window.BadmintonScreen?.active() ? ' · podgląd' : ''}</p></div>` : ''}
 
         <div class="set-play__clock-wrap">
           ${setBadge}
@@ -17162,6 +17261,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
           ${renderSetPlaySide(m, 'B', { inputId: 'set-score-b', plusAction: readonly ? null : 'score-b-plus', readonly })}
         </div>
 
+        ${readonly && refereeOnly(m) && canEditMatch(m) && !window.BadmintonScreen?.active() ? '<p class="set-play__ref-note">Punkty dodaje sędzia</p>' : ''}
         ${readonly ? '' : `
         <div class="set-play__tools${ls.scoreA || ls.scoreB ? '' : ' set-play__tools--off'}">
           <button class="set-play__tool" data-action="live-undo-point" type="button" aria-label="Cofnij punkt">${LIVE_UNDO_ICON}<span>Cofnij<b class="set-play__tool-more"> punkt</b></span></button>
@@ -17296,7 +17396,7 @@ function renderSetDetailOverlay(m, setN) {
           return `
         <div class="set-detail__next-row set-detail__next-row--two">
           <button class="btn btn--secondary set-detail__back" data-action="close-set-play" type="button">Wróć do meczu</button>
-          <button class="btn btn--primary set-detail__next-set" data-action="play-set" type="button">Rozpocznij set ${set.n + 1}</button>
+          <button class="btn btn--primary set-detail__next-set" data-action="play-set" type="button">${window.BadmintonScreen?.bandTag() || ''}<span>Rozpocznij set ${set.n + 1}</span></button>
           ${rot}
         </div>`;
         })() : ''}
@@ -19277,7 +19377,7 @@ function renderDoublesTeamBlock(draft, side, label) {
       <h3 class="new-match__team-title">${label}</h3>
       <div class="dropdown-picker tile-picker team-card__slots" data-player-picker="${side}">
         <div class="team-card__slot-row">${slotTile(slots[0])}${slotTile(slots[1])}</div>
-        ${openSlot ? `<div class="tile-picker__panel">${renderTilePickerGrid(draft, openSlot)}</div>` : ''}
+        ${openSlot ? `<div class="tile-picker__panel">${draft.rotationSourceId != null ? renderRotationSwapGrid(draft, openSlot) : renderTilePickerGrid(draft, openSlot)}</div>` : ''}
       </div>
       ${info}
     </div>`;
@@ -28630,6 +28730,7 @@ async function onContentClick(e) {
   if (e.target.closest('[data-action="play-set"]')) {
     const m = matches.find(x => x.id === openMatchId);
     if (!m || !requireLiveMatchControl(m)) return;
+    if (refereeOnly(m)) { showToast('Set zaczyna sędzia', 'warn'); return; }
     if (m.liveSet || isServeDuelActive(m)) {
       appAlert('Zakończ lub anuluj trwający set', 'warn');
       return;
@@ -29117,6 +29218,7 @@ async function onContentClick(e) {
     // to samo dotknięcie zatwierdziło właśnie gościa i samo otworzyło tę listę — nie zamykaj jej
     if (draft.openPlayerPickerSlot === slot && Date.now() - singlesAutoOpenedAt < 350) return;
     draft.openPlayerPickerSlot = draft.openPlayerPickerSlot === slot ? null : slot;
+    if (draft.rotationSourceId != null) { draft.openRestId = null; lineupTipSeen(true); }
     const doublesDraft = getDoublesMatchDraft();
     if (doublesDraft) doublesDraft.openTeamPickerSide = null;
     if (newTeamOpen) updateNewTeamFormDOM();
@@ -29189,8 +29291,9 @@ async function onContentClick(e) {
       appAlert(
         'Zaznaczone są osoby, które grają dziś w tej serii.\n\n'
         + 'Ktoś doszedł? Zaznacz go albo dodaj „+ Nowy gość”.\n'
-        + 'Ktoś poszedł do domu? Odznacz go — nie będzie losowany, a jeśli był w składzie, jego miejsce zostanie puste.\n\n'
-        + 'Losowanie: najpierw grają ci, którzy grali dziś najmniej; pary łączone tak, by nie powtarzać poprzednich.',
+        + 'Ktoś poszedł do domu? Odznacz go — nie będzie brany do składów.\n\n'
+        + 'Propozycja: gra ten, kto siedział, schodzi ten, kto gra najdłużej, a pary się nie powtarzają. Dwie strzałki pokazują kolejne składy, od najlepszego. Miotełka czyści wszystko, żeby ułożyć skład ręcznie.\n\n'
+        + 'Dotknij osoby w składzie, żeby ją zamienić. Dotknij odpoczywającej, gdy ktoś chce usiąść za nią.',
         'info',
         'Kto jest na hali?'
       );
@@ -29199,7 +29302,7 @@ async function onContentClick(e) {
     appAlert(
       'Zaznacz osoby, które dziś grają — także te, które czekają na zmianę.\n\n'
       + 'Z tej listy aplikacja proponuje składy przy każdej „Zmianie składów”. Gdy ktoś wychodzi albo dochodzi, odznacz go lub zaznacz w oknie zmiany składów.\n\n'
-      + 'Propozycja: gra ten, kto siedział, schodzi ten, kto gra najdłużej, a pary się nie powtarzają. „Losuj inne” to zwykły los, więc ktoś może siedzieć drugi raz.\n\n'
+      + 'Propozycja: gra ten, kto siedział, schodzi ten, kto gra najdłużej, a pary się nie powtarzają. Dwie strzałki pokazują kolejne składy, a miotełka czyści wszystko.\n\n'
       + 'Jak działa losowanie:\n'
       + '• grają ci, którzy dziś grali najmniej (czekający wchodzą pierwsi),\n'
       + '• pary łączone są tak, by grały ze sobą jak najrzadziej i nie powtarzały poprzedniego meczu,\n'
@@ -29267,8 +29370,9 @@ async function onContentClick(e) {
     const id = Number(e.target.closest('[data-action="toggle-present-player"]').dataset.playerId);
     const cur = normalizePresentIds(draft.presentIds);
     const removing = cur.includes(id);
-    const wasOwn = draft.rotationSourceId != null && lineupSource(draft) === 'own' && !!lineupKey(draftLineup(draft));
+    const wasOwn = draft.rotationSourceId != null && lineupSource(draft) === 'own' && (draft.manual || !!lineupKey(draftLineup(draft)));
     draft.presentIds = removing ? cur.filter(x => x !== id) : [...cur, id];
+    draft.ranked = null; draft.openRestId = null;
     if (draft.rotationSourceId != null && !wasOwn) { // ułożony ręcznie skład zostaje, propozycja liczy się od nowa
       proposeRotationLineup(draft);
       refreshMatchFormPlayersDOM();
@@ -29303,6 +29407,24 @@ async function onContentClick(e) {
     else draft.presentOpen = false;
     refreshMatchFormPlayersDOM();
     scrollFormToEl('.lineup-head');
+    return;
+  }
+
+  const rotationBtn = e.target.closest('[data-action^="rotation-"]');
+  if (rotationBtn) {
+    const draft = rosterRotationOpen ? rosterRotationDraft : null, id = Number(rotationBtn.dataset.playerId);
+    if (!draft) return;
+    syncActiveMatchDraftFromDom();
+    const act = rotationBtn.dataset.action;
+    if (act === 'rotation-next') nextRotationLineup(draft);
+    else if (act === 'rotation-clear') clearRotationLineup(draft);
+    else if (act === 'rotation-swap') swapRotationPlayer(draft, rotationBtn.dataset.slot, id);
+    else if (act === 'rotation-sit') swapRotationRest(draft, draft.openRestId, id);
+    else if (act === 'rotation-rest') { draft.openRestId = draft.openRestId === id ? null : id; draft.openPlayerPickerSlot = null; lineupTipSeen(true); }
+    refreshMatchFormPlayersDOM();
+    if (act === 'rotation-rest' && draft.openRestId) scrollFormToEl('.lineup-rest');
+    else if (draft.openPlayerPickerSlot) scrollFormToSlot(draft.openPlayerPickerSlot);
+    else if (act !== 'rotation-rest') scrollFormToEl('.lineup-head');
     return;
   }
 

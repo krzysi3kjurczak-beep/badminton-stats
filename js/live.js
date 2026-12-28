@@ -63,6 +63,7 @@
     if (!ch) return;
     const mine = link = { id, ch, on: false };
     ch.on('broadcast', { event: 'm' }, x => receive(x.payload));
+    ch.on('broadcast', { event: 'draw' }, x => { if (link === mine) showDraw(id, x.payload); });
     ch.subscribe(status => {
       if (link !== mine) return;
       if (status === 'SUBSCRIBED') {
@@ -194,7 +195,55 @@
   const canCancelStart = m => { look(m); return !!began && began.n > 1 && Date.now() - began.at < 60000; };
   window.BadmintonRally = { look, repeated, justBegan, canCancelStart, sincePoint: () => lastPt ? Date.now() - lastPt.at : Infinity };
 
+  /* ---------- v490: „Kto serwuje?” u pozostałych ----------
+     Serwis losuje albo wybiera ten, kto zaczął set. Reszta widzi to samo okno bez guzików, z tym samym losowaniem. */
+  let watch = null, hidden = '';
+  const duelKey = m => `${m.id}/${m.serveDuel?.startedAt || ''}`;
+  function sendDraw(m, draw) {
+    if (link?.on && Number(link.id) === Number(m.id)) { try { void link.ch.send({ type: 'broadcast', event: 'draw', payload: draw }); } catch (_) {} }
+  }
+  function closeWatch(now) {
+    if (!watch) return;
+    const el = watch.el;
+    watch = null;
+    el.classList.add('serve-watch--out');
+    setTimeout(() => el.remove(), now ? 0 : 320);
+  }
+  function paintWatch() {
+    if (typeof matches === 'undefined') return;
+    const m = matches.find(x => x.id === openMatchId);
+    const want = !!m && m.status === 'active' && isServeDuelActive(m) && !hasActiveLiveSet(m) && !canShowServePicker(m) && !isServeDuelStarter(m)
+      && !isServePickerTransitioning() && !window.BadmintonScreen?.active() && hidden !== duelKey(m) && !document.querySelector('#app-confirm, #app-alert, #app-tour, .roster-rotation-layer');
+    if (!want) { closeWatch(); return; }
+    if (watch?.key === duelKey(m)) return;
+    closeWatch(true);
+    const who = getPlayerName(m.serveDuel.startedByPlayerId, m), el = document.createElement('div');
+    const side = s => `<div class="serve-picker__choice" data-side="${s}">${renderSideAvatars(m, s, 'avatar-sm')}<span class="serve-picker__name">${escAttr(formatTeam(s === 'A' ? m.teamA : m.teamB, getTeamMeta(m, s), m))}</span></div>`;
+    el.className = 'serve-watch';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<div class="serve-watch__panel"><button class="serve-watch__close" data-serve-watch type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
+      <h3 class="serve-picker__title">Kto serwuje?</h3><p class="serve-picker__hint">${m.serveDuel.startedByPlayerId && getPlayer(m.serveDuel.startedByPlayerId) ? `Losuje <b>${escAttr(who)}</b>. Set otworzy się sam.` : 'Trwa losowanie. Set otworzy się sam.'}</p>
+      <div class="serve-picker__choices">${side('A')}${side('B')}</div></div>`;
+    document.body.appendChild(el);
+    watch = { key: duelKey(m), id: m.id, el };
+  }
+  function showDraw(id, d) {
+    if (!watch || Number(watch.id) !== Number(id) || !['A', 'B'].includes(d?.side) || !['A', 'B'].includes(d.start) || !Number.isInteger(d.steps) || d.steps < 0 || d.steps > 40) return;
+    const mine = watch, all = [...watch.el.querySelectorAll('.serve-picker__choice')];
+    runServeDraw(all, d.start, d.steps, () => watch === mine, () => all.forEach(b => {
+      if (b.dataset.side !== d.side) return;
+      b.classList.add('serve-picker__choice--selected', 'serve-picker__choice--confirm', 'serve-watch__won');
+      b.insertAdjacentHTML('afterbegin', `<span class="serve-picker__shuttle-confirm">${renderShuttleIcon(22, 'shuttle-icon serve-picker__shuttle-confirm-icon')}</span>`);
+    }));
+  }
+  document.addEventListener('click', e => {
+    if (!watch || !(e.target.closest?.('[data-serve-watch]') || e.target === watch.el)) return;
+    hidden = watch.key;
+    closeWatch();
+  });
+  setInterval(paintWatch, 300);
+
   setInterval(keep, 700);
   window.addEventListener('offline', close);
-  window.BadmintonLive = { touched, hasLostEdits, hasStaleEdits, cloudWins };
+  window.BadmintonLive = { sendDraw, touched, hasLostEdits, hasStaleEdits, cloudWins };
 })();

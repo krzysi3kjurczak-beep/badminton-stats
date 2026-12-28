@@ -14,8 +14,11 @@
   const BREAK_MAX_MS = 90 * 60 * 1000; // v472: opaska zostaje włączona przez cały mecz, także w długiej przerwie
   const NOTE_MS = 2000;
   let noteTimer = 0;
-  const UNDO_LAST_MS = 3000; // tyle opaską można cofnąć punkt kończący seta; dopiero potem gwizdek na wszystkich urządzeniach
+  const UNDO_LAST_MS = 5000; // tyle opaską można cofnąć punkt kończący seta; dopiero potem gwizdek na wszystkich urządzeniach
   let ending = null; // { key, at, mine }
+  /* v490: punkt cofa tylko ta opaska, która go dodała, i tylko dopóki to jest ostatni punkt; to samo z pomyłkowym startem seta. */
+  const myPoints = new Set(); let myStart = '';
+  const scoreKey = m => `${m.id}/${m.liveSet.n}/${m.liveSet.scoreA || 0}:${m.liveSet.scoreB || 0}`;
   const WAIT_MAX_MS = 90 * 60 * 1000; // ławka w serii debla
   const media = navigator.mediaSession;
   const DEFAULT_MAP = { prev: 'undo', pause: 'me', next: 'them' };
@@ -46,7 +49,7 @@
 
   /** Zawsze ten sam set, nawet gdy ktoś w trakcie zajrzy do innej zakładki. */
   function currentMatch() {
-    const live = matches.filter(x => x.status === 'active' && hasActiveLiveSet(x) && mayUse(x) && canScoreMatch(x) && inLink(x));
+    const live = matches.filter(x => x.status === 'active' && hasActiveLiveSet(x) && mayUse(x) && inLink(x));
     return live.find(x => x.id === openMatchId) || live.find(x => x.id === matchId) || live.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
   }
   /** Opaska liczy tylko u grających i u sędziego. Kto czeka albo tylko patrzy (także admin i założyciel meczu), ma ją wstrzymaną. */
@@ -143,13 +146,15 @@
    * v466: co widać, gdy żaden set nie trwa. Pierwszy set meczu (także po zmianie składów) ma losowanie, więc zaczyna się na telefonie.
    * Każdy kolejny można zacząć guzikiem „punkt dla nas”: serwuje zwycięzca poprzedniego. Liczy się tylko naciśnięcie, gdy pytanie już widać.
    */
-  const ASK_MS = 4000, ASK_SAFE_MS = 700; // tyle zostaje wynik seta; tyle pytanie musi być na opasce
+  const ASK_MS = 7000, ASK_SAFE_MS = 700; // tyle zostaje wynik seta; tyle pytanie musi być na opasce
   let ask = null; // { id, n, at }
   let endOver = false; // wyłączamy, bo seria się skończyła (a nie po długiej przerwie)
   function idleText(m) {
     const me = mySide(m), names = `${ourName(m)} vs ${shortName(m, other(me))}`;
     if (isServeDuelActive(m)) return { title: names, artist: 'Losowanie na telefonie' };
     if (needsServePicker(m)) return { title: names, artist: 'Zacznij na telefonie' };
+    // v490: o kolejny set pyta tylko opaska osoby, której telefon prowadzi dodatkowy ekran; przy sędzim zaczyna sędzia
+    if (!canScoreMatch(m) || window.BadmintonScreen?.asksHere && !BadmintonScreen.asksHere()) return { title: names, artist: 'Przerwa' };
     const n = (m.sets || []).filter(s => s.status !== 'live').length + 1;
     return { title: `Zacząć ${n}. set?`, artist: BLANK, n }; // kto serwuje i skąd, dopiero po starcie
   }
@@ -170,6 +175,7 @@
     if (!usable(m) || !canScoreMatch(m) || hasActiveLiveSet(m) || isServeDuelActive(m) || idleText(m).n !== ask.n) return;
     ask = null;
     startNextSet(m);
+    if (m.liveSet) myStart = `${m.id}/${m.liveSet.n}`;
     window.BadmintonRally.look(m);
     sync();
   }
@@ -177,8 +183,8 @@
   function show(m, force) {
     const me = mySide(m), ls = m.liveSet, pts = s => (s === 'A' ? ls.scoreA : ls.scoreB) || 0;
     const last = isLiveSetEnding(m), key = `${ls.n}/${ls.scoreA}:${ls.scoreB}`;
-    const title = last ? `Koniec seta? ${scoreFor(ls, me)}` : `${ourName(m)} ${pts(me)}:${pts(other(me))} ${shortName(m, other(me))}`;
-    const artist = last ? 'Pomyłka? Cofnij' : infoLine(m);
+    const title = `${ourName(m)} ${pts(me)}:${pts(other(me))} ${shortName(m, other(me))}`;
+    const artist = last ? 'Koniec seta' : infoLine(m);
     const text = `${key} ${title} ${artist}`;
     const pos = getLiveSetElapsed(m), drift = Math.abs(shownPos + (Date.now() - shownAt) / 1000 - pos);
     if (force || text !== shown) {
@@ -215,6 +221,7 @@
     if (first) showToast(m || ask ? 'Zegarek działa' : 'Zegarek działa. Punkty policzy, gdy ruszy set.', 'info');
     if (!m) { startFromBand(btn); return; }
     if (m.id !== matchId) return;
+    if (!canScoreMatch(m)) { flash(m, 'Liczy sędzia'); return; }
     const me = mySide(m), on = !!window.BadmintonSounds?.getSettings().on;
     // potwierdzenie słychać z kortu, także przy zgaszonym ekranie; punkt rywali brzmi niżej
     const what = btn === 'undo' ? 'undo' : btn === 'me' ? me : other(me);
@@ -227,6 +234,7 @@
     if (btn === 'undo') {
       if (!(m.liveSet.scoreA || m.liveSet.scoreB)) {
         if (!window.BadmintonRally.canCancelStart(m)) return;
+        if (myStart !== `${m.id}/${m.liveSet.n}`) { flash(m, 'Set już trwa'); return; }
         if (on) sfx('undo', { force: true, court: true }); // pomyłkowy start: set znika, wraca pytanie
         removeSetFromMatch(m, m.liveSet.n, true);
         window.BadmintonRally.look(m);
@@ -234,12 +242,14 @@
         sync();
         return;
       }
+      if (!myPoints.delete(scoreKey(m))) { flash(m, 'Nie Twój punkt'); return; }
       if (on) sfx('undo', { force: true, court: true });
       undoLiveSetPoint(m);
     } else {
       const side = what;
       if (on) sfx('point', { force: true, court: true, alt: side !== me });
       adjustLiveScore(m, side, 1, { hold: true });
+      if (m.liveSet) myPoints.add(scoreKey(m));
       if (isLiveSetEnding(m)) {
         ending = { key: `${m.id}/${m.liveSet.n}/${m.liveSet.scoreA}:${m.liveSet.scoreB}`, at: Date.now(), mine: true };
         setTimeout(sync, UNDO_LAST_MS + 30);
@@ -455,7 +465,7 @@
     if (!e.target.closest?.('[data-action="pilot"]')) return;
     const m = matches.find(x => x.id === openMatchId);
     if (held) { held = false; return; } // to było przytrzymanie, instrukcja już jest otwarta
-    if (!usable(m) || !requireMatchScore(m)) return;
+    if (!usable(m) || !refereeOnly(m) && !requireMatchScore(m)) return;
     if (wanted && noSignal) { void probe(m); return; } // szara, miga: czeka na sygnał, więc pokazujemy próbę zamiast rozłączać
     if (!userSession.pilotNoHelp) { void openDialog(m); return; }
     toggle(m);
@@ -617,7 +627,7 @@
     const inMatch = usable(m) && !setPlayOpen && !matchInfoOpen && !isMatchEditMode(m) && !!document.querySelector('.match-page:not(.match-page--info-open)');
     const here = inSet || inMatch;
     // okno na wierzchu (losowanie, pytanie, samouczek): powiadomienie czeka schowane, żeby nic na siebie nie nachodziło
-    const busy = isServePickerTransitioning() || !!m && isServeDuelActive(m) || !!document.querySelector('.serve-picker-layer, #app-confirm, #app-alert, #app-tour, #serve-tip, #score-pick, .pick-dialog, #court-alarm');
+    const busy = isServePickerTransitioning() || !!m && isServeDuelActive(m) || !!document.querySelector('.serve-picker-layer, .serve-watch, .roster-rotation-layer, #app-confirm, #app-alert, #app-tour, #serve-tip, #score-pick, .pick-dialog, #court-alarm');
     if (el) {
       if (wanted || !m || el.dataset.match !== String(m.id) || hasActiveLiveSet(m) && (m.liveSet.scoreA || m.liveSet.scoreB || getLiveSetElapsed(m) > 60)) { closeTip(); return; }
       const view = inSet ? 'set' : 'match';
@@ -664,13 +674,14 @@
         heard = true; paintButton(); // ikonka mówi to samo co komunikat
         el.classList.add('pilot-tip--done');
         playConnected();
-        el.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Połączono ponownie</strong><small>Możesz dalej liczyć punkty z ręki.</small></span>`;
+        const now = currentMatch(); // v490: w rozgrzewce i przerwie nie ma jeszcze czego liczyć
+        el.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Połączono ponownie</strong>${now && canScoreMatch(now) ? '<small>Możesz dalej liczyć punkty z ręki.</small>' : ''}</span>`;
         setTimeout(() => el.remove(), 3000);
       } else if (el && !el.dataset.done && !wanted) el.remove();
       return;
     }
     if (document.hidden) return; // okienko dopiero, gdy ktoś patrzy
-    if (document.querySelector('#app-confirm, #app-alert, #app-tour, #score-pick, .pick-dialog, #court-alarm, .serve-picker-layer') || isServePickerTransitioning()) { if (el) el.hidden = true; return; }
+    if (document.querySelector('#app-confirm, #app-alert, #app-tour, #score-pick, .pick-dialog, #court-alarm, .serve-picker-layer, .roster-rotation-layer') || isServePickerTransitioning()) { if (el) el.hidden = true; return; }
     if (el && !el.dataset.done) { el.hidden = false; return; }
     el?.remove();
     closeTip();
@@ -722,6 +733,9 @@
   window.BadmintonPilot = {
     sync: () => { if (wanted) sync(); }, // zmiana z innego telefonu: napis na opasce od razu
     icon: ICON,
+    keyIcon: k => KEY_ICONS[k] || '',
+    /** Guzik „punkt dla nas / zatwierdź” działającej opaski, do pokazania na dodatkowym ekranie. */
+    startKey: () => wanted && !blocked && heard ? KEYS.find(k => keyMap()[k] === 'me') : '',
     cardOpen: () => cardOpen,
     profileCard,
     button: m => supported() && !window.BadmintonDesk?.on() && (!m || mayUse(m)) ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}" aria-label="${label()}">${ICON_LIVE}</button>` : '',
