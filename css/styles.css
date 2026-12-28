@@ -11487,3 +11487,19 @@ body:not(.sheet-pin) .confirm-sheet:has(.btn--biometric) :is(.sheet-pin-only, .c
 .app-tour__dots { gap: 4px; }
 .app-tour__dot { width: 5px; height: 5px; }
 .app-tour__tap { white-space: nowrap; }
+
+/* v493: miejsca ukryte i testowe */
+.place-tile__icon--test { background: rgba(167, 139, 250, .18); color: #a78bfa; }
+.place-tile__icon--hidden { background: rgba(148, 163, 184, .16); color: var(--text-muted); }
+.pick-tile:has(.place-tile__icon--test) { border-color: rgba(167, 139, 250, .55); }
+.pick-tile:has(.place-tile__icon--test) .pick-tile__meta { color: #a78bfa; }
+.admin-venue__top { display: flex; align-items: center; gap: 8px; }
+.admin-venue__top strong { flex: 1 1 auto; min-width: 0; }
+.admin-venue__flag { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--border-strong); border-radius: 12px; background: none; color: var(--text-muted); cursor: pointer; }
+.admin-venue__flag--on { color: var(--accent); }
+.admin-venue__flag--test { border-color: #a78bfa; background: rgba(167, 139, 250, .16); color: #a78bfa; }
+.admin-venue--test { border-color: rgba(167, 139, 250, .6) !important; }
+.admin-venue--hidden { opacity: .8; }
+.admin-venue__note { color: #a78bfa !important; }
+.match-where__test { display: inline-flex; align-items: center; gap: 6px; color: #a78bfa; font-size: .84rem; }
+.match-where__test svg { width: 16px; height: 16px; }

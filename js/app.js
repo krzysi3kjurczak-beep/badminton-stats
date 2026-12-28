@@ -1094,6 +1094,7 @@ function renderIosCalendarIcon(date) {
 const PLACE_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a8 8 0 00-8 8c0 5.2 5.3 10 7.3 11.7a1 1 0 001.4 0C14.7 20 20 15.2 20 10a8 8 0 00-8-8zm0 11a3 3 0 110-6 3 3 0 010 6z"/></svg>`;
 const COURT_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="1"/><path d="M5 12h14M5 7.5h14M5 16.5h14M12 2.5v5M12 16.5v5"/></svg>`;
 const NOTE_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"/><path d="M9 11h6M9 15h6"/></svg>`;
+const FLASK_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6.5L4.8 18a2 2 0 001.7 3h11a2 2 0 001.7-3L14 9.5V3M7.2 15h9.6"/></svg>';
 const HEART_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5S3 15.2 3 9.2A4.7 4.7 0 0112 7a4.7 4.7 0 019 2.2c0 6-9 11.3-9 11.3z"/></svg>`;
 const INVITE_PLUS_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>`;
 const PLAN_OVERLAY_CLOSE = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
@@ -3315,6 +3316,32 @@ function getPlanVenues() {
   return list.length ? list : PLAN_VENUES;
 }
 
+/* v493: ukryte miejsce (`hidden`) i testowe (`test`, najwyżej jedno) widzi przy wyborze tylko admin. Stare gry zachowują nazwę. */
+const isPrivateVenue = v => !!(v?.hidden || v?.test);
+function getPickVenues() {
+  const list = getPlanVenues();
+  if (isAppAdmin()) return list;
+  const open = list.filter(v => !isPrivateVenue(v));
+  return open.length ? open : list;
+}
+/** Domyślne miejsce nigdy nie jest ukryte ani testowe. */
+const defaultVenueId = () => (getPlanVenues().find(v => !isPrivateVenue(v)) || getPlanVenues()[0]).id;
+
+/** Mecz w miejscu testowym: jest na liście, ale nie liczy się do rankingów, statystyk ani odznak. */
+function isPracticeMatch(m) {
+  const id = getMatchPlaceId(m);
+  return !!id && venues.some(v => v.id === id && v.test && !v.deletedAt);
+}
+const countedMatches = () => venues.some(v => v.test && !v.deletedAt) ? matches.filter(m => !isPracticeMatch(m)) : matches;
+
+/** Raz: istniejący „Domek” staje się miejscem testowym (robi to telefon admina, gdy zna już ligę z chmury). */
+function markHomeAsTest() {
+  if (!isAppAdmin() || !hasAuthAccount() || authBootstrapPending || isTestMode() || !BadmintonCloud.cachedMatchAt || venues.some(v => v.test != null)) return;
+  const home = getPlanVenues().find(v => v.name.trim().toLowerCase() === 'domek');
+  if (home) { saveVenue({ id: home.id, test: true }); render(); }
+}
+setInterval(markHomeAsTest, 20000);
+
 function getPlanVenue(placeId) {
   return getAllPlanVenues().find(v => v.id === placeId) || null; // także usunięte — stare gry nadal mają nazwę
 }
@@ -3667,7 +3694,7 @@ function createPlannedSessionFromDraft() {
     createdByPlayerId: userSession.playerId,
     scheduledAt: scheduledAt.toISOString(),
     endsAt: planEndFromDraft(scheduledAt, draft.endTime),
-    placeId: draft.placeId || getPlanVenues()[0].id,
+    placeId: draft.placeId || defaultVenueId(),
     defaultFormat: format,
     court: '',
     notes: String(draft.notes || '').trim().slice(0, MAX_PLAN_NOTES_LEN),
@@ -3734,7 +3761,7 @@ function plannedSessionEditDefault(session) {
     date: Number.isNaN(d.getTime()) ? todayIso() : dateToLocalIso(d),
     time: Number.isNaN(d.getTime()) ? '18:00' : `${pad(d.getHours())}:${pad(d.getMinutes())}`,
     endTime: getPlanEndMs(session) ? hhmm(getPlanEndMs(session)) : '',
-    placeId: session.placeId || getPlanVenues()[0].id,
+    placeId: session.placeId || defaultVenueId(),
     format: session.defaultFormat === 'doubles' ? 'doubles' : 'singles',
     dateError: '',
     timeError: '',
@@ -3781,7 +3808,7 @@ function savePlannedSessionEdit(sessionId) {
   const format = draft.format === 'doubles' ? 'doubles' : 'singles';
   session.scheduledAt = scheduledAt.toISOString();
   session.endsAt = planEndFromDraft(scheduledAt, draft.endTime);
-  session.placeId = draft.placeId || getPlanVenues()[0].id;
+  session.placeId = draft.placeId || defaultVenueId();
   session.defaultFormat = format;
   touchPlannedSessionUpdated(session);
   planEditOpen = false;
@@ -5009,6 +5036,7 @@ function computeSideAchievements(pool, sideOf, { playerId = null } = {}) {
 
 /** Zbiór id zdobytych osiągnięć zawodnika (z całej historii lub z podanej puli meczów). */
 function computePlayerAchievements(playerId, pool = matches) {
+  pool = pool.filter(m => !isPracticeMatch(m));
   const got = computeSideAchievements(pool, m => playerSideInMatch(playerId, m), { playerId });
   if (got.size && isPlayerRankLeader(playerId, pool)) got.add('rank_1');
   ['rivals_5'].forEach(id => got.delete(id));
@@ -5016,6 +5044,7 @@ function computePlayerAchievements(playerId, pool = matches) {
 }
 
 function computeTeamAchievements(teamId, pool = matches) {
+  pool = pool.filter(m => !isPracticeMatch(m));
   const got = computeSideAchievements(pool, m => teamSideInMatch(teamId, m));
   const allowed = new Set(TEAM_ACHIEVEMENTS.map(a => a.id));
   [...got].forEach(id => { if (!allowed.has(id)) got.delete(id); });
@@ -5068,7 +5097,7 @@ function getAchievement(id, team = false) {
 
 /** Po zakończeniu meczu: nowe odznaki dla uczestników (porównanie z historią bez tego meczu). */
 function notifyAchievements(m, beforeList = null) {
-  if (!m || m.status !== 'finished') return;
+  if (!m || m.status !== 'finished' || isPracticeMatch(m)) return;
   const before = beforeList || matches.filter(x => x.id !== m.id);
   getNotifiablePlayerIds(getMatchPlayerIds(m)).forEach(pid => {
     const prev = computePlayerAchievements(pid, before);
@@ -5103,7 +5132,7 @@ function notifyAchievements(m, beforeList = null) {
 
 /** v384: awans w rankingu sezonu (łącznie) po meczu — tylko dla zawodnika, bez bliskich. */
 function notifyRankChangesFor(pids, beforeList, season, key, matchId) {
-  const inSeason = list => list.filter(x => matchSeasonYear(x) === season);
+  const inSeason = list => list.filter(x => matchSeasonYear(x) === season && !isPracticeMatch(x));
   const before = getPlayerRanking(inSeason(beforeList), 'combined');
   const after = getPlayerRanking(inSeason(matches), 'combined');
   getNotifiablePlayerIds(pids).forEach(pid => {
@@ -5115,9 +5144,9 @@ function notifyRankChangesFor(pids, beforeList, season, key, matchId) {
 }
 
 function notifyRankChanges(m) {
-  if (!m || m.status !== 'finished' || isMatchArchive(m)) return;
+  if (!m || m.status !== 'finished' || isMatchArchive(m) || isPracticeMatch(m)) return;
   const season = matchSeasonYear(m);
-  const pool = matches.filter(x => matchSeasonYear(x) === season);
+  const pool = countedMatches().filter(x => matchSeasonYear(x) === season);
   const before = getPlayerRanking(pool.filter(x => x.id !== m.id), 'combined');
   const after = getPlayerRanking(pool, 'combined');
   getNotifiablePlayerIds(getMatchPlayerIds(m)).forEach(pid => {
@@ -8991,7 +9020,7 @@ function renderGuestClaimAdminCard(player) {
 function computeTeamWins() {
   const wins = {};
   teams.forEach(t => { wins[t.id] = 0; });
-  matches.forEach(m => {
+  countedMatches().forEach(m => {
     if (m.status !== 'finished') return;
     const winSide = m.scoreA > m.scoreB ? 'A' : m.scoreB > m.scoreA ? 'B' : null;
     if (!winSide) return;
@@ -11903,7 +11932,7 @@ function getSeasonYears() {
 
 function getStatsSeasonMatches() {
   const season = getActiveStatsSeason();
-  return season === 'all' ? matches : matches.filter(m => matchSeasonYear(m) === season);
+  return season === 'all' ? countedMatches() : countedMatches().filter(m => matchSeasonYear(m) === season);
 }
 
 function isAllSeasonsView() {
@@ -12019,7 +12048,7 @@ window.addEventListener('resize', () => requestAnimationFrame(clampOpenMenus));
 function computeWins() {
   const wins = {};
   players.forEach(p => { wins[p.id] = 0; });
-  matches.forEach(m => {
+  countedMatches().forEach(m => {
     if (m.status !== 'finished' || m.result !== 'win') return;
     const winSide = m.scoreA > m.scoreB ? 'A' : m.scoreB > m.scoreA ? 'B' : null;
     if (!winSide) return;
@@ -12168,7 +12197,7 @@ function previousMonthKey(now = new Date()) {
 }
 
 function computeMonthSummary(pid, month) {
-  const list = matches
+  const list = countedMatches()
     .filter(m => m.status === 'finished' && String(m.date || '').startsWith(month) && playerSideInMatch(pid, m))
     .sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
   if (!list.length) return null;
@@ -12248,7 +12277,7 @@ function computeYearSummary(pid, year) {
   delete s.month;
   s.year = year;
   const months = {};
-  matches.filter(m => m.status === 'finished' && String(m.date || '').startsWith(year) && playerSideInMatch(pid, m)).forEach(m => {
+  countedMatches().filter(m => m.status === 'finished' && String(m.date || '').startsWith(year) && playerSideInMatch(pid, m)).forEach(m => {
     const k = String(m.date).slice(0, 7);
     const side = playerSideInMatch(pid, m);
     const won = (side === 'A' ? m.scoreA : m.scoreB) > (side === 'A' ? m.scoreB : m.scoreA);
@@ -12272,7 +12301,7 @@ function computeYearSummary(pid, year) {
 
 /** v430: końcowe miejsca w rankingach roku (te same listy co w Rankingach) i informacja, czy ktoś grał mało. */
 function computeYearRanks(pid, year) {
-  const pool = matches.filter(m => m.status === 'finished' && Number(matchSeasonYear(m)) === Number(year));
+  const pool = countedMatches().filter(m => m.status === 'finished' && Number(matchSeasonYear(m)) === Number(year));
   const all = players.map(p => ({ p, stats: computePlayerStats(p.id, pool) }));
   const ranks = {};
   ['combined', 'singles', 'doubles'].forEach(f => {
@@ -12389,7 +12418,7 @@ function pickDuoPool(test) {
   const done = m => m.status === 'finished' && test(m);
   const season = getStatsSeasonMatches().filter(done);
   if (season.length || isAllSeasonsView()) return { list: season, all: isAllSeasonsView() };
-  return { list: matches.filter(done), all: true };
+  return { list: countedMatches().filter(done), all: true };
 }
 
 function duoSeasonLabel(all) {
@@ -12472,7 +12501,7 @@ function renderRivalH2HCard(rivalId) {
 
 /** v406/v407: forma — tylko 5 ostatnich zakończonych meczów (singiel i debel razem, wszystkie sezony). */
 function renderFormCard(sideOf) {
-  const recent = matches.filter(m => m.status === 'finished' && sideOf(m))
+  const recent = countedMatches().filter(m => m.status === 'finished' && sideOf(m))
     .sort(compareMatchesNewestFirst).slice(0, 5);
   if (!recent.length) return '';
   const res = recent.map(m => {
@@ -22995,7 +23024,7 @@ async function ensureVenueCoords() {
 function findNearestVenue(pos) {
   // v464: telefon podaje położenie z błędem (w hali bywa ponad kilometr), więc o ten błąd szukamy dalej
   const err = Math.min(pos.acc || 0, GEO_MAX_ERR_M);
-  const near = getPlanVenues().filter(hasCoords).map(v => ({ v, d: distanceM(pos, v) }))
+  const near = getPickVenues().filter(hasCoords).map(v => ({ v, d: distanceM(pos, v) }))
     .filter(x => x.d <= GEO_NEAR_M + err).sort((a, b) => a.d - b.d);
   if (near.length < 2 || err < 100) return near[0] || null;
   // kilka miejsc w granicach błędu: nie wiadomo, które bliżej, więc to, w którym gracie najczęściej
@@ -23154,11 +23183,11 @@ function renderPlanPlaceField(id, placeId, ctx) {
 /** Ostatnie miejsce, w którym grałem — podpowiedź w planowaniu. */
 function getUsualPlaceId() {
   const me = Number(userSession.playerId);
-  const ok = id => id && getPlanVenues().some(v => v.id === id);
+  const ok = id => id && getPickVenues().some(v => v.id === id);
   const m = [...matches].filter(x => getMatchPlayerIds(x).map(Number).includes(me) && ok(getMatchPlaceId(x))).sort(compareMatchesNewestFirst)[0];
   if (m) return getMatchPlaceId(m);
   const p = [...plannedSessions].filter(s => Number(s.createdByPlayerId) === me && ok(s.placeId)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
-  return p?.placeId || getPlanVenues()[0].id;
+  return p?.placeId || defaultVenueId();
 }
 
 /* ---------- wybór i dodawanie miejsca ---------- */
@@ -23194,20 +23223,20 @@ function getPickedPlaceId() {
   return null;
 }
 
-function renderPlaceIconTile() {
-  return `<span class="place-tile__icon" aria-hidden="true">${PLACE_ICON}</span>`;
+function renderPlaceIconTile(v = null) {
+  return `<span class="place-tile__icon${v?.test ? ' place-tile__icon--test' : v?.hidden ? ' place-tile__icon--hidden' : ''}" aria-hidden="true">${PLACE_ICON}</span>`;
 }
 
 function renderPlaceList() {
   const uses = new Map();
   matches.forEach(m => { const p = getMatchPlaceId(m); if (p) uses.set(p, (uses.get(p) || 0) + 1); });
   const cur = getPickedPlaceId();
-  const list = getPlanVenues().map(v => ({ v, d: geoPos && hasCoords(v) ? distanceM(geoPos, v) : null, n: uses.get(v.id) || 0 }))
+  const list = getPickVenues().map(v => ({ v, d: geoPos && hasCoords(v) ? distanceM(geoPos, v) : null, n: uses.get(v.id) || 0 }))
     .sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9) || b.n - a.n || a.v.name.localeCompare(b.v.name, 'pl'));
   return renderPickDialog({
     title: 'Gdzie gracie?',
     sections: [{ title: '', tiles: list.map(({ v, d }) => renderPickTile({
-      id: escAttr(v.id), attr: 'data-place-pick', avatar: renderPlaceIconTile(), name: v.name, meta: d != null ? formatDistance(d) : '', active: v.id === cur,
+      id: escAttr(v.id), attr: 'data-place-pick', avatar: renderPlaceIconTile(v), name: v.name, meta: v.test ? 'testowe' : v.hidden ? 'ukryte' : d != null ? formatDistance(d) : '', active: v.id === cur,
     })) }],
     closeAction: 'place-close',
     emptyText: 'Brak miejsc.',
@@ -23553,7 +23582,7 @@ async function startVenueMap() {
   p.leaflet = map;
   // miejsca z listy: zielone kropki, dotknięcie przenosi tam pinezkę
   if (!v) {
-    getPlanVenues().filter(hasCoords).forEach(x => window.L.circleMarker([x.lat, x.lng], { radius: 9, weight: 3, color: '#fff', fillColor: '#15803d', fillOpacity: 1 })
+    getPickVenues().filter(hasCoords).forEach(x => window.L.circleMarker([x.lat, x.lng], { radius: 9, weight: 3, color: '#fff', fillColor: x.test ? '#7c3aed' : '#15803d', fillOpacity: 1 })
       .on('click', () => { if (placePicker === p) map.setView([x.lat, x.lng], Math.max(16, map.getZoom())); }).addTo(map));
   }
   showMeOnMap(p);
@@ -23690,7 +23719,8 @@ function renderMatchWhere(m) {
   const place = placeId ? `
       <button type="button" class="match-where__row match-where__place" data-action="match-open-plan-maps" data-place-id="${escAttr(placeId)}" aria-label="Otwórz w Mapach Google: ${escAttr(getPlanVenueName(placeId))}">
         ${PLACE_ICON}<span>${escAttr(getPlanVenueName(placeId))}${meta?.court ? ` · kort&nbsp;${escAttr(meta.court)}` : ''}</span>
-      </button>
+      </button>${isPracticeMatch(m) ? `
+      <span class="match-where__test">${FLASK_ICON}Mecz testowy, poza rankingiem</span>` : ''}
       ${canChange && isMatchEditMode(m) ? `<button type="button" class="match-where__change${admin}" data-action="place-open" data-place-ctx="edit" data-match-id="${m.id}">Zmień miejsce</button>` : ''}`
     : canChange ? `
       <button type="button" class="match-where__change${admin}" data-action="place-open" data-place-ctx="edit" data-match-id="${m.id}">+ Dodaj miejsce</button>` : '';
@@ -23726,9 +23756,9 @@ function renderPlaceFilterDialog(ids) {
   const uses = new Map();
   matches.forEach(m => { const p = getMatchPlaceId(m) || 'none'; uses.set(p, (uses.get(p) || 0) + 1); });
   const count = id => { const n = uses.get(id) || 0; return `${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczów' })}`; };
-  const all = [...new Set([...getPlanVenues().map(v => v.id), ...uses.keys(), ...ids])].filter(id => id !== 'none')
+  const all = [...new Set([...getPickVenues().map(v => v.id), ...uses.keys(), ...ids])].filter(id => id !== 'none')
     .sort((a, b) => (uses.get(b) || 0) - (uses.get(a) || 0) || getPlanVenueName(a).localeCompare(getPlanVenueName(b), 'pl'));
-  const tile = (id, name) => renderPickTile({ id: escAttr(id), attr: 'data-filter-place', avatar: renderPlaceIconTile(), name, meta: count(id), active: ids.includes(id), check: true });
+  const tile = (id, name) => renderPickTile({ id: escAttr(id), attr: 'data-filter-place', avatar: renderPlaceIconTile(getPlanVenue(id)), name, meta: count(id), active: ids.includes(id), check: true });
   return renderPickDialog({
     title: 'Miejsce',
     sections: [{ title: '', tiles: all.map(id => tile(id, getPlanVenueName(id))) }, { title: 'Starsze mecze', tiles: uses.get('none') || ids.includes('none') ? [tile('none', 'Bez miejsca')] : [] }],
@@ -24313,6 +24343,31 @@ function cleanVenueText(v, max) {
   return String(v || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+const eyeIcon = open => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>${open ? '' : '<path d="M4 20L20 4"/>'}</svg>`;
+
+/** v493: oko chowa miejsce przed innymi; probówka (najwyżej jedna) oznacza miejsce testowe. */
+document.addEventListener('click', e => {
+  const btn = e.target.closest?.('[data-action="admin-venue-eye"], [data-action="admin-venue-test"]');
+  if (!btn || !isAppAdmin() || !adminPanelUnlocked) return;
+  const v = getPlanVenue(btn.dataset.venueId);
+  if (!v) return;
+  if (btn.dataset.action === 'admin-venue-eye') {
+    if (!v.hidden && getPlanVenues().filter(x => !isPrivateVenue(x) && x.id !== v.id).length < 1) { showToast('Jedno miejsce musi zostać widoczne', 'warn'); return; }
+    saveVenue({ id: v.id, hidden: !v.hidden });
+    showToast(v.hidden ? 'Wszyscy widzą to miejsce' : 'Miejsce widzisz tylko Ty', 'success');
+    render();
+    return;
+  }
+  const n = matches.filter(m => getMatchPlaceId(m) === v.id).length;
+  void showTapConfirm({ title: v.test ? 'Wyłączyć miejsce testowe?' : 'To ma być miejsce testowe?', note: v.test ? 'Mecze stąd znowu policzą się do rankingu.' : `Mecze stąd${n ? ` (${n})` : ''} nie będą się liczyć do rankingu i statystyk.`, confirmLabel: 'Tak' }).then(ok => {
+    if (!ok) return;
+    const old = getPlanVenues().filter(x => x.test && x.id !== v.id).map(x => ({ id: x.id, test: false }));
+    saveVenues([...old, { id: v.id, test: !v.test }]);
+    showToast(v.test ? 'Miejsce jest już zwykłe' : 'Miejsce testowe ustawione', 'success');
+    render();
+  });
+});
+
 function renderAdminVenues() {
   const list = getPlanVenues();
   const uses = new Map();
@@ -24335,8 +24390,11 @@ function renderAdminVenues() {
         </div>`;
     }
     return `
-        <div class="admin-archive__item">
-          <strong>${escAttr(v.name)}</strong>
+        <div class="admin-archive__item${v.test ? ' admin-venue--test' : ''}${v.hidden ? ' admin-venue--hidden' : ''}">
+          <div class="admin-venue__top"><strong>${escAttr(v.name)}</strong>
+            <button class="admin-venue__flag${v.test ? ' admin-venue__flag--test' : ''}" data-action="admin-venue-test" data-venue-id="${escAttr(v.id)}" type="button" aria-pressed="${!!v.test}" aria-label="Miejsce testowe">${FLASK_ICON}</button>
+            ${v.test ? '' : `<button class="admin-venue__flag${v.hidden ? '' : ' admin-venue__flag--on'}" data-action="admin-venue-eye" data-venue-id="${escAttr(v.id)}" type="button" aria-pressed="${!v.hidden}" aria-label="${v.hidden ? 'Ukryte przed innymi. Pokaż' : 'Widoczne dla wszystkich. Ukryj'}">${eyeIcon(!v.hidden)}</button>`}</div>
+          ${v.test ? '<span class="admin-venue__note">Testowe: widzisz je tylko Ty, mecze nie liczą się do rankingu</span>' : v.hidden ? '<span class="admin-venue__note">Ukryte: widzisz je tylko Ty</span>' : ''}
           <span>${escAttr(v.address || 'Adres dociągnie się z mapy')}</span>
           ${renderVenueNotes(v.id)}
           <span class="admin-archive__by">${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczów' })}${by ? ` · dodał(a): ${escAttr(by)}` : ''}</span>
@@ -24351,7 +24409,7 @@ function renderAdminVenues() {
     <div class="profile-panel sub-screen admin-archive admin-venues">
       <div class="back-bar"><button class="back-btn" data-action="admin-sub-back" type="button">${ADMIN_BACK_ICON}Profil</button></div>
       <h2 class="admin-archive__title">${PLACE_ICON}<span>Miejsca gry</span></h2>
-      <p class="admin-bugs__hint">Nowe miejsca mogą dodawać wszyscy z kontem. Zmieniasz i usuwasz tylko Ty.${none ? ` Bez miejsca: ${none} ${plCountLabel(none, { one: 'mecz', few: 'mecze', many: 'meczów' })}.` : ''}</p>
+      <p class="admin-bugs__hint">Nowe miejsca mogą dodawać wszyscy z kontem. Zmieniasz i usuwasz tylko Ty. Oko ukrywa miejsce przed innymi, a probówka wybiera jedno miejsce testowe.${none ? ` Bez miejsca: ${none} ${plCountLabel(none, { one: 'mecz', few: 'mecze', many: 'meczów' })}.` : ''}</p>
       <button class="admin-action admin-action--danger" data-action="admin-venue-add" type="button">${PLACE_ICON}<span class="admin-action__label">Dodaj miejsce</span></button>
       ${areVenueNotesOn() ? '' : `<button class="admin-action" data-action="admin-notes-on" type="button">${NOTE_ICON}<span class="admin-action__label">Włącz uwagi dla zalogowanych</span></button>`}
       ${list.map(row).join('')}
@@ -25803,7 +25861,7 @@ function canShowShotSuggest() {
 
 /** Bieżąca seria zwycięstw zawodnika kończąca się na meczu m (0, jeśli m przegrany). */
 function playerWinStreakAt(pid, m) {
-  const list = matches
+  const list = countedMatches()
     .filter(x => x.status === 'finished' && playerSideInMatch(pid, x) && (x.createdAt || 0) <= (m.createdAt || 0))
     .sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
   let streak = 0;
