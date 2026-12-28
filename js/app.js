@@ -9088,6 +9088,7 @@ function analyzeSetLog(m, s, side) {
   };
   let run = 0;
   for (const ch of log.pts) {
+    if (s.srvAt?.[a + b]) server = s.srvAt[a + b]; // v499: ten punkt padł przy serwisie zmienionym przez admina
     const mineNext = side === 'A' ? [a + 1, b] : [a, b + 1];
     const oppNext = side === 'A' ? [a, b + 1] : [a + 1, b];
     if (isSetComplete(mineNext[0], mineNext[1], target)) r.setPoints += 1;
@@ -15444,6 +15445,7 @@ function commitLiveSet(m, auto = false, opts = {}) {
   if (prevRow && typeof prevRow.pts === 'string' && !prevRow.pbpBad) {
     setData.pts = prevRow.pts;
     setData.ptt = prevRow.ptt;
+    if (prevRow.srvAt && Object.keys(prevRow.srvAt).length) setData.srvAt = prevRow.srvAt;
   }
   const idx = m.sets.findIndex(s => s.n === ls.n);
   if (idx >= 0) m.sets[idx] = setData;
@@ -15832,7 +15834,7 @@ async function clearLiveSetScore(m) {
   hideLiveUndoChip();
   live.liveSet.scoreA = 0; live.liveSet.scoreB = 0; delete live.liveSet.srv;
   const row = live.sets?.find(s => s.n === live.liveSet.n);
-  if (row) { row.scoreA = 0; row.scoreB = 0; delete row.pts; delete row.ptt; delete row.pt0; delete row.pbpBad; }
+  if (row) { row.scoreA = 0; row.scoreB = 0; delete row.pts; delete row.ptt; delete row.pt0; delete row.pbpBad; delete row.srvAt; }
   touchMatchUpdated(live);
   saveState({ immediatePush: true });
   updateSetPlayDOM(live, { scoresOnly: true });
@@ -15896,12 +15898,15 @@ function recordLivePoint(m, row, side, delta, before) {
       row.ptt = [];
       row.pt0 = Date.now() - liveSetElapsedMs(m);
     }
+    const srv = m.liveSet.srv;
+    if (srv && srv.a === before.a && srv.b === before.b) row.srvAt = { ...row.srvAt, [row.pts.length]: srv.s };
     row.pts += side;
     row.ptt.push(Math.max(0, Math.round((Date.now() - row.pt0) / 100)));
   } else if (delta < 0 && typeof row.pts === 'string') {
     if (row.pts.endsWith(side)) {
       row.pts = row.pts.slice(0, -1);
       row.ptt.pop();
+      if (row.srvAt) delete row.srvAt[row.pts.length];
     } else {
       row.pbpBad = true;
     }
@@ -22313,7 +22318,8 @@ function renderAdminPanel() {
             <li><b>Jak:</b> w trwającym secie kliknij szybko 3 razy kafelek strony, która ma serwować. Klikaj w zdjęcie, nazwę albo puste miejsce obok, nie w punkty ani plus.</li>
             <li>Fioletowa ramka potwierdza zmianę, a lotka przeskakuje.</li>
             <li><b>Przed pierwszym punktem:</b> set zapisze się z nową stroną zaczynającą, także w statystykach.</li>
-            <li><b>W trakcie seta:</b> zmienia się tylko to, kto serwuje teraz.</li>
+            <li><b>W trakcie seta:</b> zmienia się to, kto serwuje teraz, i tak policzy się następny punkt. Początek seta zostaje bez zmian.</li>
+            <li>Każdy kolejny set zaczyna jak zwykle zwycięzca poprzedniego.</li>
             <li><b>Pierwszy set:</b> działa od pierwszego punktu, bo zaczynającego wybiera się przed startem.</li>
           </ul>
         </div>
