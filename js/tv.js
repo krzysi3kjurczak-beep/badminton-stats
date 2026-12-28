@@ -139,7 +139,7 @@
   }
 
   /* ---------- pilot: strzałki, OK, „Wstecz” ---------- */
-  const LAYERS = ['.tap-confirm', '#app-alert', '#app-confirm', '#screen-tv', '#fan-tv', '#score-pick', '.pick-dialog', '#court-alarm', '.roster-rotation-layer', '.serve-picker-layer', '.match-info-layer', '.overlay-layer'];
+  const LAYERS = ['.tap-confirm', '#app-alert', '#app-confirm', '#screen-tv', '#fan-who', '#fan-tv', '#score-pick', '.pick-dialog', '#court-alarm', '.roster-rotation-layer', '.serve-picker-layer', '.match-info-layer', '.overlay-layer'];
   const DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   const BACK_KEYS = new Set(['Escape', 'GoBack', 'BrowserBack', 'XF86Back']);
   const CANCEL = '[data-action="app-confirm-cancel"], [data-action="app-alert-ok"], [data-action="score-pick-close"], [data-action="close-match-info"], [data-action="cancel-serve-picker"], .set-detail__back, [data-action="close-roster-rotation"]';
@@ -152,7 +152,7 @@
     }
     return document.body;
   }
-  const buttons = () => [...layer().querySelectorAll('button:not([disabled]), a[href], [role="button"], input[type="range"]')].filter(el => seen(el) && BadmintonScreen.allowed(el));
+  const buttons = () => [...layer().querySelectorAll('button:not([disabled]), a[href], [role="button"], input[type="range"], input[data-tv-text]')].filter(el => seen(el) && BadmintonScreen.allowed(el));
   const nameOf = el => el.dataset.tv ? `[data-tv="${el.dataset.tv}"]` : el.dataset.action ? `[data-action="${el.dataset.action}"]${el.dataset.side ? `[data-side="${el.dataset.side}"]` : ''}` : '';
   const current = list => list.includes(document.activeElement) ? document.activeElement : last ? list.find(el => el.matches(last)) || null : null;
   const middle = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
@@ -182,7 +182,10 @@
   window.addEventListener('keydown', e => {
     if (!isTv() || typeof matches === 'undefined') return;
     const typing = /^(TEXTAREA|SELECT)$/.test(e.target.tagName) || (e.target.tagName === 'INPUT' && e.target.type !== 'range');
-    if (typing) return;
+    // pole tekstowe: OK otwiera klawiaturę telewizora, strzałki góra/dół wychodzą z pola, a Enter po wpisaniu przechodzi do guzika
+    const text = typing && 'tvText' in (e.target.dataset || {});
+    if (typing && !(text && (DIRS[e.key]?.[1] || (e.key === 'Enter' && e.target.dataset.typed)))) return;
+    if (text && e.key === 'Enter') { e.preventDefault(); delete e.target.dataset.typed; pick(next(e.target, [0, 1], buttons())); return; }
     const list = buttons(), now = current(list);
     if (DIRS[e.key]) {
       if (e.target.type === 'range' && DIRS[e.key][0]) return; // suwak: lewo/prawo zmienia wartość

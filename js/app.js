@@ -3343,8 +3343,7 @@ const isPrivateVenue = v => !!(v?.hidden || v?.test);
 function getPickVenues() {
   const list = getPlanVenues();
   if (isAppAdmin()) return list;
-  const open = list.filter(v => !isPrivateVenue(v));
-  return open.length ? open : list;
+  return list.filter(v => !isPrivateVenue(v)); // ukryte i testowe miejsca wybiera tylko admin
 }
 /** Domyślne miejsce nigdy nie jest ukryte ani testowe. */
 const defaultVenueId = () => (getPlanVenues().find(v => !isPrivateVenue(v)) || getPlanVenues()[0]).id;
@@ -14063,10 +14062,12 @@ function renderMatchHero(m, { editableTeams = false, linkPlayers = false } = {})
   const showClock = matchClockVisible(m);
   const frozen = matchClockFrozen(m);
   const winSide = finished && m.scoreA !== m.scoreB ? (m.scoreA > m.scoreB ? 'A' : 'B') : null;
+  // v496: kibic przed pierwszym setem widzi strony i czas rozgrzewki, a zamiast punktów informację, że trwa rozgrzewka
+  const fanWarm = heroPhase === 'warmup' && shouldShowPreMatchSubClock(m) && !!window.BadmintonFan?.isFan(m);
   const statusHtml = finished
     ? renderFinishedBadge(true)
     : (live ? renderMatchStatusBadge(m, true) : '');
-  const subClocks = `${shouldShowPreMatchSubClock(m) ? `<span class="match-board__clock-sub match-board__clock-sub--warmup" id="match-warmup-clock">${formatSportClock(getPreMatchElapsed(m))}</span>` : ''}${shouldShowBreakSubClock(m) ? `<span class="match-board__clock-sub match-board__clock-sub--break" id="match-break-clock">${formatSportClock(getInterBreakElapsed(m))}</span>` : ''}`;
+  const subClocks = `${shouldShowPreMatchSubClock(m) && !fanWarm ? `<span class="match-board__clock-sub match-board__clock-sub--warmup" id="match-warmup-clock">${formatSportClock(getPreMatchElapsed(m))}</span>` : ''}${shouldShowBreakSubClock(m) ? `<span class="match-board__clock-sub match-board__clock-sub--break" id="match-break-clock">${formatSportClock(getInterBreakElapsed(m))}</span>` : ''}`;
   const row = side => {
     const ids = side === 'A' ? m.teamA : m.teamB;
     const meta = getTeamMeta(m, side);
@@ -14090,7 +14091,7 @@ function renderMatchHero(m, { editableTeams = false, linkPlayers = false } = {})
       </div>`;
   };
   return `
-    <div class="match-board match-board--lg match-hero${m.teamA.length < 2 ? ' match-board--singles' : ''}" data-phase="${heroPhase}">
+    <div class="match-board match-board--lg match-hero${m.teamA.length < 2 ? ' match-board--singles' : ''}${fanWarm ? ' match-hero--fanwarm' : ''}" data-phase="${heroPhase}">
       ${statusHtml || subClocks ? `
       <div class="match-hero__status">
         <div class="match-detail__live${finished ? ' match-detail__live--finished' : ''}">${statusHtml}</div>
@@ -14098,10 +14099,11 @@ function renderMatchHero(m, { editableTeams = false, linkPlayers = false } = {})
       </div>` : ''}
       ${showClock ? `
       <div class="match-board__clock match-board__clock--display match-hero__clock${frozen ? ' match-board__clock--frozen' : ''}">
-        <span class="match-board__clock-time" id="match-clock-display">${formatSportClock(getMatchClockElapsed(m))}</span>
+        ${fanWarm ? `<span class="match-board__clock-time" id="match-warmup-clock">${formatSportClock(getPreMatchElapsed(m))}</span>` : `<span class="match-board__clock-time" id="match-clock-display">${formatSportClock(getMatchClockElapsed(m))}</span>`}
       </div>` : ''}
       <div class="match-hero__teams">
         ${row('A')}
+        ${fanWarm ? `<div class="match-hero__warm" role="status"><strong>Trwa rozgrzewka</strong><small>Set pokaże się tutaj sam</small></div>` : ''}
         ${row('B')}
       </div>
     </div>`;
@@ -23173,7 +23175,7 @@ function renderNewMatchPlace(draft) {
   return `
     <div class="place-box" id="new-match-place">
       <p class="profile-card__label">Miejsce</p>
-      <div class="place-field${busy ? ' place-field--busy' : v ? ' place-field--set' : ''}${draft.placeMiss && !busy ? ' place-field--miss' : ''}">
+      <div class="place-field${v?.test && !busy ? ' place-field--test' : ''}${busy ? ' place-field--busy' : v ? ' place-field--set' : ''}${draft.placeMiss && !busy ? ' place-field--miss' : ''}">
         <button type="button" class="place-field__main" data-action="place-open" data-place-ctx="match" aria-haspopup="dialog">
           <span class="place-field__icon">${PLACE_ICON}</span>
           <span class="place-field__text"><strong>${v ? escAttr(v.name) : busy ? 'Szukam miejsca' : 'Wybierz miejsce'}</strong>${sub ? `<small>${escAttr(sub)}</small>` : ''}</span>
@@ -23196,7 +23198,7 @@ function renderPlanPlaceField(id, placeId, ctx) {
     <div class="place-box" data-plan-place="${id}">
       <p class="profile-card__label">Miejsce</p>
       <input type="hidden" id="${id}" value="${escAttr(placeId || '')}">
-      <div class="place-field${v ? ' place-field--set' : ''}">
+      <div class="place-field${v ? ' place-field--set' : ''}${v?.test ? ' place-field--test' : ''}">
         <button type="button" class="place-field__main" data-action="place-open" data-place-ctx="${ctx}" aria-haspopup="dialog">
           <span class="place-field__icon">${PLACE_ICON}</span>
           <span class="place-field__text"><strong>${v ? escAttr(v.name) : 'Wybierz miejsce'}</strong>${v?.address ? `<small>${escAttr(v.address)}</small>` : ''}</span>

@@ -132,7 +132,7 @@
    */
   function paintServeWait(m) {
     const picking = !fan() && !!m && m.status === 'active' && isServeDuelActive(m) && !hasActiveLiveSet(m) && !canShowServePicker(m) && !isServePickerTransitioning();
-    const waiting = !picking && !!m && m.status === 'active' && startsOnPhone(m) && !canShowServePicker(m) && !isServePickerTransitioning();
+    const waiting = !fan() && !picking && !!m && m.status === 'active' && startsOnPhone(m) && !canShowServePicker(m) && !isServePickerTransitioning();
     let el = document.getElementById('screen-serve');
     if (!picking && !waiting) {
       if (el && !el.classList.contains('screen-serve--out')) { el.classList.add('screen-serve--out'); setTimeout(() => el.remove(), 450); }
@@ -144,12 +144,12 @@
       el.id = 'screen-serve';
       el.className = 'screen-serve';
       el.setAttribute('role', 'status');
-      el.innerHTML = `<div class="screen-serve__panel">${fan() ? `<span class="screen-serve__shuttle">${renderShuttleIcon(110, '')}</span>` : PHONE}<strong></strong><p></p></div>`;
+      el.innerHTML = `<div class="screen-serve__panel">${PHONE}<strong></strong><p></p></div>`;
       document.body.appendChild(el);
     }
-    const title = fan() ? 'Trwa rozgrzewka' : picking ? 'Wybierz na telefonie, kto serwuje' : 'Zacznij set 1 na telefonie';
+    const title = picking ? 'Wybierz na telefonie, kto serwuje' : 'Zacznij set 1 na telefonie';
     const warm = waiting ? document.querySelector('.match-page .warmup-badge, .match-page [data-warmup-time]')?.textContent.trim() : '';
-    const sub = warm || (picking ? 'Set otworzy się tutaj sam.' : fan() ? 'Set pokaże się tutaj sam.' : 'Reszta pokaże się tutaj sama.');
+    const sub = warm || (picking ? 'Set otworzy się tutaj sam.' : 'Reszta pokaże się tutaj sama.');
     const [t, p] = [el.querySelector('strong'), el.querySelector('p')];
     if (t.textContent !== title) { t.textContent = title; t.classList.remove('screen-serve__swap'); void t.offsetWidth; t.classList.add('screen-serve__swap'); }
     if (p.textContent !== sub) p.textContent = sub;
@@ -522,7 +522,7 @@
     'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
   // kibic: oglądanie setów i statystyk; reszta (punkty, koniec, składy) i tak się u niego nie pokazuje
   const ALLOWED_FAN = ['open-set', 'resume-set-play', 'close-set-play', 'toggle-match-info', 'close-match-info', 'screen-off', 'screen-close', 'screen-leave', 'screen-browse'];
-  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv';
+  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv, #fan-who';
   function allowed(t) {
     if (!t?.closest) return true;
     if (t.closest(ALLOWED_BOX)) return true;
