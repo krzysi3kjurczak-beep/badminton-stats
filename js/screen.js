@@ -100,19 +100,52 @@
   const PHONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.6"/><path d="M10.7 18.4h2.6"/></svg>';
   /** v471: pierwszy set zaczyna się na telefonie (tam wybiera się serwis). Następna gra po „Zmień składy” na ekranie zaczyna się dalej tutaj. */
   const startsOnPhone = m => !!session && !!m && !(m.sets || []).length && !hasActiveLiveSet(m) && !isServeDuelActive(m) && !isSeriesFollowUp(m);
-  const startNote = () => `<p class="screen-start match-actions__main" role="status">${PHONE}<span>Zacznij set 1 na telefonie</span></p>`;
-  /** Na telefonie trwa wybór serwisu: duże okno bez zamykania, znika samo po wyborze albo anulowaniu. */
+  const startNote = () => '<p class="screen-start match-actions__main" role="status"></p>'; // v488: trzyma miejsce guzika; napis jest w dużym oknie
+  /**
+   * v488: jedno duże okno od „Zacznij set 1 na telefonie” do wyboru serwisu. Zmienia się tylko tekst, więc nic nie miga,
+   * a gdy set rusza, okno rozpływa się nad powiększającym się setem.
+   */
   function paintServeWait(m) {
-    const on = !!m && m.status === 'active' && isServeDuelActive(m) && !hasActiveLiveSet(m) && !canShowServePicker(m) && !isServePickerTransitioning();
-    const box = document.getElementById('screen-serve');
-    if (!on) { box?.remove(); return; }
-    if (box) return;
-    const el = document.createElement('div');
-    el.id = 'screen-serve';
-    el.className = 'screen-serve';
-    el.setAttribute('role', 'status');
-    el.innerHTML = `<div class="screen-serve__panel">${PHONE}<strong>Wybierz na telefonie, kto serwuje</strong><p>Set otworzy się tutaj sam.</p></div>`;
-    document.body.appendChild(el);
+    const picking = !!m && m.status === 'active' && isServeDuelActive(m) && !hasActiveLiveSet(m) && !canShowServePicker(m) && !isServePickerTransitioning();
+    const waiting = !picking && !!m && m.status === 'active' && startsOnPhone(m) && !canShowServePicker(m) && !isServePickerTransitioning();
+    let el = document.getElementById('screen-serve');
+    if (!picking && !waiting) {
+      if (el && !el.classList.contains('screen-serve--out')) { el.classList.add('screen-serve--out'); setTimeout(() => el.remove(), 450); }
+      return;
+    }
+    if (el?.classList.contains('screen-serve--out')) { el.remove(); el = null; }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'screen-serve';
+      el.className = 'screen-serve';
+      el.setAttribute('role', 'status');
+      el.innerHTML = `<div class="screen-serve__panel">${PHONE}<strong></strong><p></p></div>`;
+      document.body.appendChild(el);
+    }
+    const title = picking ? 'Wybierz na telefonie, kto serwuje' : 'Zacznij set 1 na telefonie';
+    const warm = waiting ? document.querySelector('.match-page .warmup-badge, .match-page [data-warmup-time]')?.textContent.trim() : '';
+    const sub = warm || (picking ? 'Set otworzy się tutaj sam.' : 'Reszta pokaże się tutaj sama.');
+    const [t, p] = [el.querySelector('strong'), el.querySelector('p')];
+    if (t.textContent !== title) { t.textContent = title; t.classList.remove('screen-serve__swap'); void t.offsetWidth; t.classList.add('screen-serve__swap'); }
+    if (p.textContent !== sub) p.textContent = sub;
+  }
+
+  /** v488: set, który właśnie ruszył, powiększa się od środka zamiast wskakiwać. */
+  let enterTimer = 0, entered = '';
+  function enterSet() {
+    const root = document.documentElement;
+    root.classList.add('screen--enter');
+    clearTimeout(enterTimer);
+    enterTimer = setTimeout(() => root.classList.remove('screen--enter'), 900);
+  }
+  /** Przy wielu setach lista przewija się w bok; ostatni set jest zawsze widoczny. */
+  let listed = '';
+  function showLastSet(m) {
+    const list = document.querySelector('.match-page__aside .set-list'), n = list?.querySelectorAll('.set-row').length || 0;
+    const key = `${m.id}/${n}`;
+    if (!list || !n || key === listed) return;
+    listed = key;
+    list.scrollLeft = list.scrollWidth;
   }
 
   const line = d => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -165,6 +198,10 @@
       wantPick = null;
       if (isServeDuelActive(m) && !canShowServePicker(m)) { servePickerMatchId = m.id; render(); }
     }
+    // set mógł otworzyć też sam mecz (zmiana z telefonu), więc liczy się pierwszy moment, w którym trwa
+    const now = live ? `${m.id}/${m.liveSet.n}` : '';
+    if (now && now !== entered) enterSet();
+    entered = now;
     if (live) {
       liveN = m.liveSet.n;
       if (!canShowServePicker(m) && (!setPlayOpen || setDetailN != null || editSetN != null)) {
@@ -180,6 +217,7 @@
       liveN = null;
     }
     paintBar(live);
+    showLastSet(m);
   }
 
   /**

@@ -8962,7 +8962,7 @@ function analyzeSetLog(m, s, side) {
   let server = getSetFirstServer(m, s) || null;
   const r = {
     points: log.pts.length, streak: 0, deficit: 0, servePlayed: 0, serveWon: 0, recvPlayed: 0, recvWon: 0,
-    setPoints: 0, setPointsSaved: 0, won: false, comeback: 0, bigWin: 0,
+    setPoints: 0, setPointsSaved: 0, won: false, comeback: 0, bigWin: 0, lead: 0,
   };
   let run = 0;
   for (const ch of log.pts) {
@@ -8981,6 +8981,7 @@ function analyzeSetLog(m, s, side) {
     const mine = side === 'A' ? a : b;
     const opp = side === 'A' ? b : a;
     r.deficit = Math.max(r.deficit, opp - mine);
+    r.lead = Math.max(r.lead, mine - opp);
   }
   const mine = side === 'A' ? a : b;
   const opp = side === 'A' ? b : a;
@@ -9018,7 +9019,7 @@ function getLiveSetShuttles(m) {
 function renderSetShuttleTag(m, side) {
   const { now, n } = getLiveSetShuttles(m);
   const on = now.includes(side);
-  return `<span class="set-play__shuttle-tag${on ? ' set-play__shuttle-tag--on' : ''}" data-shuttle-tag="${side}">${on ? `Lotka setowa${n[side] > 1 ? ` nr ${n[side]}` : ''}` : n[side] ? `Lotki setowe: ${n[side]}` : ''}</span>`;
+  return `<span class="set-play__shuttle-tag${on ? ' set-play__shuttle-tag--on' : ''}" data-shuttle-tag="${side}">${on ? `<span>Lotka setowa${n[side] > 1 ? `<b class="set-play__shuttle-nr">${n[side]}</b>` : ''}</span>` : ''}</span>`; // v488: licznik po zmianie strony zostaje tylko w statystykach
 }
 
 function hasPointLog(m) {
@@ -9143,6 +9144,8 @@ function renderSetPbpRows(m, set) {
   if (!a || !b) return '';
   return `<div class="info-stats set-detail__bars">
     ${renderInfoStatRow('Najdłuższa seria punktów', a.streak, b.streak)}
+    ${a.servePlayed || b.servePlayed ? renderInfoStatRow('Punkty przy swoim serwisie', a.serveWon, b.serveWon) : ''}
+    ${renderInfoStatRow('Największa przewaga', a.lead, b.lead)}
     ${Math.max(a.comeback, b.comeback) >= COMEBACK_MIN ? renderInfoStatRow('Odrobiona strata', a.comeback ? `${a.comeback} pkt` : '—', b.comeback ? `${b.comeback} pkt` : '—', null, 'match-side') : ''}
     ${a.setPoints || b.setPoints ? renderInfoStatRow('Lotki setowe', a.setPoints, b.setPoints) : ''}
     ${a.setPointsSaved || b.setPointsSaved ? renderInfoStatRow('Obronione lotki setowe', a.setPointsSaved, b.setPointsSaved) : ''}
@@ -10671,8 +10674,8 @@ function fitSetPlaySideNames() {
     let size = parseFloat(getComputedStyle(el).fontSize) || 14;
     const min = 9;
     let guard = 0;
-    while (guard < 24 && size > min && (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2)) {
-      size -= 0.5;
+    while (guard < 24 && size > min && (el.scrollHeight > el.clientHeight + Math.max(2, size * 0.35) || /* v488: ogonki liter to jeszcze nie brak miejsca */ el.scrollWidth > el.clientWidth + 2)) {
+      size -= Math.max(0.5, size * 0.03);
       el.style.fontSize = `${size}px`;
       guard += 1;
     }
@@ -13698,8 +13701,8 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
         </div>
         <span class="set-play__side-name">${name}</span>
       </div>
-      ${value !== undefined ? '' : renderSetShuttleTag(m, side)}
       <div class="set-play__score-row">
+        ${value !== undefined ? '' : renderSetShuttleTag(m, side)}
         <label class="set-play__field${scoreReadonly ? ' set-play__field--readonly' : ' set-play__field--pick'}"${scoreReadonly ? '' : ` data-action="open-score-pick" data-side="${side}"`}>
           <input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="${getSetPointsCap(getMatchSetPoints(m))}" value="${score ?? ''}" placeholder="–" inputmode="none" readonly tabindex="-1" aria-label="Punkty — ${name}">
           ${scoreReadonly ? '' : SCORE_CARET_ICON}
@@ -17265,7 +17268,7 @@ function renderSetDetailOverlay(m, setN) {
     <div class="overlay-layer overlay-layer--set-detail">
       <div class="detail-overlay-shell">
         <div class="match-info-glass match-info-glass--panel set-detail-glass">
-          ${canStartNextSetFromDetail(m, set) ? '' : `<button class="match-info-glass__close set-detail-glass__close" data-action="close-set-play" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>`}
+          <button class="match-info-glass__close set-detail-glass__close" data-action="close-set-play" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <div class="match-info-glass__header set-detail-glass__header">
             <p class="set-detail-glass__title">Set ${set.n}</p>
             <div class="match-info-glass__scoreboard set-detail-face${m.teamA.length < 2 ? ' set-detail-face--singles' : ''}">
@@ -26531,7 +26534,7 @@ const APP_TOUR_STEPS = [
   {
     shuttle: true,
     title: 'Kto serwuje?',
-    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nLotka przy zdjęciu zawsze pokaże Ci, czyja kolej.',
+    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nTa ikonka lotki zawsze stoi przy stronie, która serwuje.',
   },
   {
     band: true,
@@ -26612,7 +26615,7 @@ const NEWS_STEPS = [
     since: 451,
     shuttle: true,
     title: 'Kto serwuje?',
-    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nLotka przy zdjęciu zawsze pokaże Ci, czyja kolej.',
+    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nTa ikonka lotki zawsze stoi przy stronie, która serwuje.',
   },
   {
     since: 438,
@@ -26839,7 +26842,7 @@ function renderAppTour() {
     ${visible ? `<button class="app-tour__spot" data-tour="open" type="button" aria-label="Otwórz: ${escAttr(step.title)}"></button>` : ''}
     <div class="app-tour__card${step.welcome ? ' app-tour__card--welcome' : ''}" role="dialog" aria-live="polite" aria-label="${escAttr(step.title)}">
       ${step.welcome ? '<span class="app-tour__hello" aria-hidden="true">🏸</span>' : ''}
-      ${step.band ? `<span class="app-tour__shuttle app-tour__band">${window.BadmintonPilot?.icon || ''}</span>` : ''}${step.shuttle ? `<span class="app-tour__shuttle">${renderShuttleIcon(44, 'shuttle-icon')}</span>` : ''}
+      ${step.band ? `<span class="app-tour__shuttle app-tour__band">${window.BadmintonPilot?.icon || ''}</span>` : ''}${step.shuttle ? `<span class="app-tour__shuttle app-tour__shuttle--mark">${renderShuttleIcon(34, 'shuttle-icon')}</span>` : ''}
       ${step.welcome ? '' : `<button class="app-tour__close" data-tour="skip" type="button" aria-label="Zamknij samouczek">${CLOSE_ICON.replace('width="22" height="22"', 'width="19" height="19"')}</button>`}
       ${fold}
       <p class="app-tour__title">${escAttr(step.title)}</p>
