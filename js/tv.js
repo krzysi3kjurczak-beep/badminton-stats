@@ -39,7 +39,7 @@
     box.innerHTML = `<div class="tv-qr__in"><div class="tv-qr__code" role="img" aria-label="Kod QR do zeskanowania telefonem"></div>
       <div class="tv-qr__text"><h1>Pokaż tu swój mecz</h1>
         <ol><li>Otwórz mecz w telefonie</li><li>Dotknij ikonki ekranu i wybierz „Mam telewizor”</li><li>Zeskanuj ten kod</li></ol>
-        <button class="tv-qr__full" data-tv="full" type="button">Kliknij gdziekolwiek, żeby włączyć pełny ekran i dźwięk</button>
+        <button class="tv-qr__full" data-tv="full" type="button">${/phone|tablet/.test(BadmintonScreen.kind) ? 'Dotknij' : 'Kliknij'} gdziekolwiek, żeby włączyć ${BadmintonScreen.canFull() ? 'pełny ekran i ' : ''}dźwięk</button>
         <p class="tv-qr__state" role="status">Łączę z internetem…</p></div></div>`;
     document.body.appendChild(box);
     document.getElementById('app')?.setAttribute('inert', '');
@@ -83,7 +83,7 @@
   function take(p) {
     const id = Number(p?.id), k = String(p?.k || '');
     if (!Number.isSafeInteger(id) || id <= 0 || !/^[\w-]{6,80}$/.test(k)) return;
-    void ch.send({ type: 'broadcast', event: 'ok', payload: {} }); // telefon ponawia prośbę, dopóki nie dostanie odpowiedzi
+    void ch.send({ type: 'broadcast', event: 'ok', payload: { d: BadmintonScreen.kind } }); // telefon ponawia prośbę, dopóki nie dostanie odpowiedzi
     if (joining) return;
     joining = true;
     say('Otwieram mecz…');
@@ -189,7 +189,7 @@
       let again = 0;
       const end = ok => { clearInterval(again); clearTimeout(stop); BadmintonCloud.closeLiveChannel(c); done(ok); };
       const stop = setTimeout(() => end(false), 9000);
-      c.on('broadcast', { event: 'ok' }, () => end(true));
+      c.on('broadcast', { event: 'ok' }, x => end({ d: x?.payload?.d }));
       c.subscribe(status => {
         if (status !== 'SUBSCRIBED' || again) return;
         const go = () => void c.send({ type: 'broadcast', event: 'show', payload });
@@ -199,9 +199,10 @@
     });
   }
   async function present(m, target) {
-    showToast('Łączę z telewizorem…', 'info');
-    if (await send(m, target)) showToast('Mecz jest na telewizorze', 'success');
-    else showToast('Telewizor nie odpowiada. Odśwież na nim stronę i zeskanuj nowy kod.', 'error');
+    showToast('Łączę z ekranem…', 'info');
+    const to = await send(m, target);
+    if (to) showToast(`Mecz jest na ${BadmintonScreen.placeName(to.d)}`, 'success');
+    else showToast('Ekran nie odpowiada. Odśwież na nim stronę i zeskanuj nowy kod.', 'error');
   }
   async function openPhone(m) {
     const answer = showAppConfirm({ title: 'Pokaż na telewizorze', message: ' ', confirmLabel: 'Zeskanuj kod', cancelLabel: 'Zamknij' });
@@ -228,7 +229,7 @@
         if (!ok && Date.now() - from < 6000) return;
         clearInterval(wait);
         if (!ok) { showToast(userSession.loggedIn ? 'Najpierw zacznij mecz, potem zeskanuj kod z telewizora.' : 'Zaloguj się i zacznij mecz, potem zeskanuj kod z telewizora.', 'warn'); return; }
-        if (await showAppConfirm({ title: 'Pokazać mecz na telewizorze?', message: 'Na telewizorze będzie można też zmieniać wynik.', confirmLabel: 'Pokaż', cancelLabel: 'Anuluj' })) void present(m, asked);
+        if (await showAppConfirm({ title: 'Pokazać mecz na tym ekranie?', message: 'Będzie można na nim też zmieniać wynik.', confirmLabel: 'Pokaż', cancelLabel: 'Anuluj' })) void present(m, asked);
       }, 300);
     }
   }

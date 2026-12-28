@@ -17140,6 +17140,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
         <div class="set-play__tools${ls.scoreA || ls.scoreB ? '' : ' set-play__tools--off'}">
           <button class="set-play__tool" data-action="live-undo-point" type="button" aria-label="Cofnij punkt">${LIVE_UNDO_ICON}<span>Cofnij<b class="set-play__tool-more"> punkt</b></span></button>
           ${window.BadmintonPilot?.button(m) || ''}
+          ${window.BadmintonScreen?.castButton(m, 'set-play__cast') || ''}
           <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść</span></button>
           ${canEditMatch(m) && !isMatchRefereeMode(m) && !isMatchArchive(m) ? `<button class="set-play__tool set-play__tool--cancel" data-action="cancel-live-set" type="button">${CLOSE_ICON}<span>Anuluj set</span></button>` : ''}
         </div>`}
@@ -22640,6 +22641,9 @@ function renderAdminTrash() {
    Nazwy, adresy i położenie: OpenStreetMap przez Photon — bez Supabase, tylko przy dodawaniu miejsca.
    Położenie telefonu zostaje w telefonie (do wyszukiwania idzie zaokrąglone do ok. 1 km). */
 const GEO_API = 'https://photon.komoot.io';
+const CLUB_API = 'https://overpass-api.de/api/interpreter';
+const CLUB_NEAR_M = 200; // v486: tak blisko trzeba stać, żeby klub dodał się sam
+const CLUB_MAX_ERR_M = 300; // przy gorszym odczycie nie wiadomo, gdzie jesteś, więc nic nie dodajemy
 const GEO_HOME = { lat: 54.38, lng: 18.6 };
 const GEO_NEAR_M = 500;
 const GEO_MAX_ERR_M = 2000;
@@ -22766,6 +22770,56 @@ function findNearestVenue(pos) {
   return near.filter(x => x.d <= near[0].d + err).sort((a, b) => uses(b.v.id) - uses(a.v.id) || a.d - b.d)[0];
 }
 
+const clubSearchCache = new Map();
+
+/** v486: kluby badmintona w okolicy z OpenStreetMap. Do mapy idzie położenie zaokrąglone do ok. 1 km, odległość liczy telefon. */
+async function searchBadmintonClubs(pos) {
+  const lat = pos.lat.toFixed(2), lng = pos.lng.toFixed(2), key = `${lat},${lng}`;
+  if (clubSearchCache.has(key)) return clubSearchCache.get(key);
+  const at = `(around:1500,${lat},${lng})`;
+  const ql = `[out:json][timeout:6];(nwr${at}["sport"~"badminton"]["name"];nwr${at}["leisure"]["name"~"badminton",i];nwr${at}["club"]["name"~"badminton",i];);out tags center 40;`;
+  let list;
+  try {
+    const data = await fetchJson(`${CLUB_API}?data=${encodeURIComponent(ql)}`, 7000);
+    if (data?.remark) throw new Error('geo remark'); // przerwane po stronie mapy
+    list = (data?.elements || []).map(el => {
+      const t = el.tags || {}, c = el.center || el;
+      const name = cleanVenueText(t.name, 60);
+      if (!name || t.shop || !Number.isFinite(c.lat) || !Number.isFinite(c.lon)) return null;
+      const street = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
+      const city = [t['addr:postcode'], t['addr:city']].filter(Boolean).join(' ');
+      return { key: `${String(el.type || '')[0]?.toUpperCase() || ''}${el.id}`, name, address: street ? cleanVenueText([street, city].filter(Boolean).join(', '), 120) : '', lat: c.lat, lng: c.lon };
+    }).filter(Boolean);
+  } catch (_) { // zapas: zwykła wyszukiwarka, znajdzie kluby ze słowem „badminton” w nazwie
+    const data = await fetchJson(`${GEO_API}/api/?q=badminton&limit=15&lat=${lat}&lon=${lng}`, 5000);
+    list = (data?.features || []).filter(f => /badminton/i.test(f?.properties?.name || '') && f.properties.osm_key !== 'shop').map(geoFeatureToPlace).filter(Boolean);
+  }
+  clubSearchCache.set(key, list);
+  return list;
+}
+
+/** Klub, w którym właśnie stoisz, a którego nie ma na liście. Miejsca usunięte przez admina nie wracają same. */
+async function findNewClub(pos) {
+  if (!pos || pos.acc > CLUB_MAX_ERR_M || !hasAuthAccount()) return null;
+  let list = [];
+  try { list = await searchBadmintonClubs(pos); } catch (_) { return null; }
+  const c = list.map(x => ({ ...x, d: distanceM(pos, x) })).filter(x => x.d <= CLUB_NEAR_M + (pos.acc || 0)).sort((a, b) => a.d - b.d)[0];
+  if (!c) return null;
+  const known = getAllPlanVenues().some(v => (v.osm && v.osm === c.key) || (hasCoords(v) && distanceM(v, c) <= GEO_SAME_M) || v.name.toLowerCase() === c.name.toLowerCase());
+  if (known) return null;
+  if (!c.address) {
+    try { c.address = geoFeatureToPlace((await fetchJson(`${GEO_API}/reverse?lat=${c.lat.toFixed(6)}&lon=${c.lng.toFixed(6)}`, 4000))?.features?.[0])?.address || ''; } catch (_) {}
+  }
+  return c;
+}
+
+/** Stałe id z mapy: dwa telefony, które wykryją ten sam klub naraz, zapiszą jedno miejsce. */
+function saveNewClub(c) {
+  const id = `v-osm-${c.key.toLowerCase()}`;
+  saveVenue({ id, name: c.name, address: c.address || '', lat: Number(c.lat.toFixed(6)), lng: Number(c.lng.toFixed(6)), osm: c.key, gps: false, auto: true, createdBy: userSession.playerId ?? null, createdAt: Date.now() });
+  return id;
+}
+
 /** Otwarcie nowego meczu: wykrywa miejsce samo, jeśli telefon już na to pozwala (albo jeszcze nie pytał). */
 async function startPlaceDetection({ force = false } = {}) {
   const draft = newMatchDraft;
@@ -22794,13 +22848,22 @@ async function startPlaceDetection({ force = false } = {}) {
     if (draft !== newMatchDraft || draft.placeState !== 'busy') return;
   }
   const hit = pos && findNearestVenue(pos);
-  if (hit) { draft.placeId = hit.v.id; draft.placeDist = hit.d; draft.placeState = 'found'; }
+  const club = !hit && await findNewClub(pos);
+  if (draft !== newMatchDraft || draft.placeState !== 'busy') return;
+  if (club) {
+    draft.placeId = saveNewClub(club); draft.placeDist = club.d; draft.placeState = 'found';
+    showToast(`Wykryto nowy klub badmintona. Zapisano „${club.name}”`, 'success');
+  } else if (hit) { draft.placeId = hit.v.id; draft.placeDist = hit.d; draft.placeState = 'found'; }
   else if (manual) { // wybrane ręcznie zostaje
     draft.placeState = 'manual';
     showToast(pos ? 'W pobliżu nie ma zapisanego miejsca' : getGeoHelp(), pos ? 'info' : 'warn');
   } else {
     draft.placeId = null;
     draft.placeState = pos ? 'far' : 'off';
+  }
+  if (force && !hit && !club) { // v486: po dotknięciu bez skutku ikonki drżą i migają na czerwono
+    draft.placeMiss = true;
+    setTimeout(() => { draft.placeMiss = false; if (draft === newMatchDraft) updateNewMatchPlaceUI(); }, 700);
   }
   updateNewMatchPlaceUI();
 }
@@ -22822,7 +22885,7 @@ function renderNewMatchPlace(draft) {
   return `
     <div class="place-box" id="new-match-place">
       <p class="profile-card__label">Miejsce</p>
-      <div class="place-field${busy ? ' place-field--busy' : ''}${v ? ' place-field--set' : ''}">
+      <div class="place-field${busy ? ' place-field--busy' : v ? ' place-field--set' : ''}${draft.placeMiss && !busy ? ' place-field--miss' : ''}">
         <button type="button" class="place-field__main" data-action="place-open" data-place-ctx="match" aria-haspopup="dialog">
           <span class="place-field__icon">${PLACE_ICON}</span>
           <span class="place-field__text"><strong>${v ? escAttr(v.name) : busy ? 'Szukam miejsca' : 'Wybierz miejsce'}</strong>${sub ? `<small>${escAttr(sub)}</small>` : ''}</span>
@@ -26410,7 +26473,7 @@ const APP_TOUR_STEPS = [
     tab: 'matches',
     title: 'Nowy mecz',
     text: 'Plusem zakładasz mecz. Dotknij, żeby zobaczyć formularz — w samouczku nic się nie zapisze.',
-    inside: () => (newMatchOpen ? 'Podaj miejsce. Jeśli chcesz, włącz przypomnienie o końcu czasu na korcie. Potem wybierz singiel lub debel i zawodników. W meczu punkty dodajesz plusami, a pomyłkę cofa guzik „Cofnij”.'
+    inside: () => (newMatchOpen ? 'Podaj miejsce. Jeśli chcesz, włącz przypomnienie o końcu czasu na korcie. Potem wybierz singiel lub debel i zawodników. W meczu punkty dodajesz plusami, a pomyłkę cofa guzik „Cofnij punkt”.'
       : 'Formularz zamknięty. Plus czeka na dole, gdy będziecie gotowi do gry.'),
   },
   {

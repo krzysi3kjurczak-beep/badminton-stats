@@ -361,12 +361,22 @@
   /** Tablet mówi, że jest i czy gra dźwięki (przeglądarka pozwala na nie dopiero po dotknięciu ekranu). */
   function announce() {
     if (!session || !link?.on) return;
-    const s = window.BadmintonSounds?.getSettings() || {}, me = { role: 'screen', sound: !!(window.BadmintonSounds?.ready() && s.on && s.match), vol: s.vol ?? 1 };
+    const s = window.BadmintonSounds?.getSettings() || {}, me = { role: 'screen', d: kind, sound: !!(window.BadmintonSounds?.ready() && s.on && s.match), vol: s.vol ?? 1 };
     const key = JSON.stringify(me);
     if (key === tracked) return;
     tracked = key;
     void link.ch.track(me);
   }
+  /** v486: czym naprawdę jest ten ekran. Kod dla telewizora można otworzyć też na telefonie, tablecie czy laptopie. */
+  const kind = (() => {
+    const ua = navigator.userAgent, touch = navigator.maxTouchPoints > 0;
+    if (/\bTV\b|GoogleTV|SmartTV|SMART-TV|BRAVIA|Web0S|AFT[A-Z]|CrKey|HbbTV|Tizen(?!.*Mobile)/i.test(ua)) return 'tv';
+    if (touch && (/Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))) return Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet';
+    if (/Windows|Macintosh|CrOS/i.test(ua) || (/X11|Linux/i.test(ua) && !/Android/i.test(ua))) return 'laptop';
+    return 'tv';
+  })();
+  const KINDS = { tv: 'telewizorze', phone: 'drugim telefonie', tablet: 'tablecie', laptop: 'komputerze' };
+  const placeName = d => Object.hasOwn(KINDS, d) ? KINDS[d] : 'ekranie';
   const connected = () => screens.length > 0;
   const mutesPhone = () => !session && screens.some(x => x.sound);
   function paintCast() {
@@ -398,7 +408,7 @@
       document.getElementById('app').appendChild(bar);
       const tip = document.createElement('p');
       tip.className = 'screen-tap';
-      tip.textContent = window.BadmintonTv?.isTv() ? 'Kliknij gdziekolwiek, żeby włączyć pełny ekran i dźwięk' : canFull() ? 'Dotknij gdziekolwiek, żeby włączyć pełny ekran i dźwięk' : 'Dotknij gdziekolwiek, żeby włączyć dźwięk';
+      tip.textContent = kind === 'tv' || kind === 'laptop' ? 'Kliknij gdziekolwiek, żeby włączyć pełny ekran i dźwięk' : canFull() ? 'Dotknij gdziekolwiek, żeby włączyć pełny ekran i dźwięk' : 'Dotknij gdziekolwiek, żeby włączyć dźwięk';
       document.getElementById('app').appendChild(tip);
     }
     document.documentElement.classList.toggle('screen--set', live);
@@ -468,7 +478,7 @@
   const CAST = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/><path d="M3 12.5a7.5 7.5 0 0 1 7.5 7.5M3 16.5a3.5 3.5 0 0 1 3.5 3.5"/><path d="M3 20h.010"/></svg>';
 
   const canShare = m => !session && !!m && userSession.loggedIn && hasAuthAccount() && isMatchActive(m) && !isMatchArchive(m) && !isMatchEditMode(m) && canEditMatch(m);
-  const castButton = m => canShare(m) ? `<button class="icon-btn icon-btn--cast${connected() ? ' icon-btn--cast-on' : ''}${isAdminOnlyMatchEdit(m) ? ' admin-only' : ''}" data-action="screen-share" type="button" aria-label="${connected() ? 'Mecz jest na ekranie' : 'Pokaż mecz na ekranie'}">${CAST}</button>` : '';
+  const castButton = (m, cls = '') => canShare(m) ? `<button class="icon-btn icon-btn--cast${cls && ` ${cls}`}${connected() ? ' icon-btn--cast-on' : ''}${isAdminOnlyMatchEdit(m) ? ' admin-only' : ''}" data-action="screen-share" type="button" aria-label="${connected() ? 'Mecz jest na ekranie' : 'Pokaż mecz na ekranie'}">${CAST}</button>` : '';
 
   function screenUrl(m) {
     if (!m.screenOn) {
@@ -521,16 +531,18 @@
 
   /** Tablet już pokazuje mecz: głośność i rozłączenie. */
   async function openConnected(m) {
-    const vol = Math.round((screens[0]?.vol ?? 1) * 100), silent = !mutesPhone();
-    const answer = showAppConfirm({ title: 'Mecz jest na ekranie', message: ' ', confirmLabel: 'Gotowe', cancelLabel: 'Rozłącz ekran' });
+    const vol = Math.round((screens[0]?.vol ?? 1) * 100), silent = !mutesPhone(), d = screens.length === 1 ? screens[0].d : '';
+    const answer = showAppConfirm({ title: `Mecz jest na ${placeName(d)}`, message: ' ', confirmLabel: 'Gotowe', cancelLabel: 'Rozłącz ekran' });
     const box = document.querySelector('#app-confirm .app-confirm__message');
     if (box) box.outerHTML = `<div class="screen-share screen-share--on">
-        <p>${silent ? 'Dotknij tabletu albo kliknij pilotem telewizora, żeby włączyć dźwięk. Na razie dźwięki meczu grają w telefonie.' : 'Dźwięki meczu grają teraz tylko na ekranie.'}</p>
+        <p>${silent ? `${d === 'tv' ? 'Kliknij pilotem telewizora' : d === 'laptop' ? 'Kliknij na komputerze' : 'Dotknij tamtego ekranu'}, żeby włączyć dźwięk. Na razie dźwięki meczu grają w tym telefonie.` : 'Dźwięki meczu grają teraz tylko na ekranie.'}</p>
         <label class="screen-vol"><span>Głośność ekranu</span><input type="range" id="screen-vol" min="0" max="100" step="5" value="${vol}"></label>
         <button class="screen-share__copy" id="screen-again" type="button">Pokaż kod jeszcze raz</button>
       </div>`;
     let again = false, off = false;
-    document.querySelector('#app-confirm .app-confirm__actions [data-action="app-confirm-cancel"]')?.addEventListener('click', () => { off = true; }, true);
+    // v486: na oknie, a nie na guziku: przy prawdziwym dotknięciu aplikacja zamykała okno, zanim guzik zdążył się odezwać, i ekran się nie rozłączał
+    const onOff = e => { if (e.target.closest?.('#app-confirm .app-confirm__actions [data-action="app-confirm-cancel"]')) off = true; };
+    window.addEventListener('click', onOff, true);
     // także w trakcie przesuwania, ale najwyżej kilka razy na sekundę; ostatnia wartość dochodzi zawsze
     let sent = null, sendAt = 0, sendLater = 0;
     const sendVol = e => {
@@ -541,6 +553,7 @@
     for (const ev of ['input', 'change']) document.getElementById('screen-vol')?.addEventListener(ev, sendVol);
     document.getElementById('screen-again')?.addEventListener('click', () => { again = true; dismissAppConfirm(true); });
     await answer;
+    window.removeEventListener('click', onOff, true);
     if (again) { void openShare(m); return; }
     if (off) void link?.ch.send({ type: 'broadcast', event: 'stop', payload: {} });
   }
@@ -590,5 +603,5 @@
   setInterval(() => { if (!ready()) return; keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
   window.addEventListener('offline', () => closeLink());
 
-  window.BadmintonScreen = { boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();
