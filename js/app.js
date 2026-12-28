@@ -13831,7 +13831,7 @@ function showServeTip(m) {
   tip.id = 'serve-tip';
   tip.className = `serve-tip${isMatchRefereeMode(m) ? ' serve-tip--referee' : ''}`;
   tip.setAttribute('role', 'status');
-  tip.innerHTML = `<strong>Serwuje ${escAttr(formatTeam(server === 'A' ? m.teamA : m.teamB, getTeamMeta(m, server), m))}</strong><span>Poprzedni set zaczynała druga strona</span>`;
+  tip.innerHTML = `<strong>Serwuje ${escAttr(formatTeam(server === 'A' ? m.teamA : m.teamB, getTeamMeta(m, server), m))}</strong><span>Wygrana w poprzednim secie</span>`;
   document.body.appendChild(tip);
   const r = uiRect(wrap);
   const w = tip.offsetWidth;
@@ -14209,13 +14209,11 @@ function getSetFirstServer(m, set) {
   return getAlternatingFirstServer(m, set.n);
 }
 
-/** v499: kolejny set zaczyna strona, która nie zaczynała poprzedniego (decyzja Krzyśka; od v449 do v498 zaczynał zwycięzca). */
+/** v449: kolejny set zaczyna zwycięzca poprzedniego (przepisy BWF, 7.6), także po wymuszonej zmianie serwisu. Wcześniej było na zmianę. */
 function assignNextSetServer(m) {
   if (!m.liveSet || m.liveSet.firstServer) return;
   const prev = (m.sets || []).find(s => s.n === m.liveSet.n - 1 && s.status !== 'live');
-  const began = prev && getSetFirstServer(m, prev);
-  if (began) m.liveSet.firstServer = began === 'A' ? 'B' : 'A';
-  else if (prev && prev.scoreA !== prev.scoreB) m.liveSet.firstServer = prev.scoreA > prev.scoreB ? 'A' : 'B'; // stary set bez zapisanego serwisu
+  if (prev && prev.scoreA !== prev.scoreB) m.liveSet.firstServer = prev.scoreA > prev.scoreB ? 'A' : 'B';
 }
 
 function getSetDisplayDuration(m, set) {
@@ -17641,7 +17639,7 @@ function saveArchiveSet(m) {
   render();
 }
 
-/** Kolejny set (bez losowania: zaczyna strona, która nie zaczynała poprzedniego) — z guzika w telefonie albo z opaski. */
+/** Kolejny set (bez losowania: zaczyna zwycięzca poprzedniego) — z guzika w telefonie albo z opaski. */
 function startNextSet(m) {
   beginLiveSet(m);
   assignNextSetServer(m);
@@ -26929,7 +26927,7 @@ const APP_TOUR_STEPS = [
   {
     shuttle: true,
     title: 'Kto serwuje?',
-    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: strona, która nie zaczynała poprzedniego.\nTa ikonka lotki zawsze stoi przy stronie, która serwuje.',
+    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nTa ikonka lotki zawsze stoi przy stronie, która serwuje.',
   },
   {
     band: true,
@@ -27034,7 +27032,7 @@ const NEWS_STEPS = [
     since: 451,
     shuttle: true,
     title: 'Kto serwuje?',
-    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: strona, która nie zaczynała poprzedniego.\nTa ikonka lotki zawsze stoi przy stronie, która serwuje.',
+    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nTa ikonka lotki zawsze stoi przy stronie, która serwuje.',
   },
   {
     since: 438,

@@ -144,7 +144,7 @@
 
   /**
    * v466: co widać, gdy żaden set nie trwa. Pierwszy set meczu (także po zmianie składów) ma losowanie, więc zaczyna się na telefonie.
-   * Każdy kolejny można zacząć guzikiem „punkt dla nas”: serwuje strona, która nie zaczynała poprzedniego. Liczy się tylko naciśnięcie, gdy pytanie już widać.
+   * Każdy kolejny można zacząć guzikiem „punkt dla nas”: serwuje zwycięzca poprzedniego. Liczy się tylko naciśnięcie, gdy pytanie już widać.
    */
   const ASK_MS = 7000, ASK_SAFE_MS = 700; // tyle zostaje wynik seta; tyle pytanie musi być na opasce
   let ask = null; // { id, n, at }
