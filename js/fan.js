@@ -180,7 +180,7 @@
     document.documentElement.classList.toggle('fan-on', live || ended);
     let bar = document.getElementById('fan-bar');
     if (!live && !ended) { bar?.remove(); key = ''; open = false; return; }
-    if (live && !myName() && !asked() && !busy()) { askName(); return; } // askName samo rysuje pasek
+    if (live && !myName() && !busy()) { askName(); return; } // askName samo rysuje pasek
     if (open && Date.now() - openedAt > 7000) open = false;
     if (!bar) {
       bar = document.createElement('div');
@@ -205,8 +205,6 @@
   }
 
   /* ---------- v496: imię kibica, zanim wyśle pierwszą reakcję ---------- */
-  const ASK_KEY = 'badminton-fan-asked';
-  const asked = () => read(sessionStorage, ASK_KEY) === '1';
   const setName = v => write(localStorage, NAME_KEY, plain(v) || null);
   const field = id => `<input class="profile-card__input" id="${id}" type="text" maxlength="20" autocomplete="given-name" enterkeyhint="done" data-tv-text placeholder="np. Ola" aria-label="Twoje imię" value="${escAttr(myName())}">`;
   let afterName = null;
@@ -222,16 +220,15 @@
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', 'Twoje imię');
     el.innerHTML = `<div class="fan-who__in"><span class="fan-who__pic">${ICON}</span><h1>Jak masz na imię?</h1><p>Zawodnicy zobaczą je przy Twoich reakcjach.</p>${field('fan-name')}
-      <button type="button" class="btn btn--primary" data-fan="name-ok">Kibicuję</button><button type="button" class="btn btn--outline" data-fan="name-skip">Tylko oglądam</button></div>`;
+      <button type="button" class="btn btn--primary" data-fan="name-ok">Kibicuję</button></div>`;
     document.body.appendChild(el);
     document.getElementById('fan-name').focus({ preventScroll: true });
     paint();
   }
-  function endName(ok) {
+  function endName() {
     const box = document.getElementById('fan-name'), v = plain(box?.value);
-    if (ok && !v) { box?.classList.remove('fan-who__miss'); void box?.offsetWidth; box?.classList.add('fan-who__miss'); box?.focus(); return; }
-    if (ok) setName(v);
-    write(sessionStorage, ASK_KEY, '1');
+    if (!v) { box?.classList.remove('fan-who__miss'); void box?.offsetWidth; box?.classList.add('fan-who__miss'); box?.focus(); return; }
+    setName(v);
     const go = afterName;
     closeName();
     go?.();
@@ -244,11 +241,13 @@
   });
   document.addEventListener('keydown', e => { // telefon i komputer: Enter zatwierdza (na telewizorze robi to js/tv.js)
     if (e.key !== 'Enter' || e.defaultPrevented || onTv()) return;
-    if (e.target.id === 'fan-name') { e.preventDefault(); endName(true); }
+    if (e.target.id === 'fan-name') { e.preventDefault(); endName(); }
   });
   window.addEventListener('keydown', e => { // „Wstecz” na pilocie zwija reakcje
-    if (!open || !(['Escape', 'GoBack', 'BrowserBack', 'XF86Back'].includes(e.key) || e.keyCode === 461 || e.keyCode === 10009)) return;
+    const back = !!afterName && !!document.getElementById('fan-who'); // TV: z pytania o imię wraca do listy meczów
+    if (!(open || back) || !(['Escape', 'GoBack', 'BrowserBack', 'XF86Back'].includes(e.key) || e.keyCode === 461 || e.keyCode === 10009)) return;
     e.preventDefault(); e.stopImmediatePropagation();
+    if (back) { closeName(); document.querySelector('#fan-tv [data-fan-match]')?.focus({ preventScroll: true }); return; }
     open = false; paint();
   }, true);
 
@@ -269,8 +268,7 @@
       paint();
       showToast(soundOn() ? 'Dźwięki meczu włączone' : 'Dźwięki meczu wyłączone', 'info');
     } else if (act === 'name') askName();
-    else if (act === 'name-ok') endName(true);
-    else if (act === 'name-skip') endName(false);
+    else if (act === 'name-ok') endName();
     else if (act === 'close') finish();
     else if (act === 'enter') { const m = current(); closeTip(); if (m) enter(m); }
     else if (act === 'later') closeTip();
@@ -382,7 +380,7 @@
   }
   function pickTv(id) {
     if (!matches.some(m => Number(m.id) === id)) return;
-    if (!myName() && !asked()) { askName(() => pickTv(id)); return; }
+    if (!myName()) { askName(() => pickTv(id)); return; }
     window.BadmintonScreen.goFull();
     window.BadmintonScreen.connectFan(id);
     paintTv();
