@@ -10878,7 +10878,7 @@ html.screen .roster-rotation-layer { padding: 10px !important; }
 .roster-rotation-layer .team-card__new-label { display: none; }
 .roster-rotation-layer .team-card { padding: 10px 12px; margin-bottom: 10px; }
 .roster-rotation-layer .new-match__team-title { margin-bottom: 6px; }
-.rotation-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: stretch; gap: 8px; margin-top: 10px; border-radius: 14px; background: var(--bg-base); box-shadow: 0 0 0 6px var(--bg-base), 0 -10px 18px 10px rgba(15, 20, 25, .75); }
+.rotation-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: stretch; gap: 8px; margin: 0 -17px; padding: 16px 17px 6px; background: linear-gradient(rgba(16, 23, 32, 0), #101720 14px); }
 .rotation-bar[hidden] { display: none; }
 .rotation-bar #roster-rotation-submit { flex: 1 1 auto; width: auto; min-width: 0; margin: 0; }
 html.screen .roster-rotation-layer .team-card__new { display: none; }
@@ -11668,3 +11668,6 @@ html.screen .match-hero__warm strong { font-size: clamp(1.2rem, calc(6vmin / var
 .set-play__side--holdable img { -webkit-user-drag: none; -webkit-touch-callout: none; }
 .set-play__side--holding::before { content: ''; position: absolute; z-index: 2; inset: 0; border-radius: inherit; background: linear-gradient(rgba(167, 139, 250, .38), rgba(167, 139, 250, .38)) bottom / 100% 0 no-repeat; box-shadow: inset 0 0 0 2px rgba(167, 139, 250, .8); pointer-events: none; animation: serve-hold 2.3s linear .2s both; }
 @keyframes serve-hold { 0% { opacity: 0; background-size: 100% 0; } 6% { opacity: 1; } 100% { opacity: 1; background-size: 100% 100%; } }
+/* v504: pod formularzami (skład, nowy mecz, plan) nie prześwituje ekran, na którym zostały otwarte — wcześniej jego guziki wystawały nad dolnym menu */
+html:not(.land):not(.screen) .new-match-layer { background: var(--bg-base); }
+html:not(.land):not(.screen) .new-match-layer .rotation-bar { margin-bottom: -10px; }
