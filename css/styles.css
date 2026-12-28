@@ -11589,3 +11589,6 @@ html:not(.screen):is(.land, :has(.land)) .fan-bar__row { width: auto; padding: 1
 html.fan-on:not(.screen):is(.land, :has(.land)) .set-play-glass:has(.set-live) { padding-bottom: 60px !important; }
 .screen-serve__shuttle { box-sizing: border-box; width: clamp(64px, calc(17vh / var(--z, 1)), 140px); height: clamp(64px, calc(17vh / var(--z, 1)), 140px); padding: clamp(10px, calc(3vh / var(--z, 1)), 26px); border: 3px solid var(--accent); border-radius: 50%; background: #0c1218; }
 .screen-serve__shuttle img { display: block; width: 100%; height: 100%; object-fit: contain; filter: brightness(0) invert(1); }
+/* v495: telefon poziomo: „Lotka setowa” to górny pasek pola punktów, nad cyframi, a nie na nich */
+html.land:not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag--on { box-sizing: border-box; top: 1px; width: calc(var(--sc) * 1.42 + 4px); justify-content: center; padding: .3em 0 .25em; border-radius: 12px 12px 0 0; transform: translate(-50%, -100%); font-size: clamp(.6rem, calc(var(--sc) * .135), 1.2rem); }
+html.land:not(.screen) #app .set-live .set-play__score-row:has(.set-play__shuttle-tag--on) .set-play__input { border-top-left-radius: 0; border-top-right-radius: 0; }
