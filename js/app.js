@@ -2973,6 +2973,8 @@ function getWatchMatchUrl(matchId) {
   return `${getAppShareUrl()}?watch=${matchId}`;
 }
 
+/** v496: krótki adres TV kibica założony na TinyURL, prowadzi na /kibic/ (wielkość liter bez znaczenia). */
+const FAN_TV_ADDRESS = 'tinyurl.com/kibicTV';
 function buildWatchInvitePayload(m) {
   const metaA = getTeamMeta(m, 'A');
   const metaB = getTeamMeta(m, 'B');
@@ -2984,6 +2986,7 @@ function buildWatchInvitePayload(m) {
     title: `Kibicuj: ${nameA} vs ${nameB}`,
     text: `${getCurrentPlayer()?.displayName ? `${getCurrentPlayer().displayName} zaprasza Cię do kibicowania` : 'Kibicuj na żywo'} 🏸 ${nameA} vs ${nameB} — wynik punkt po punkcie:`,
     url: getWatchMatchUrl(m.id),
+    after: `📺 Na telewizorze wpisz w przeglądarce: ${FAN_TV_ADDRESS}`,
     bannerTag: 'Kibicowanie na żywo',
     bannerHeadline: `${nameA} vs ${nameB}`,
     bannerSub: 'Kliknij link i kibicuj',
@@ -12873,7 +12876,7 @@ async function getInviteShareFile(payload) {
 }
 
 function inviteShareBody(payload) {
-  return `${payload.text}\n${payload.url}`;
+  return `${payload.text}\n${payload.url}${payload.after ? `\n\n${payload.after}` : ''}`;
 }
 
 function isTextOnlyInvitePayload(payload) {

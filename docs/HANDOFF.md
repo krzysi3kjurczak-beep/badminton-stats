@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v495 (28.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v495`; `index.html` → `APP_CACHE_VER = '495'` |
-| **Skrypty** | `js/app.js?v=495`, `js/cloud.js?v=495`, `js/push.js?v=495`, `css/styles.css?v=495`, `css/desk.css?v=495`, `js/desk.js?v=495`, `js/logo.js?v=495` |
+| **Ostatni push** | v496 (28.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v496`; `index.html` → `APP_CACHE_VER = '496'` |
+| **Skrypty** | `js/app.js?v=496`, `js/cloud.js?v=496`, `js/push.js?v=496`, `css/styles.css?v=496`, `css/desk.css?v=496`, `js/desk.js?v=496`, `js/logo.js?v=496` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -924,6 +924,7 @@ matchSeriesExpanded: Set<seriesId>
 | v493 | **Miejsca.** `venues[].hidden` (oko) i `.test` (probówka, jedno): przy wyborze widzi je tylko admin (`getPickVenues`), mecze z testowego nie liczą się nigdzie w statystykach (`countedMatches`, `isPracticeMatch`). „Domek” oznacza się sam raz (`markHomeAsTest`). |
 | v494 | **Tryb kibica** (`js/fan.js`): guzik „Kibicuj”, link `?watch=` = tylko ten mecz (`linkOnly`), powiadomienie od bliskiej osoby, seria debla idzie sama; 6 reakcji kanałem `mecz-ID` (zdarzenie `fan`, bez zapisu), dźwięk najwyżej co 3 s, wyciszanie kibica i przełącznik „Reakcje kibiców”; sędzia ich nie widzi. Dźwięki meczu bez głosu. |
 | v495 | **TV kibica**: adres `…/kibic` → `?kibic=1`, lista meczów na żywo, potem `BadmintonScreen.connectFan` (sesja ekranu bez kodu, tylko podgląd, `html.screen--fan`), inne sety i statystyki guzikiem u góry. |
+| v496 | Zaproszenie dla kibica ma dopisek z krótkim adresem na telewizor: `tinyurl.com/kibicTV` → `/kibic/` (`FAN_TV_ADDRESS`, `payload.after`). |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
