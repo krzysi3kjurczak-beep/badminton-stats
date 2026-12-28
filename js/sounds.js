@@ -13,14 +13,14 @@
   const GROUP_OF = {
     pop: 'click', toggleOn: 'click', toggleOff: 'click',
     sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui', envelope: 'ui', join: 'ui', tourStep: 'ui', dice: 'ui', lock: 'ui', unlock: 'ui', plan: 'ui', joinGame: 'ui', report: 'ui', connected: 'ui', screenOn: 'ui', alarmSet: 'ui',
-    whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match', ratchet: 'match', shuttle: 'match', setPoint: 'match', clearScore: 'match',
+    whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match', ratchet: 'match', shuttle: 'match', setPoint: 'match', clearScore: 'match', fan0: 'match', fan1: 'match', fan2: 'match', fan3: 'match', fan4: 'match', fan5: 'match',
     ding: 'notif', cheer: 'notif', love: 'notif', react: 'notif', winMatch: 'notif', loseMatch: 'notif', sadSent: 'notif', // v491: wynik meczu u grającego; wiadomość do bliskiej osoby po przegranej
     courtWarn: 'match', courtEnd: 'match', // v441: budzik na korcie razem z meczem
   };
   // najkrótsza przerwa między tym samym dźwiękiem (ms); zgniecenie nie zabrzmi drugi raz przy komunikacie „Usunięto…”
   const MIN_GAP = { ratchet: 25, crumple: 1500, error: 600 };
   const lastByName = {};
-  const DEFAULTS = { on: true, click: true, ui: true, match: true, notif: true, vib: true };
+  const DEFAULTS = { on: true, click: true, ui: true, match: true, notif: true, vib: true, fan: true }; // fan: reakcje kibiców (obraz i dźwięk)
   /**
    * v430: wibracje (ms: drganie, przerwa, drganie…) — osobny przełącznik, działają też przy wyciszonych dźwiękach.
    * Punkt i zwykłe kliknięcia celowo bez wibracji.

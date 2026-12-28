@@ -19,3 +19,5 @@ Nagrania zostały przycięte, zmiksowane i wyrównane pod względem głośności
 Oculus Audio Pack: © Meta Platforms, https://github.com/facebookincubator/Meta-open-sound, licencja https://creativecommons.org/licenses/by/4.0/, nagrania zmienione (przycięte, przestrojone, zmiksowane).
 
 v491: gwizdki podgłośnione o 9 dB z ogranicznikiem, werbel przed lotką setową (`setPoint`) dłuższy o ok. 1 s (z tego samego nagrania).
+
+v494: sześć dźwięków reakcji kibiców (`fan0`–`fan5`) to własna synteza.

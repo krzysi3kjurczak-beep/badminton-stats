@@ -8,7 +8,7 @@
   const TV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.6" y="4" width="20.8" height="13" rx="1.5" fill="currentColor" fill-opacity=".2"/><path d="M6.6 17l-1.5 3M17.4 17l1.5 3"/></svg>';
   const params = new URLSearchParams(location.search);
   if (params.get('telewizor')) { try { sessionStorage.setItem(KEY, '1'); } catch (_) {} }
-  const isTv = () => { try { return sessionStorage.getItem(KEY) === '1'; } catch (_) { return false; } };
+  const isTv = () => { try { return sessionStorage.getItem(KEY) === '1' || sessionStorage.getItem('badminton-fan-tv') === '1'; } catch (_) { return false; } };
   const appUrl = () => location.origin + location.pathname.replace(/index\.html$/i, '');
   // v490: krótki adres założony na TinyURL; w kopii pod innym adresem zostaje zwykły
   const tvAddress = () => location.host === 'krzysi3kjurczak-beep.github.io' ? 'tinyurl.com/kortTV' : `${appUrl()}tv`.replace(/^https?:\/\//, '');
@@ -139,7 +139,7 @@
   }
 
   /* ---------- pilot: strzałki, OK, „Wstecz” ---------- */
-  const LAYERS = ['.tap-confirm', '#app-alert', '#app-confirm', '#screen-tv', '#score-pick', '.pick-dialog', '#court-alarm', '.roster-rotation-layer', '.serve-picker-layer', '.match-info-layer', '.overlay-layer'];
+  const LAYERS = ['.tap-confirm', '#app-alert', '#app-confirm', '#screen-tv', '#fan-tv', '#score-pick', '.pick-dialog', '#court-alarm', '.roster-rotation-layer', '.serve-picker-layer', '.match-info-layer', '.overlay-layer'];
   const DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   const BACK_KEYS = new Set(['Escape', 'GoBack', 'BrowserBack', 'XF86Back']);
   const CANCEL = '[data-action="app-confirm-cancel"], [data-action="app-alert-ok"], [data-action="score-pick-close"], [data-action="close-match-info"], [data-action="cancel-serve-picker"], .set-detail__back, [data-action="close-roster-rotation"]';
@@ -279,7 +279,7 @@
 
   /** Strona startowa ekranu: adres dla ekranu, rozłączony ekran po odświeżeniu albo urządzenie, które było ekranem w ostatniej godzinie. */
   const start = () => {
-    if (window.BadmintonScreen?.active()) return;
+    if (window.BadmintonScreen?.active() || window.BadmintonFan?.onTv()) return; // TV kibica ma własną listę (js/fan.js)
     const dev = BadmintonScreen.recentDev();
     if (isTv() || BadmintonScan.pending()) { show(); return; }
     if (!dev) return;

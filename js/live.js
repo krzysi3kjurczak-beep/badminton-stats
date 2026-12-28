@@ -63,6 +63,7 @@
     if (!ch) return;
     const mine = link = { id, ch, on: false };
     ch.on('broadcast', { event: 'm' }, x => receive(x.payload));
+    ch.on('broadcast', { event: 'fan' }, x => { if (link === mine) window.BadmintonFan?.receive(id, x.payload); });
     ch.on('broadcast', { event: 'draw' }, x => { if (link === mine) showDraw(id, x.payload); });
     ch.subscribe(status => {
       if (link !== mine) return;
@@ -199,9 +200,10 @@
      Serwis losuje albo wybiera ten, kto zaczął set. Reszta widzi to samo okno bez guzików, z tym samym losowaniem. */
   let watch = null, hidden = '';
   const duelKey = m => `${m.id}/${m.serveDuel?.startedAt || ''}`;
-  function sendDraw(m, draw) {
-    if (link?.on && Number(link.id) === Number(m.id)) { try { void link.ch.send({ type: 'broadcast', event: 'draw', payload: draw }); } catch (_) {} }
+  function say(m, event, payload) {
+    if (link?.on && Number(link.id) === Number(m.id)) { try { void link.ch.send({ type: 'broadcast', event, payload }); } catch (_) {} }
   }
+  const sendDraw = (m, draw) => say(m, 'draw', draw);
   function closeWatch(now) {
     if (!watch) return;
     const el = watch.el;
@@ -213,7 +215,7 @@
     if (typeof matches === 'undefined') return;
     const m = matches.find(x => x.id === openMatchId);
     const want = !!m && m.status === 'active' && isServeDuelActive(m) && !hasActiveLiveSet(m) && !canShowServePicker(m) && !isServeDuelStarter(m)
-      && !isServePickerTransitioning() && !window.BadmintonScreen?.active() && hidden !== duelKey(m) && !document.querySelector('#app-confirm, #app-alert, #app-tour, .roster-rotation-layer');
+      && !isServePickerTransitioning() && (!window.BadmintonScreen?.active() || BadmintonScreen.fan()) && hidden !== duelKey(m) && !document.querySelector('#app-confirm, #app-alert, #app-tour, .roster-rotation-layer');
     if (!want) { closeWatch(); return; }
     if (watch?.key === duelKey(m)) return;
     closeWatch(true);
@@ -245,5 +247,5 @@
 
   setInterval(keep, 700);
   window.addEventListener('offline', close);
-  window.BadmintonLive = { sendDraw, touched, hasLostEdits, hasStaleEdits, cloudWins };
+  window.BadmintonLive = { say, sendDraw, touched, hasLostEdits, hasStaleEdits, cloudWins };
 })();

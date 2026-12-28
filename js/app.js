@@ -632,6 +632,7 @@ function renderSoundPanelHtml() {
         ${SOUND_GROUPS.map(g => row(g.key, g.title, g.sub, !!s[g.key], !s.on)).join('')}
       </div>
       ${window.BadmintonSounds.canVibrate() ? `<div class="sound-panel__master sound-panel__master--vib">${row('vib', 'Wibracje', '', !!s.vib, false)}</div>` : ''}
+      <div class="sound-panel__master sound-panel__master--vib">${row('fan', 'Reakcje kibiców', 'Emotki i ich dźwięki w meczu', s.fan !== false, false)}</div>
     </div>`;
 }
 
@@ -677,6 +678,12 @@ document.addEventListener('click', e => {
     const S = window.BadmintonSounds;
     const key = tog.dataset.soundKey;
     const cur = S.getSettings();
+    if (key === 'fan') {
+      if (cur.fan === false) window.BadmintonFan?.clearMutes();
+      S.setSettings({ fan: cur.fan === false });
+      refreshSoundUi();
+      return;
+    }
     if (key === 'vib') {
       S.setSettings({ vib: !cur.vib });
       if (!cur.vib) {
@@ -2325,6 +2332,7 @@ function isWatchFlowActive() {
 
 function primeWatchEntry(matchId) {
   if (userSession.loggedIn) {
+    window.BadmintonFan?.start(matchId); // v494: konto zostaje, a mecz od razu w trybie kibica
     currentTab = 'matches';
     openMatchId = matchId;
     matchView = 'detail';
@@ -2988,6 +2996,7 @@ function parseWatchFromUrl() {
   if (!matchId || isNaN(matchId)) return;
   try {
     sessionStorage.setItem(PENDING_WATCH_KEY, String(matchId));
+    window.BadmintonFan?.markLink();
   } catch (_) {}
   window.history.replaceState({}, document.title, window.location.pathname);
 }
@@ -3143,6 +3152,16 @@ function reconcilePinKey(authUserId = null) {
 
 function enforceSpectatorTabAccess() {
   reconcileRefereeSession();
+  if (window.BadmintonFan?.linkOnly() && !profileOpen && !rolePickerOpen) { // v494: kibic z linku jest tylko w swoim meczu
+    const id = getWatchSession().matchId;
+    if (matches.length && !matches.some(m => m.id === id)) BadmintonFan.release(); // mecz usunięto
+    else {
+      currentTab = 'matches';
+      matchesRosterTab = 'matches';
+      openPlayerId = openTeamId = openPlannedSessionId = null;
+      if (openMatchId !== id) openMatchId = id;
+    }
+  }
   if (isRefereeUiLocked()) {
     if (currentTab !== 'matches') currentTab = 'matches';
     const rid = getRefereeTargetMatchId();
@@ -6373,6 +6392,8 @@ function openPlanNotification(notifId) {
     openMatchId = m ? m.id : n.matchId;
     openPlannedSessionId = null;
     if (!m) showToast('Ten mecz został usunięty', 'info');
+    // v494: powiadomienie od bliskiej osoby otwiera mecz od razu w trybie kibica
+    if (m && m.status === 'active' && isPersonalNotifType(n.type) && !isMatchParticipant(m)) { window.BadmintonFan?.start(m.id); if (hasActiveLiveSet(m)) { setPlayOpen = true; setDetailN = null; } }
     // set wygrany / przegrany → od razu ten set
     const setN = Number(n.meta?.n);
     if (m && /^personal_set_/.test(n.type) && m.sets?.some(s => s.n === setN && s.status === 'finished')) openFinishedSetDetail(setN, m);
@@ -16351,11 +16372,12 @@ function renderMatchInviteRow(m) {
     && !isMatchParticipant(m) && !isMatchRefereeMode(m)
     && !hasActiveReferee(m) && isMatchLiveActive(m) && !hasFreshRefereeRequest(m);
   const showRefereeRequest = canRequestRef;
-  if (!showWatch && !showRefereeInvite && !adminRefInvite && !showRefereeRequest) return '';
+  const fanBtn = active ? window.BadmintonFan?.button(m) || '' : ''; // v494
+  if (!showWatch && !showRefereeInvite && !adminRefInvite && !showRefereeRequest && !fanBtn) return '';
 
   // v425: górny rząd = kibicowanie / zaproszenie grającego / „Sędziuj”; fioletowe zaproszenie admina zawsze niżej,
   // wyśrodkowane, szerokości jednego przycisku z górnego rzędu
-  const topCount = [showWatch, showRefereeInvite, showRefereeRequest].filter(Boolean).length;
+  const topCount = [showWatch, showRefereeInvite, showRefereeRequest, fanBtn].filter(Boolean).length;
   const rowCls = topCount === 1 ? ' match-invite-row--solo' : topCount === 3 ? ' match-invite-row--three' : '';
   const adminBtn = adminRefInvite ? `
       <button class="match-invite-row__btn match-invite-row__btn--referee match-invite-row__btn--admin-invite admin-only" data-action="share-referee-invite" type="button">
@@ -16365,6 +16387,7 @@ function renderMatchInviteRow(m) {
 
   return `
     <div class="match-invite-row${rowCls}${adminRefInvite ? ' match-invite-row--with-admin' : ''}">
+      ${fanBtn}
       ${showWatch ? `
       <button class="match-invite-row__btn match-invite-row__btn--watch" data-action="share-watch-invite" type="button">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -25415,8 +25438,11 @@ function startFirstTour() {
  * v492: iPhone po zalogowaniu wraca czasem prosto na ekran główny (logowanie Google otwiera się osobno i gubi znacznik),
  * więc zabezpieczenie i samouczek pokazują się też wtedy: raz na otwarcie aplikacji, gdy nic innego się nie dzieje.
  */
-let firstRunAsked = false;
+let firstRunAsked = false, touchedSince = false, wasLoggedIn = null;
+document.addEventListener('pointerdown', () => { touchedSince = true; }, true);
 setInterval(() => {
+  if (typeof userSession.loggedIn === 'boolean' && userSession.loggedIn !== wasLoggedIn) { if (wasLoggedIn === false) touchedSince = false; wasLoggedIn = userSession.loggedIn; }
+  if (touchedSince) return; // tylko zaraz po otwarciu albo zalogowaniu, nigdy w trakcie używania
   if (!userSession.loggedIn || !hasAuthAccount() || userSession.playerId == null || authBootstrapPending || getSessionRole() !== 'player' || document.hidden) return;
   if (appTourStep >= 0 || setPlayOpen || newMatchOpen || notifCenterOpen || passwordRecoveryOpen || shouldShowInviteOnboarding() || getPlayerLiveMatch(userSession.playerId)
     || document.querySelector('.pick-dialog, #app-confirm, #app-alert, #bug-report-root, .confirm-sheet, .tap-confirm, #install-sheet')) return;

@@ -11503,3 +11503,68 @@ body:not(.sheet-pin) .confirm-sheet:has(.btn--biometric) :is(.sheet-pin-only, .c
 .admin-venue__note { color: #a78bfa !important; }
 .match-where__test { display: inline-flex; align-items: center; gap: 6px; color: #a78bfa; font-size: .84rem; }
 .match-where__test svg { width: 16px; height: 16px; }
+
+/* v494: tryb kibica */
+.fan-bar { position: fixed; z-index: 228; left: 12px; right: 12px; bottom: calc(var(--nav-height) + 12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 10px; align-items: center; max-width: 420px; margin: 0 auto; pointer-events: none; animation: fan-bar .35s ease-out; }
+.fan-bar[hidden] { display: none; }
+.fan-bar > * { pointer-events: auto; }
+.fan-bar button { font: inherit; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.fan-bar__foot { display: flex; align-items: center; gap: 10px; }
+.fan-bar__main { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; padding: 0 26px; border: 0; border-radius: 999px; background: var(--accent); color: #08130d; font-size: 1.05rem !important; font-weight: 700 !important; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.fan-bar__side { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--bg-elevated); color: var(--text-primary); }
+.fan-bar__side[aria-pressed="false"] { color: var(--text-muted); }
+.fan-bar__row { display: flex; gap: 2px; width: 100%; box-sizing: border-box; justify-content: space-between; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-elevated); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); animation: fan-row .2s ease-out; }
+.fan-bar__row button { flex: 1 1 0; min-width: 0; height: 52px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 1.9rem !important; line-height: 1; transition: transform .12s; }
+.fan-bar__row button:active { transform: scale(1.35) translateY(-6px); }
+@media (hover: hover) { .fan-bar__row button:hover { transform: scale(1.15); } }
+@keyframes fan-bar { from { opacity: 0; transform: translateY(26px); } }
+@keyframes fan-row { from { opacity: 0; transform: translateY(12px) scale(.92); } }
+html.fan-on .match-page { padding-bottom: 96px; }
+.land .fan-bar { left: auto; right: 14px; bottom: 12px; margin: 0; align-items: flex-end; width: min(400px, 60vw); }
+html.fan-link :is(.bottom-nav, .match-page__top, .match-invite-row, .fab-anchor, .match-series-strip__edit) { display: none !important; }
+html.fan-link { --nav-height: 0px; }
+.fan-name p { margin: 0 0 10px; }
+#fan-float { position: fixed; inset: 0; z-index: 100000; pointer-events: none; overflow: hidden; }
+.fan-float__sky span { position: absolute; bottom: -8%; font-size: calc(2.3rem * var(--s, 1)); line-height: 1; opacity: 0; animation: fan-up 2.4s cubic-bezier(.25, .6, .45, 1) both; will-change: transform; }
+@keyframes fan-up { 0% { opacity: 0; transform: translate(0, 0) scale(.5); } 12% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), -78vh) scale(1.1) rotate(8deg); } }
+.fan-float__chips { position: absolute; top: calc(var(--top-height, 60px) + 8px + env(safe-area-inset-top, 0px)); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.fan-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 16px 4px 8px; border: 1.5px solid #64748b; border-radius: 999px; background: rgba(20, 27, 36, .95); color: var(--text-primary); font: inherit; font-size: .95rem; font-weight: 600; box-shadow: 0 6px 20px rgba(0, 0, 0, .4); pointer-events: auto; animation: fan-row .25s ease-out; transition: opacity .25s; }
+.fan-chip i { font-style: normal; font-size: 1.35rem; }
+.fan-chip--out { opacity: 0; }
+.fan-chip--0 { border-color: #fbbf24; } .fan-chip--1 { border-color: #fb923c; } .fan-chip--2 { border-color: #a78bfa; } .fan-chip--3 { border-color: #60a5fa; } .fan-chip--4 { border-color: #3dd68c; } .fan-chip--5 { border-color: #f472b6; }
+html.screen .fan-float__sky span { font-size: calc(min(9vh, 9vw) * var(--s, 1)); }
+html.screen .fan-float__chips { top: auto; bottom: 14px; }
+html.screen .fan-chip { min-height: 0; padding: .4em 1.1em .4em .7em; font-size: clamp(1rem, 3.2vmin, 2rem); }
+html.screen .fan-chip i { font-size: 1.4em; }
+@media (prefers-reduced-motion: reduce) { .fan-float__sky span { animation-name: fan-still; } @keyframes fan-still { 0%, 100% { opacity: 0; transform: translateY(-30vh); } 30%, 70% { opacity: 1; transform: translateY(-30vh); } } }
+.match-invite-row__btn--fan { border-color: var(--accent) !important; background: rgba(61, 214, 140, .14) !important; color: var(--accent) !important; }
+.match-invite-row__btn--fan svg { flex: none; }
+.pilot-tip--fan { animation: fadeIn .3s ease; }
+.fan-invite { position: fixed; z-index: 100001; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(8, 12, 16, .8); animation: fadeIn .25s ease; }
+.fan-invite__panel { display: grid; gap: 12px; width: min(100%, 400px); box-sizing: border-box; padding: 26px 22px 16px; border: 1px solid rgba(61, 214, 140, .45); border-radius: 22px; background: var(--bg-elevated); text-align: center; }
+.fan-invite__pic { font-size: 3rem; line-height: 1; }
+.fan-invite h2 { margin: 0; font-size: 1.35rem; } .fan-invite p { margin: 0 0 6px; color: var(--text-secondary); line-height: 1.5; }
+.fan-invite__back { min-height: 44px; border: 0; background: none; color: var(--text-secondary); font: inherit; cursor: pointer; }
+/* v495: TV kibica */
+.fan-tv { overflow-y: auto; padding: 4vmin; }
+.fan-tv__in { width: min(100%, 1500px); }
+.fan-tv h1 { margin: 0; font-size: clamp(1.6rem, 7vmin, 4.6rem); } .fan-tv p { margin: .5em 0 1.2em; color: var(--text-secondary); font-size: clamp(1rem, 3.4vmin, 2.2rem); text-wrap: balance; }
+.fan-tv__list { display: grid; gap: 2vmin; }
+.fan-tv__match { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 3vmin; width: 100%; padding: 2.6vmin; border: 2px solid var(--border-strong); border-radius: 3vmin; background: var(--bg-elevated); color: var(--text-primary); font: inherit; cursor: pointer; }
+.fan-tv__match:focus-visible, .tv-keys .fan-tv__match:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 5px rgba(61, 214, 140, .35); }
+.fan-tv__side { display: grid; justify-items: center; gap: 1.2vmin; min-width: 0; } .fan-tv__side b { font-size: clamp(1rem, 3.8vmin, 2.5rem); overflow-wrap: anywhere; }
+.fan-tv__side :is(.avatar-sm, .avatar-frame) { --avatar-size: clamp(44px, 12vmin, 120px); width: var(--avatar-size) !important; height: var(--avatar-size) !important; font-size: clamp(.9rem, 4vmin, 2.4rem); }
+.fan-tv__score { display: grid; justify-items: center; } .fan-tv__score strong { font-size: clamp(1.8rem, 9vmin, 6rem); line-height: 1; } .fan-tv__score small { margin-top: .4em; color: var(--accent); font-size: clamp(.9rem, 3vmin, 1.8rem); white-space: nowrap; }
+html.screen--fan .fan-bar { left: auto; right: 18px; bottom: 16px; width: auto; max-width: none; margin: 0; align-items: flex-end; }
+html.screen--fan .fan-bar__row { width: auto; gap: 10px; } html.screen--fan .fan-bar__row button { flex: none; width: 74px; height: 74px; font-size: 2.6rem !important; }
+html.screen--fan .fan-bar button:focus-visible { outline: 4px solid #fff; outline-offset: 2px; }
+html.screen--fan .fan-float__chips { align-items: flex-start; left: 18px; }
+html.screen--fan .screen-tools__stats { border-color: var(--border-strong); background: var(--bg-elevated); color: var(--text-primary); }
+html.fan-on .match-detail__readonly-hint { display: none; }
+html:not(.screen) .fan-float__chips { top: calc(9px + env(safe-area-inset-top, 0px)); left: 10px; right: auto; align-items: flex-start; }
+html.fan-on .toast { margin-bottom: 74px; }
+html.screen--fan .fan-bar { flex-direction: row-reverse; align-items: center; bottom: 10px; }
+html.screen--fan .fan-bar__row { padding: 2px 8px; gap: 4px; } html.screen--fan .fan-bar__row button { width: 58px; height: 52px; font-size: 2.1rem !important; }
+@media (max-width: 760px) { html.screen--fan .fan-bar { flex-direction: column; align-items: flex-end; } }
+@media (min-width: 900px) and (min-height: 560px) { html.screen .serve-watch__panel { zoom: 1.9; } }
+@media (min-width: 1700px) { html.screen .serve-watch__panel { zoom: 2.6; } }
