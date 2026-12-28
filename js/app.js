@@ -13809,6 +13809,7 @@ function getLiveServer(m) {
   const ls = m?.liveSet;
   if (!ls) return null;
   if (!(ls.scoreA || 0) && !(ls.scoreB || 0)) return ls.firstServer || null;
+  if (ls.srv && ls.srv.a === (ls.scoreA || 0) && ls.srv.b === (ls.scoreB || 0)) return ls.srv.s === 'B' ? 'B' : 'A'; // v499: zmiana serwisu przez admina, ważna do następnego punktu
   const row = m.sets?.find(s => s.n === ls.n);
   if (typeof row?.pts === 'string' && row.pts && !row.pbpBad) return row.pts.slice(-1);
   return ls.lastPt || ls.firstServer || null;
@@ -13830,7 +13831,7 @@ function showServeTip(m) {
   tip.id = 'serve-tip';
   tip.className = `serve-tip${isMatchRefereeMode(m) ? ' serve-tip--referee' : ''}`;
   tip.setAttribute('role', 'status');
-  tip.innerHTML = `<strong>Serwuje ${escAttr(formatTeam(server === 'A' ? m.teamA : m.teamB, getTeamMeta(m, server), m))}</strong><span>Wygrana w poprzednim secie</span>`;
+  tip.innerHTML = `<strong>Serwuje ${escAttr(formatTeam(server === 'A' ? m.teamA : m.teamB, getTeamMeta(m, server), m))}</strong><span>Poprzedni set zaczynała druga strona</span>`;
   document.body.appendChild(tip);
   const r = uiRect(wrap);
   const w = tip.offsetWidth;
@@ -13862,6 +13863,57 @@ document.addEventListener('click', e => {
   tip.style.setProperty('--tip-x', `${r.left + r.width / 2 - left}px`);
   setTimeout(() => tip.remove(), SERVE_TIP_MS);
 });
+
+/* v499: admin siłą zmienia stronę serwującą — trzy szybkie kliknięcia kafelka strony. Włącza się w panelu admina, osobno na każdym urządzeniu. */
+const FORCE_SERVE_KEY = 'badminton-admin-force-serve';
+const FORCE_SERVE_GAP_MS = 550;
+function forceServeOn() {
+  try { return isAppAdmin() && localStorage.getItem(FORCE_SERVE_KEY) === '1'; } catch (_) { return false; }
+}
+
+function forceServe(m, side) {
+  const ls = m?.liveSet;
+  if (!ls || !isMatchActive(m) || isLiveSetEnding(m)) return;
+  const a = ls.scoreA || 0, b = ls.scoreB || 0;
+  if (ls.n === 1 && !a && !b) {
+    showToast('W pierwszym secie zaczyna strona wybrana przed startem. Zmiana działa od pierwszego punktu.', 'info');
+    return;
+  }
+  if (isAdminOnlyMatchEdit(m) && adminGate()) return;
+  if (getLiveServer(m) !== side) {
+    if (!a && !b) { ls.firstServer = side; delete ls.srv; } // przed pierwszym punktem: cały set zapisze się z tą stroną
+    else ls.srv = { s: side, a, b }; // w trakcie: tylko kto serwuje teraz, początek seta zostaje
+    touchMatchUpdated(m);
+    saveState({ immediatePush: true });
+    updateServeMark(m);
+    window.BadmintonPilot?.sync();
+  }
+  hideServeTip();
+  window.BadmintonSounds?.vibrate(20);
+  const el = document.querySelector(`.set-play__side[data-serve-side="${side}"]`);
+  el?.classList.remove('set-play__side--forced');
+  void el?.offsetWidth;
+  el?.classList.add('set-play__side--forced');
+  setTimeout(() => el?.classList.remove('set-play__side--forced'), 1300);
+}
+
+(() => {
+  let taps = { side: '', n: 0, at: 0 };
+  document.addEventListener('click', e => {
+    const tile = e.target.closest?.('.set-play__side[data-serve-side]');
+    if (!tile || !forceServeOn() || e.target.closest('button, a, input, label, [data-action], .set-play__score-row')) { taps.n = 0; return; }
+    const side = tile.dataset.serveSide, now = performance.now();
+    taps = { side, n: taps.side === side && now - taps.at < FORCE_SERVE_GAP_MS ? taps.n + 1 : 1, at: now };
+    if (taps.n < 3) return;
+    taps.n = 0;
+    forceServe(matches.find(x => x.id === openMatchId), side);
+  });
+  document.addEventListener('click', e => {
+    if (!e.target.closest?.('[data-action="admin-force-serve"]') || !isAppAdmin() || !adminPanelUnlocked) return;
+    try { if (forceServeOn()) localStorage.removeItem(FORCE_SERVE_KEY); else localStorage.setItem(FORCE_SERVE_KEY, '1'); } catch (_) {}
+    updateAdminPanelDOM();
+  });
+})();
 
 const SERVE_MARK = () => `<span class="set-play__serve-mark">${renderShuttleIcon(22, 'shuttle-icon set-play__shuttle')}</span>`;
 
@@ -14157,11 +14209,13 @@ function getSetFirstServer(m, set) {
   return getAlternatingFirstServer(m, set.n);
 }
 
-/** v449: kolejny set zaczyna zwycięzca poprzedniego (przepisy BWF, 7.6). Wcześniej było na zmianę. */
+/** v499: kolejny set zaczyna strona, która nie zaczynała poprzedniego (decyzja Krzyśka; od v449 do v498 zaczynał zwycięzca). */
 function assignNextSetServer(m) {
   if (!m.liveSet || m.liveSet.firstServer) return;
   const prev = (m.sets || []).find(s => s.n === m.liveSet.n - 1 && s.status !== 'live');
-  if (prev && prev.scoreA !== prev.scoreB) m.liveSet.firstServer = prev.scoreA > prev.scoreB ? 'A' : 'B';
+  const began = prev && getSetFirstServer(m, prev);
+  if (began) m.liveSet.firstServer = began === 'A' ? 'B' : 'A';
+  else if (prev && prev.scoreA !== prev.scoreB) m.liveSet.firstServer = prev.scoreA > prev.scoreB ? 'A' : 'B'; // stary set bez zapisanego serwisu
 }
 
 function getSetDisplayDuration(m, set) {
@@ -15778,7 +15832,7 @@ async function clearLiveSetScore(m) {
   const live = matches.find(x => x.id === m.id);
   if (!live?.liveSet) return;
   hideLiveUndoChip();
-  live.liveSet.scoreA = 0; live.liveSet.scoreB = 0;
+  live.liveSet.scoreA = 0; live.liveSet.scoreB = 0; delete live.liveSet.srv;
   const row = live.sets?.find(s => s.n === live.liveSet.n);
   if (row) { row.scoreA = 0; row.scoreB = 0; delete row.pts; delete row.ptt; delete row.pt0; delete row.pbpBad; }
   touchMatchUpdated(live);
@@ -15943,6 +15997,7 @@ function adjustLiveScore(m, side, delta, { hold = false } = {}) {
   const before = { a: m.liveSet.scoreA || 0, b: m.liveSet.scoreB || 0 };
   window.BadmintonRally?.look(m);
   m.liveSet[key] = Math.max(0, (m.liveSet[key] || 0) + delta);
+  if (m.liveSet.srv && (m.liveSet.scoreA || 0) + (m.liveSet.scoreB || 0) < m.liveSet.srv.a + m.liveSet.srv.b) delete m.liveSet.srv;
   const liveRow = m.sets?.find(s => s.n === m.liveSet.n);
   if (liveRow) {
     if (m.liveSet[key] !== (side === 'A' ? before.a : before.b)) recordLivePoint(m, liveRow, side, delta, before);
@@ -17586,7 +17641,7 @@ function saveArchiveSet(m) {
   render();
 }
 
-/** Kolejny set (bez losowania: zaczyna zwycięzca poprzedniego) — z guzika w telefonie albo z opaski. */
+/** Kolejny set (bez losowania: zaczyna strona, która nie zaczynała poprzedniego) — z guzika w telefonie albo z opaski. */
 function startNextSet(m) {
   beginLiveSet(m);
   assignNextSetServer(m);
@@ -19650,7 +19705,8 @@ function createMatchFromDraft() {
     isArchive,
     createdAt: Date.now(),
     createdByPlayerId: userSession.playerId ?? null,
-    placeId: draft.placeId,
+    // v499: wykryte miejsce, które admin w międzyczasie ukrył, nie trafia do meczu zwykłego zawodnika
+    placeId: draft.placeState === 'found' && !getPickVenues().some(v => v.id === draft.placeId) ? null : draft.placeId,
     ...(courtEnd ? { courtAlarm: { at: courtEnd, upd: Date.now() } } : {}),
   };
   if (draft.type === 'doubles' && draft.presentIds?.length) {
@@ -22250,6 +22306,20 @@ function renderAdminPanel() {
           ${renderUiSwitch({ on: isTestMode(), action: 'test-mode-open', label: 'Tryb testowy' })}
         </div>
       </div>
+      <div class="admin-group">
+        <h4 class="admin-group__title">Mecz na żywo</h4>
+        <div class="admin-test admin-test--serve">
+          <span class="admin-test__text"><strong>Wymuszona zmiana serwisu</strong><small>${forceServeOn() ? 'Włączona na tym urządzeniu' : 'Wyłączona'}</small></span>
+          ${renderUiSwitch({ on: forceServeOn(), action: 'admin-force-serve', label: 'Wymuszona zmiana serwisu' })}
+          <ul class="admin-test__how">
+            <li><b>Jak:</b> w trwającym secie kliknij szybko 3 razy kafelek strony, która ma serwować. Klikaj w zdjęcie, nazwę albo puste miejsce obok, nie w punkty ani plus.</li>
+            <li>Fioletowa ramka potwierdza zmianę, a lotka przeskakuje.</li>
+            <li><b>Przed pierwszym punktem:</b> set zapisze się z nową stroną zaczynającą, także w statystykach.</li>
+            <li><b>W trakcie seta:</b> zmienia się tylko to, kto serwuje teraz.</li>
+            <li><b>Pierwszy set:</b> działa od pierwszego punktu, bo zaczynającego wybiera się przed startem.</li>
+          </ul>
+        </div>
+      </div>
       ${renderAdminGroup('Zawodnicy', [
         renderAdminRow('admin-people-open', ADMIN_PEOPLE_ICON, 'Lista kont', players.length),
         renderAdminRow('admin-msg-open', MEGAPHONE_ICON, 'Wiadomość do wszystkich'),
@@ -23152,6 +23222,10 @@ async function startPlaceDetection({ force = false } = {}) {
     draft.placeId = null;
     draft.placeState = pos ? 'far' : 'off';
   }
+  if (hit || club) { // v499: ikonka miejsca okręca się na znak, że miejsce znalezione
+    draft.placeHit = true;
+    setTimeout(() => { draft.placeHit = false; if (draft === newMatchDraft) updateNewMatchPlaceUI(); }, 1400);
+  }
   if (force && !hit && !club) { // v486: po dotknięciu bez skutku ikonki drżą i migają na czerwono
     draft.placeMiss = true;
     setTimeout(() => { draft.placeMiss = false; if (draft === newMatchDraft) updateNewMatchPlaceUI(); }, 700);
@@ -23176,7 +23250,7 @@ function renderNewMatchPlace(draft) {
   return `
     <div class="place-box" id="new-match-place">
       <p class="profile-card__label">Miejsce</p>
-      <div class="place-field${v?.test && !busy ? ' place-field--test' : ''}${busy ? ' place-field--busy' : v ? ' place-field--set' : ''}${draft.placeMiss && !busy ? ' place-field--miss' : ''}">
+      <div class="place-field${v?.test && !busy ? ' place-field--test' : ''}${busy ? ' place-field--busy' : v ? ' place-field--set' : ''}${draft.placeMiss && !busy ? ' place-field--miss' : ''}${draft.placeHit && !busy ? ' place-field--hit' : ''}">
         <button type="button" class="place-field__main" data-action="place-open" data-place-ctx="match" aria-haspopup="dialog">
           <span class="place-field__icon">${PLACE_ICON}</span>
           <span class="place-field__text"><strong>${v ? escAttr(v.name) : busy ? 'Szukam miejsca' : 'Wybierz miejsce'}</strong>${sub ? `<small>${escAttr(sub)}</small>` : ''}</span>
@@ -23377,8 +23451,11 @@ function setPlaceName(name) {
 function getSamePlace(p) {
   if (p.ctx === 'admin-move' || !p.map?.moved) return null;
   const name = cleanVenueText(p.name, 60).toLowerCase();
-  return getPlanVenues().find(v => (hasCoords(v) && distanceM(v, p.map) <= GEO_SAME_M) || (name && v.name.toLowerCase() === name)) || null;
+  // v499: ukrytego ani testowego miejsca aplikacja nie podpowiada nikomu poza adminem
+  return getPickVenues().find(v => (hasCoords(v) && distanceM(v, p.map) <= GEO_SAME_M) || (name && v.name.toLowerCase() === name)) || null;
 }
+/** Pinezka zwykłego zawodnika stoi w miejscu, które admin ukrył: nie zdradzamy go i nie dodajemy drugi raz. */
+const isOnHiddenPlace = p => !isAppAdmin() && !!p.map?.moved && getPlanVenues().some(v => isPrivateVenue(v) && hasCoords(v) && distanceM(v, p.map) <= GEO_SAME_M);
 
 function saveNewPlace() {
   const p = placePicker;
@@ -23389,6 +23466,7 @@ function saveNewPlace() {
     if (p.ctx === 'admin') { closePlacePicker(); render(); } else applyPlacePick(same.id);
     return;
   }
+  if (isOnHiddenPlace(p)) { showToast('Tego miejsca nie można dodać. Wskaż inne.', 'warn'); return; }
   const name = cleanVenueText(p.name, 60);
   if (name.length < 3) {
     showToast('Wpisz nazwę miejsca', 'warn');
@@ -26851,7 +26929,7 @@ const APP_TOUR_STEPS = [
   {
     shuttle: true,
     title: 'Kto serwuje?',
-    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nTa ikonka lotki zawsze stoi przy stronie, która serwuje.',
+    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: strona, która nie zaczynała poprzedniego.\nTa ikonka lotki zawsze stoi przy stronie, która serwuje.',
   },
   {
     band: true,
@@ -26956,7 +27034,7 @@ const NEWS_STEPS = [
     since: 451,
     shuttle: true,
     title: 'Kto serwuje?',
-    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: ten, kto wygrał poprzedni.\nTa ikonka lotki zawsze stoi przy stronie, która serwuje.',
+    text: 'W trakcie seta: ten, kto zdobył punkt.\nNowy set: strona, która nie zaczynała poprzedniego.\nTa ikonka lotki zawsze stoi przy stronie, która serwuje.',
   },
   {
     since: 438,
