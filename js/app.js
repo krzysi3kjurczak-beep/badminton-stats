@@ -13865,9 +13865,9 @@ document.addEventListener('click', e => {
   setTimeout(() => tip.remove(), SERVE_TIP_MS);
 });
 
-/* v499: admin siłą zmienia stronę serwującą — trzy szybkie kliknięcia kafelka strony. Włącza się w panelu admina, osobno na każdym urządzeniu. */
+/* v499: admin siłą zmienia stronę serwującą — przytrzymanie kafelka strony (v501; wcześniej trzy kliknięcia). Włącza się w panelu admina, osobno na każdym urządzeniu. */
 const FORCE_SERVE_KEY = 'badminton-admin-force-serve';
-const FORCE_SERVE_GAP_MS = 550;
+const FORCE_SERVE_HOLD_MS = 2500; // tyle samo trwa wypełnianie kafelka w stylach (serve-hold)
 let forceServeInfo = false; // instrukcja w panelu admina, rozwijana znakiem „i”
 const INFO_CIRCLE_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.6"/><path d="M12 7.4h.01" stroke-width="2.6"/></svg>';
 function forceServeOn() {
@@ -13878,10 +13878,6 @@ function forceServe(m, side) {
   const ls = m?.liveSet;
   if (!ls || !isMatchActive(m) || isLiveSetEnding(m)) return;
   const a = ls.scoreA || 0, b = ls.scoreB || 0;
-  if (ls.n === 1 && !a && !b) {
-    showToast('W pierwszym secie zaczyna strona wybrana przed startem. Zmiana działa od pierwszego punktu.', 'info');
-    return;
-  }
   if (isAdminOnlyMatchEdit(m) && adminGate()) return;
   if (getLiveServer(m) !== side) {
     if (!a && !b) { ls.firstServer = side; delete ls.srv; } // przed pierwszym punktem: cały set zapisze się z tą stroną
@@ -13901,15 +13897,41 @@ function forceServe(m, side) {
 }
 
 (() => {
-  let taps = { side: '', n: 0, at: 0 };
-  document.addEventListener('click', e => {
+  let hold = null; // { tile, id, x, y, timer }
+  const stop = () => {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    hold.tile.classList.remove('set-play__side--holding');
+    hold = null;
+  };
+  document.addEventListener('pointerdown', e => {
+    const had = !!hold;
+    stop();
     const tile = e.target.closest?.('.set-play__side[data-serve-side]');
-    if (!tile || !forceServeOn() || e.target.closest('button, a, input, label, [data-action], .set-play__score-row')) { taps.n = 0; return; }
-    const side = tile.dataset.serveSide, now = performance.now();
-    taps = { side, n: taps.side === side && now - taps.at < FORCE_SERVE_GAP_MS ? taps.n + 1 : 1, at: now };
-    if (taps.n < 3) return;
-    taps.n = 0;
-    forceServe(matches.find(x => x.id === openMatchId), side);
+    if (had || !tile || e.button > 0 || !e.isPrimary || !forceServeOn() || e.target.closest('button, a, input, label, [data-action], .set-play__score-row')) return;
+    const m = matches.find(x => x.id === openMatchId);
+    if (!hasActiveLiveSet(m)) return;
+    tile.classList.add('set-play__side--holding');
+    hold = {
+      tile, id: e.pointerId, x: e.clientX, y: e.clientY,
+      timer: setTimeout(() => {
+        const ok = tile.isConnected;
+        stop();
+        if (ok) forceServe(matches.find(x => x.id === openMatchId), tile.dataset.serveSide);
+      }, FORCE_SERVE_HOLD_MS),
+    };
+  });
+  document.addEventListener('pointermove', e => {
+    if (hold && e.pointerId === hold.id && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 28) stop();
+  });
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => { if (hold && e.pointerId === hold.id) stop(); }, true);
+  window.addEventListener('blur', stop);
+  // długie przytrzymanie zdjęcia nie otwiera menu przeglądarki ani nie zaczyna przeciągania
+  for (const t of ['contextmenu', 'dragstart']) document.addEventListener(t, e => { if (hold) e.preventDefault(); }, true);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden || !forceServeInfo) return;
+    forceServeInfo = false;
+    if (document.querySelector('.admin-test__how')) updateAdminPanelDOM();
   });
   document.addEventListener('click', e => {
     if (e.target.closest?.('[data-action="admin-force-serve-info"]')) { forceServeInfo = !forceServeInfo; updateAdminPanelDOM(); return; }
@@ -13951,7 +13973,7 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
   // v472: na drugim ekranie duża lotka ma stałe miejsce po obu stronach (widać ją tylko przy serwującym), więc nic nie skacze
   const big = window.BadmintonScreen?.active() ? `<span class="serve-big" aria-hidden="true">${renderShuttleIcon(64, 'serve-big__icon')}</span>` : '';
   return `
-    <div class="set-play__side set-play__side--${side.toLowerCase()}${isServer ? ' set-play__side--server' : ''}" data-serve-side="${side}">
+    <div class="set-play__side set-play__side--${side.toLowerCase()}${isServer ? ' set-play__side--server' : ''}${forceServeOn() ? ' set-play__side--holdable' : ''}" data-serve-side="${side}">
       <div class="set-play__side-head">
         <div class="set-play__avatar-row">
           <div class="set-play__avatar-wrap">
@@ -22297,7 +22319,7 @@ function renderAdminPanel() {
         </button>
         <button class="admin-panel__relock" data-action="${adminPanelUnlocked ? 'admin-lock' : 'admin-unlock-open'}" type="button" aria-label="${adminPanelUnlocked ? 'Zablokuj funkcje admina' : 'Odblokuj funkcje admina'}">${renderLockIcon(adminPanelUnlocked, { move: adminPanelUnlocked && Date.now() - adminUnlockedAt < LOCK_MOVE_MS })}</button>
       </div>`;
-  if (!adminPanelUnlocked || !adminMenuOpen) return `<div class="admin-panel admin-panel--closed">${head}</div>`;
+  if (!adminPanelUnlocked || !adminMenuOpen) { forceServeInfo = false; return `<div class="admin-panel admin-panel--closed">${head}</div>`; }
   const deletable = players
     .filter(p => p.id !== userSession.playerId && canDeletePlayer(p))
     .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
@@ -22319,12 +22341,11 @@ function renderAdminPanel() {
           <button class="admin-test__info" data-action="admin-force-serve-info" type="button" aria-expanded="${forceServeInfo}" aria-label="Jak to działa">${INFO_CIRCLE_ICON}</button>
           ${renderUiSwitch({ on: forceServeOn(), action: 'admin-force-serve', label: 'Wymuszona zmiana serwisu' })}
           ${forceServeInfo ? `<ul class="admin-test__how">
-            <li><b>Jak:</b> w trwającym secie kliknij szybko 3 razy kafelek strony, która ma serwować. Klikaj w zdjęcie, nazwę albo puste miejsce obok, nie w punkty ani plus.</li>
-            <li>Fioletowa ramka potwierdza zmianę, a lotka przeskakuje.</li>
-            <li><b>Przed pierwszym punktem:</b> set zapisze się z nową stroną zaczynającą, także w statystykach.</li>
+            <li><b>Jak:</b> w trwającym secie przytrzymaj przez 2,5 sekundy kafelek strony, która ma serwować. Trzymaj palec na zdjęciu, nazwie albo pustym miejscu obok, nie na punktach ani plusie.</li>
+            <li>Kafelek wypełnia się na fioletowo. Gdy mignie ramka, lotka jest już po nowej stronie. Wcześniejsze puszczenie palca nic nie zmienia.</li>
+            <li><b>Przed pierwszym punktem</b> (także w pierwszym secie): set zapisze się z nową stroną zaczynającą, także w statystykach.</li>
             <li><b>W trakcie seta:</b> zmienia się to, kto serwuje teraz, i tak policzy się następny punkt. Początek seta zostaje bez zmian.</li>
             <li>Każdy kolejny set zaczyna jak zwykle zwycięzca poprzedniego.</li>
-            <li><b>Pierwszy set:</b> działa od pierwszego punktu, bo zaczynającego wybiera się przed startem.</li>
           </ul>` : ''}
         </div>
       </div>
@@ -26622,6 +26643,7 @@ function renderAuthGateChrome(appEl) {
 }
 
 function render() {
+  if (!profileOpen || adminSub || !adminMenuOpen || !adminPanelUnlocked) forceServeInfo = false; // v501: instrukcja zwija się po wyjściu z ekranu
   clearStuckOverlays();
   queueMicrotask(startMatchViewAtTop); // po narysowaniu ekranu
   queueMicrotask(returnAfterModeSwitch);

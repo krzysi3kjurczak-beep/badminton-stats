@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v500 (28.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v500`; `index.html` → `APP_CACHE_VER = '500'` |
-| **Skrypty** | `js/app.js?v=500`, `js/cloud.js?v=500`, `js/push.js?v=500`, `css/styles.css?v=500`, `css/desk.css?v=500`, `js/desk.js?v=500`, `js/logo.js?v=500` |
+| **Ostatni push** | v501 (28.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v501`; `index.html` → `APP_CACHE_VER = '501'` |
+| **Skrypty** | `js/app.js?v=501`, `js/cloud.js?v=501`, `js/push.js?v=501`, `css/styles.css?v=501`, `css/desk.css?v=501`, `js/desk.js?v=501`, `js/logo.js?v=501` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -929,6 +929,7 @@ matchSeriesExpanded: Set<seriesId>
 | v498 | „Oglądaj na telewizorze” (guzik w meczu, w secie ikona na pasku kibica): adres `FAN_TV_ADDRESS`, wysyłanie i skaner. TV kibica pokazuje kod QR `?kibicTv=KOD`; telefon wysyła kanałem `tv-KOD` zdarzenie `fan` `{id, n}` (mecz i imię), telewizor odpowiada `ok` i robi `connectFan`; bez zapisów w bazie i bez prawa do zmian. Rola bez logowania nazywa się wszędzie „Poznaj jako obserwator”. |
 | v499 | **Wymuszona zmiana serwisu (admin):** przełącznik w panelu admina (domyślnie wyłączony, pamięta go urządzenie: `badminton-admin-force-serve`), potem 3 szybkie kliknięcia kafelka strony (`forceServe`). Przy 0:0 zmienia `liveSet.firstServer`, później `liveSet.srv {s,a,b}` ważne tylko przy tym wyniku, a punkt zdobyty po zmianie dostaje wpis w `srvAt` seta (statystyki serwisu, `analyzeSetLog`); w 1. secie dopiero od pierwszego punktu. Kolejny set dalej zaczyna zwycięzca poprzedniego (BWF), także po wymuszonej zmianie. Po wykryciu miejsca okręca się pinezka (`place-field--hit`). `getSamePlace` nie zdradza ukrytych i testowych miejsc nie-adminowi. |
 | v500 | Panel admina: instrukcja wymuszonej zmiany serwisu domyślnie schowana, rozwija ją „i” w kółku (`admin-force-serve-info`). |
+| v501 | Wymuszona zmiana serwisu: zamiast trzech kliknięć **przytrzymanie kafelka 2,5 s** (`FORCE_SERVE_HOLD_MS`, wypełnianie `set-play__side--holding`), działa też w 1. secie przy 0:0 (po losowaniu). Instrukcja pod „i” zwija się po wyjściu z ekranu. |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |

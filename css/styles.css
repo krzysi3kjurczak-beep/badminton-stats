@@ -11662,3 +11662,8 @@ html.screen .match-hero__warm strong { font-size: clamp(1.2rem, calc(6vmin / var
 .admin-test__info[aria-expanded="true"] { background: var(--admin-bg); color: var(--admin); }
 .admin-test--serve { gap: 10px 5px; padding: 12px; }
 .admin-test--serve .admin-test__text strong { font-size: .86rem; letter-spacing: -.01em; }
+/* v501: przytrzymanie kafelka wypełnia go na fioletowo (2,5 s, jak FORCE_SERVE_HOLD_MS) */
+.set-play__side--holdable { touch-action: none; -webkit-touch-callout: none; }
+.set-play__side--holdable img { -webkit-user-drag: none; -webkit-touch-callout: none; }
+.set-play__side--holding::before { content: ''; position: absolute; z-index: 2; inset: 0; border-radius: inherit; background: linear-gradient(rgba(167, 139, 250, .38), rgba(167, 139, 250, .38)) bottom / 100% 0 no-repeat; box-shadow: inset 0 0 0 2px rgba(167, 139, 250, .8); pointer-events: none; animation: serve-hold 2.3s linear .2s both; }
+@keyframes serve-hold { 0% { opacity: 0; background-size: 100% 0; } 6% { opacity: 1; } 100% { opacity: 1; background-size: 100% 100%; } }
