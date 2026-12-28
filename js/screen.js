@@ -330,7 +330,8 @@
     else if (now.a + now.b > was.a + was.b) {
       sfx('point', { alt: now.b > was.b });
       if (getSetShuttleSides(m, now.a, now.b).length) setTimeout(() => sfx('setPoint'), 250);
-    } else if (now.a + now.b < was.a + was.b) sfx('undo');
+    } else if (!(now.a + now.b) && was.a + was.b > 1) sfx('clearScore');
+    else if (now.a + now.b < was.a + was.b) sfx('undo');
   }
 
   /* ---------- połączenie telefon–tablet (kanał na żywo, bez zapisów w bazie) ---------- */

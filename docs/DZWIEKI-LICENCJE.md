@@ -11,6 +11,11 @@ Nagrania zostały przycięte, zmiksowane i wyrównane pod względem głośności
 | SFX Kit (Wyzowl) | CC0 | klik, przełączniki, migawka, seria, budzik na korcie |
 | SoundKit (Soundza) | CC0 | papier, oklaski, świst, syrena na koniec czasu |
 | Własny (synteza, bez nagrań) | nasz | opaska połączona: dwa matowe tony a¹–e²; ekran połączony: trzy tony a¹–e²–a² |
+| Freesound #365132 (SoundsExciting), #347547 (Masgame) | CC0 | v491: wygrany mecz (`winMatch`, trybuny) |
+| Freesound #175409 (kirbydx) | CC0 | v491: przegrany mecz (`loseMatch`, puzon) |
+| Własny (synteza, bez nagrań) | nasz | v491: wiadomość do bliskich po przegranej (`sadSent`), ustawiony budzik (`alarmSet`) |
 | CC0 Public Domain Sounds (lavenderdotpet), w tym Kenney i Ben Burnes | CC0 | kartki, kroki, metal |
 
 Oculus Audio Pack: © Meta Platforms, https://github.com/facebookincubator/Meta-open-sound, licencja https://creativecommons.org/licenses/by/4.0/, nagrania zmienione (przycięte, przestrojone, zmiksowane).
+
+v491: gwizdki podgłośnione o 9 dB z ogranicznikiem, werbel przed lotką setową (`setPoint`) dłuższy o ok. 1 s (z tego samego nagrania).

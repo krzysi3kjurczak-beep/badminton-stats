@@ -12,9 +12,9 @@
   const KEY = 'badminton-sounds';
   const GROUP_OF = {
     pop: 'click', toggleOn: 'click', toggleOff: 'click',
-    sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui', envelope: 'ui', join: 'ui', tourStep: 'ui', dice: 'ui', lock: 'ui', unlock: 'ui', plan: 'ui', joinGame: 'ui', report: 'ui', connected: 'ui', screenOn: 'ui',
-    whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match', ratchet: 'match', shuttle: 'match', setPoint: 'match',
-    ding: 'notif', cheer: 'notif', love: 'notif', react: 'notif',
+    sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui', envelope: 'ui', join: 'ui', tourStep: 'ui', dice: 'ui', lock: 'ui', unlock: 'ui', plan: 'ui', joinGame: 'ui', report: 'ui', connected: 'ui', screenOn: 'ui', alarmSet: 'ui',
+    whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match', ratchet: 'match', shuttle: 'match', setPoint: 'match', clearScore: 'match',
+    ding: 'notif', cheer: 'notif', love: 'notif', react: 'notif', winMatch: 'notif', loseMatch: 'notif', sadSent: 'notif', // v491: wynik meczu u grającego; wiadomość do bliskiej osoby po przegranej
     courtWarn: 'match', courtEnd: 'match', // v441: budzik na korcie razem z meczem
   };
   // najkrótsza przerwa między tym samym dźwiękiem (ms); zgniecenie nie zabrzmi drugi raz przy komunikacie „Usunięto…”
@@ -33,6 +33,10 @@
     ratchet: [25],
     crumple: [60],
     cheer: [70, 60, 70, 60, 220],         // sukcesy
+    winMatch: [70, 60, 70, 60, 220],
+    loseMatch: [260],
+    sadSent: [80, 110, 130],
+    alarmSet: [40, 60, 40],
     love: [80, 110, 130],                   // uderzenie serca
     react: [80, 110, 130],
     error: [80, 70, 80],
@@ -108,6 +112,7 @@
 
   /* ---------- próbki ---------- */
   const DATA = window.BADMINTON_SOUND_DATA || {};
+  if (DATA.sweep) DATA.clearScore = DATA.sweep; // to samo zamiatanie, ale w grupie meczu: gra na dodatkowym ekranie
   const sampleBufs = {};
 
   function loadSample(name) {

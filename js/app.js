@@ -433,7 +433,7 @@ const SFX_BY_ACTION = {
   'clear-match-filters': 'sweep', 'clear-h2h-selection': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep',
   'notif-list-select-delete': 'crumple', 'admin-bugs-delete': 'crumple',
   'score-a-plus': 'point', 'score-b-plus': 'point', 'live-undo-point': 'undo', 'score-undo': 'undo',
-  'send-bug-report': 'send', 'personal-done': 'love', 'notif-list-read-all': 'envelope', 'notif-list-mark-read': 'envelope',
+  'send-bug-report': 'send', 'personal-done': 'none', 'personal-close-picker': 'none', 'court-save': 'none', 'court-extend': 'none', 'notif-list-read-all': 'envelope', 'notif-list-mark-read': 'envelope',
   'notif-list-mark-unread': 'envelope', 'mark-all-notifications-read': 'envelope', 'match-list-select-link': 'none',
   // v428: kostka przy każdym losowaniu
   'random-team-name': 'dice', 'random-new-team-name': 'dice', 'random-match-team-name': 'dice', 'random-team-detail-name': 'dice',
@@ -4275,6 +4275,7 @@ function buildPersonalDoneDetails(s) {
 
 /** v411: wysłanie „koniec gry” bliskim — przyciskiem albo samo po 15 min, gdy ktoś zapomni. */
 const PERSONAL_AUTO_MS = 15 * 60 * 1000;
+let personalSentAt = -1e9; // potwierdzenie własnego kliknięcia nie gra drugi raz
 
 function sendPersonalDone(m, s, { auto = false } = {}) {
   const type = s.more ? 'personal_more' : 'personal_done';
@@ -4283,7 +4284,7 @@ function sendPersonalDone(m, s, { auto = false } = {}) {
   // potwierdzenie w centrum powiadomień wysyłającego (bez pusha)
   queueLeagueNotification({
     playerIds: [s.me.id], type: 'personal_sent', matchId: m.id, fromPlayerId: s.me.id, silent: true,
-    dedupeKey: `pers-sent-${type}-${s.lastId}`, meta: { to: s.tos.map(p => p.id), more: s.more, auto },
+    dedupeKey: `pers-sent-${type}-${s.lastId}`, meta: { to: s.tos.map(p => p.id), more: s.more, auto, sad: s.lost > s.won },
   });
 }
 
@@ -4354,6 +4355,8 @@ document.addEventListener('click', e => {
   const m = matches.find(x => Number(x.id) === Number(btn.dataset.matchId));
   const s = m && getPersonalDoneState(m);
   if (!s) return;
+  personalSentAt = performance.now();
+  sfx(s.lost > s.won ? 'sadSent' : 'love'); // v491: po przegranym dniu smutny akord
   sendPersonalDone(m, s);
   showToast('Wysłano', 'success');
   render();
@@ -4486,7 +4489,7 @@ const OWN_MATCH_STORY = {
 };
 
 const PERSONAL_TEXTS = {
-  personal_done: { title: '🏠 {N} [skończył|skończyła] grać', texts: ['{N} [skończył|skończyła] grać i wraca do domu. {b}'] },
+  personal_done: { title: '🏠 {N} [skończył|skończyła] grać', texts: ['{N} [skończył|skończyła] grać i wraca do domu. {b}'] }, // z wynikami: PERSONAL_DAY_TEXTS
   personal_start: { title: '🏸 {N} zaczyna grać', texts: ['{N} [wyszedł|wyszła] na kort. Trzymaj kciuki!', '{N} właśnie zaczyna mecz. Dobra energia mile widziana.'] },
   personal_set_won: { title: '😊 Set wygrany!', texts: ['{N} [wygrał|wygrała] {n}. set {s}.'] },
   personal_set_lost: { title: '😕 Set przegrany', texts: ['{N} [przegrał|przegrała] {n}. set {s}.'] },
@@ -4500,6 +4503,36 @@ const PERSONAL_TEXTS = {
   personal_kin_added: { title: '💗 Jesteś wśród bliskich', texts: ['{N} będzie Ci wysyłać powiadomienia ze swoich meczów.'] },
   personal_sent: { title: '💌 Powiadomienie wysłane', texts: ['{T} {wie}, że {k}.{auto}'] },
 };
+
+/** v491: koniec gry z emocjami, zależnie od dnia. {d} = „3 mecze, 2 wygrane”. Bez form „dumny/dumna” wobec czytającego, bo nie wiemy, kto czyta. */
+const PERSONAL_DAY_TEXTS = {
+  all: ['Dziś nikt [go|jej] nie zatrzymał! {d}. {N} wraca z uśmiechem od ucha do ucha. Szykuj gratulacje 🏆',
+    'Co za dzień! {d}. {N} wraca w skowronkach, a Ty masz powód do dumy 💚',
+    '{N} [rozniósł|rozniosła] dziś cały kort: {d}. Zasłużone brawa na wejściu mile widziane 👏'],
+  good: ['{N} wraca z uśmiechem od ucha do ucha! {d}. Masz powód do dumy 💚',
+    'Dobry dzień na korcie! {d}. {N} wraca [zmęczony, ale szczęśliwy|zmęczona, ale szczęśliwa] 😊',
+    '{N} [dał|dała] dziś radę: {d}. Zapytaj o najlepszą akcję, będzie co opowiadać 🏸'],
+  even: ['Raz na wozie, raz pod wozem: {d}. {N} [zostawił|zostawiła] na korcie całe serce ❤️',
+    'Dziś było po równo: {d}. {N} wraca [zmęczony|zmęczona] i [gotowy|gotowa] na coś dobrego do jedzenia 😄'],
+  weak: ['Dziś nie poszło: {d}, ale {N} [walczył|walczyła] do końca. Przytul [go|ją] mocno, jak wróci 🤗',
+    'Trudny dzień na korcie: {d}. {N} się nie [poddał|poddała] i za to należą się brawa 💪',
+    'Rywale byli dziś mocniejsi: {d}. {N} ucieszy się z ciepłego słowa na powitanie ❤️'],
+  none: ['Ciężki dzień na korcie: {d}. {N} wraca [zmęczony i trochę smutny|zmęczona i trochę smutna]. Dobre słowo zdziała cuda ❤️',
+    'Dziś nic nie chciało wejść: {d}. {N} potrzebuje przytulasa i czegoś pysznego 🤗',
+    '{N} [próbował|próbowała] do ostatniej lotki. {d}, ale serca nie zabrakło. Powiedz, że jutro też jest dzień 💚'],
+};
+function personalDayMood({ won = 0, lost = 0, drawn = 0 }) {
+  if (won && !lost && !drawn) return 'all';
+  if (!won && lost && !drawn) return 'none';
+  return won > lost ? 'good' : won < lost ? 'weak' : 'even';
+}
+function personalDaySummary({ won = 0, lost = 0, drawn = 0 }) {
+  const n = won + lost + drawn, wins = `${won} ${plCountLabel(won, { one: 'wygrana', few: 'wygrane', many: 'wygranych' })}`;
+  const games = `${n} ${plCountLabel(n, { one: 'mecz', few: 'mecze', many: 'meczów' })}`, draws = drawn ? `, ${drawn} ${plCountLabel(drawn, { one: 'remis', few: 'remisy', many: 'remisów' })}` : '';
+  if (n === 1) return won ? 'jeden mecz i wygrana' : lost ? 'jeden mecz, tym razem przegrany' : 'jeden mecz i remis';
+  if (!won) return `${games} bez wygranej${draws}`;
+  return won === n ? `${games} i ${wins}` : `${games}, ${wins}${draws}`;
+}
 
 const PERSONAL_REACTION_TEXTS = {
   heart: ['❤️ {N} przesyła serduszko', ['{N} przesyła Ci serduszko.', '{N} kibicuje Ci z daleka ❤️', 'Serduszko od: {N}. Ktoś jest z Ciebie dumny.']],
@@ -4526,6 +4559,7 @@ function getPersonalNotificationCopy(n) {
   const fill = t => t
     .replace(/\[([^\]|]*)\|([^\]]*)\]/g, (_, he, she) => (female ? she : he))
     .replaceAll('{N}', name)
+    .replace('{d}', personalDaySummary(meta))
     .replace('{n}', meta.n ?? '')
     .replace('{s}', meta.score || '')
     .replace('{b}', personalDayBalance({ ...meta, more: n.type === 'personal_more' }))
@@ -4541,12 +4575,13 @@ function getPersonalNotificationCopy(n) {
     return { title: fill(title), body, bannerHtml: escAttr(body) };
   }
   const story = PERSONAL_MATCH_STORY[n.type]?.[meta.k];
-  let text = n.type === 'personal_match_won' && meta.finally && (!meta.k || meta.k === 'plain')
+  const day = n.type === 'personal_done' && (meta.won || meta.lost || meta.drawn) ? PERSONAL_DAY_TEXTS[personalDayMood(meta)] : null;
+  let text = day ? day[(meta.v || 0) % day.length] : n.type === 'personal_match_won' && meta.finally && (!meta.k || meta.k === 'plain')
     ? '{N} wreszcie [wygrał|wygrała]! Mecz {s}.'
     : story ? story[(meta.v || 0) % story.length] : def.texts[(meta.v || 0) % def.texts.length];
   if (n.type === 'personal_match_won' && meta.streak >= 2) text += ` To już ${meta.streak}. wygrana z rzędu! 🔥`;
   if (n.type === 'personal_match_lost' && meta.streak >= 3) text += ` Koniec serii ${meta.streak} wygranych.`;
-  let body = fill(text);
+  let body = fill(text).replace(/(^|[.!?]\s+)(\p{Ll})/gu, (_, a, b) => a + b.toUpperCase()); // zdanie zaczęte od „jeden mecz”
   let title = fill(def.title);
   // v426: „koniec gry” z pełną informacją — wyniki meczów i nowe odznaki
   if ((n.type === 'personal_done' || n.type === 'personal_more') && Array.isArray(meta.games) && meta.games.length) {
@@ -4779,6 +4814,7 @@ document.addEventListener('click', e => {
   if (e.target.closest?.('[data-action="personal-close-picker"]')) {
     personalPickerOpen = false;
     mountPersonalPicker();
+    sfx(getPersonalRecipients(getCurrentPlayer()?.personalNotify).length ? 'love' : 'pop'); // v491: zapis brzmi jak samo powiadomienie
     // nikt nie wybrany = powiadomienia osobiste wyłączone (dopiero po zamknięciu okna)
     if (!getPersonalRecipients(getCurrentPlayer()?.personalNotify).length && getCurrentPlayer()?.personalNotify?.on) {
       setPersonalNotify({ on: false });
@@ -5487,7 +5523,7 @@ async function enableAppNotifications() {
   }
   const perm = await BadmintonPush.requestPermission();
   if (perm !== 'granted') {
-    showToast('Brak uprawnień do powiadomień — włącz je w ustawieniach telefonu', 'warn');
+    showToast('Brak uprawnień do powiadomień — włącz je w ustawieniach urządzenia', 'warn');
     return false;
   }
   const sub = (window.APP_CONFIG?.vapidPublicKey)
@@ -5502,7 +5538,7 @@ async function enableAppNotifications() {
   userSession.notificationPrefs = normalizeNotificationPrefs(userSession.notificationPrefs);
   syncNotificationPrefsToPlayer();
   saveState({ immediatePush: true });
-  showToast('Powiadomienia włączone', 'success');
+  showToast('Powiadomienia na tym urządzeniu włączone', 'success');
   return true;
 }
 
@@ -5806,15 +5842,41 @@ function dismissNotifFloat() {
   setTimeout(() => el.remove(), 280);
 }
 
+/** v491: wynik własnego meczu. Gra Trybunami po wygranej i puzonem po przegranej; remis zwykłym dzwonkiem. */
+function resultNotifKind(n) {
+  if (n?.type === 'match_finished_won') return 'win';
+  if (n?.type === 'match_finished_lost') return 'loss';
+  if (n?.type === 'match_finished_draw') return 'draw';
+  if (n?.type === 'series_finished') return n.meta?.won > n.meta?.lost ? 'win' : n.meta?.lost > n.meta?.won ? 'loss' : 'draw';
+  return null;
+}
+
+/* v491: wynik przychodzi 2 s po końcowym gwizdku (gwizdek trwa ok. 1,5 s), a odznaki i miejsca w rankingu po nim, każde osobno. */
+const RESULT_DELAY_MS = 3500, RESULT_STAY_MS = 4600;
+let notifFloatFreeAt = 0;
 function showNotifFloatingBanner(notif) {
   if (!notif || !isPlanNotificationVisible(notif)) return;
   if (notifFloatShownIds.has(notif.id)) return;
   notifFloatShownIds.add(notif.id);
+  const now = Date.now(), born = notif.createdAt || now;
+  const result = resultNotifKind(notif) ? notif : planNotifications.find(n => resultNotifKind(n) && planPlayerIdEq(n.playerId, notif.playerId) && Math.abs((n.createdAt || 0) - born) < 5000 && !isNotifRead(n));
+  if (!result || now - born > 20000) { paintNotifFloat(notif); return; }
+  const at = Math.max(now, result === notif ? 0 : notifFloatFreeAt, Math.min(result.createdAt || now, now) + RESULT_DELAY_MS + (result === notif ? 0 : RESULT_STAY_MS));
+  notifFloatFreeAt = Math.max(notifFloatFreeAt, at + RESULT_STAY_MS);
+  setTimeout(() => {
+    if (!planPlayerIdEq(notif.playerId, userSession.playerId) || isNotifRead(notif) || notif.deletedAt || notifCenterOpen) return;
+    paintNotifFloat(notif);
+  }, at - now);
+}
+
+function paintNotifFloat(notif) {
   // v427: złote = wiwat, od bliskiej osoby i reakcje = serduszko, reszta = dzwonek
-  const notifSfx = GOLD_NOTIF_TYPES.includes(notif.type) ? 'cheer' : isPersonalNotifType(notif.type) ? 'love' : 'ding';
+  const outcome = resultNotifKind(notif);
+  const notifSfx = outcome === 'win' ? 'winMatch' : outcome === 'loss' ? 'loseMatch' : notif.type === 'personal_sent' && notif.meta?.sad ? 'sadSent' : GOLD_NOTIF_TYPES.includes(notif.type) ? 'cheer' : isPersonalNotifType(notif.type) ? 'love' : 'ding';
   // po podwójnym gwizdku końca meczu wiwat chwilę później (nie nakładają się)
   const sinceEnd = performance.now() - sfxMatchEndAt;
   if (notif.type === 'bug_report') sfx('error', { group: 'notif' }); // v444: dźwięk błędu, ale z przełącznikiem „Powiadomienia”
+  else if (notif.type === 'personal_sent' && performance.now() - personalSentAt < 4000) { /* zagrało przy kliknięciu */ }
   else if (sinceEnd < 1500) setTimeout(() => sfx(notifSfx), 1500 - sinceEnd); else sfx(notifSfx);
   const copy = getPlanNotificationCopy(notif);
   dismissNotifFloat();
@@ -15653,7 +15715,7 @@ function undoLiveSetPoint(m) {
 async function clearLiveSetScore(m) {
   const ls = m?.liveSet;
   if (!ls || (!(ls.scoreA || 0) && !(ls.scoreB || 0))) return;
-  const ok = await showTapConfirm({ title: 'Na pewno wyczyścić wynik?', confirmLabel: 'Wyczyść', danger: true, sound: 'sweep' });
+  const ok = await showTapConfirm({ title: 'Na pewno wyczyścić wynik?', confirmLabel: 'Wyczyść', danger: true, sound: 'clearScore' });
   if (!ok) return;
   const live = matches.find(x => x.id === m.id);
   if (!live?.liveSet) return;
@@ -20533,7 +20595,7 @@ async function shareShots(shots) {
     try { await navigator.share({ files }); } catch (_) {}
     return;
   }
-  showToast('Ten telefon nie pozwala udostępnić zdjęcia — zapisz je w galerii', 'info');
+  showToast('To urządzenie nie pozwala udostępnić zdjęcia — zapisz je w galerii', 'info');
 }
 
 async function saveShotToDevice(blob, name) {
@@ -20832,7 +20894,7 @@ async function renderShotGallery() {
         <h2 class="shot-gallery__title">Moje zrzuty</h2>
         ${close}
       </div>
-      <p class="shot-gallery__note">Zrzuty są tylko w aplikacji, na tym telefonie. Do galerii telefonu trafiają, gdy je tam zapiszesz.</p>
+      <p class="shot-gallery__note">Zrzuty są tylko w aplikacji, na tym urządzeniu. Do galerii telefonu trafiają, gdy je tam zapiszesz.</p>
       <div class="shot-gallery__bar-slot">${shots.length && shotSelectMode ? `<div class="shot-gallery__bar">${renderSelectAllBar('shot-select-all', all, n)}</div>` : ''}</div>
       ${shots.length ? `<div class="shot-gallery__grid">${shots.map(s => {
         const on = shotSelected.has(s.id);
@@ -22875,7 +22937,7 @@ async function searchPlaces(q, limit = 7) {
 let geoDenied = false; // brak zgody dla aplikacji (telefon już o nią nie zapyta) — inaczej wyłączona lokalizacja albo słaby sygnał
 
 function getGeoHelp() {
-  return geoDenied ? 'Aplikacja nie ma zgody na lokalizację. Włącz ją w ustawieniach telefonu' : 'Włącz lokalizację w telefonie i spróbuj jeszcze raz';
+  return geoDenied ? 'Aplikacja nie ma zgody na lokalizację. Włącz ją w ustawieniach urządzenia' : 'Włącz lokalizację w urządzeniu i spróbuj jeszcze raz';
 }
 
 function detectPosition({ force = false } = {}) {
@@ -23031,7 +23093,7 @@ function renderNewMatchPlace(draft) {
   const sub = busy ? 'Sprawdzam, gdzie jesteś…'
     : v ? (st === 'found' ? `Wykryto w pobliżu · ${formatDistance(draft.placeDist || 0)}` : v.address || '')
       : st === 'far' ? 'W pobliżu nie ma zapisanego miejsca'
-        : st === 'off' ? 'Nie mam dostępu do lokalizacji telefonu'
+        : st === 'off' ? 'Nie mam dostępu do lokalizacji urządzenia'
           : '';
   return `
     <div class="place-box" id="new-match-place">
@@ -24111,6 +24173,7 @@ document.addEventListener('click', e => {
     closeCourtEdit();
     if (!m) return;
     setCourtAlarm(m, at);
+    sfx(at ? 'alarmSet' : 'pop');
     render();
     showToast(at ? `Kort do ${hhmm(at)}` : 'Budzik wyłączony', 'success');
   } else if (act === 'court-stop') {
@@ -24125,6 +24188,7 @@ document.addEventListener('click', e => {
     const at = courtRing.at + Number(el.dataset.min) * 60000;
     stopCourtAlarm();
     setCourtAlarm(m, at); // budzik u wszystkich znika, bo zmieniła się godzina
+    sfx('alarmSet');
     render();
     showToast(`Kort do ${hhmm(at)}`, 'success');
   } else if (act === 'court-alarm-ok') ackCourtAlarm();
@@ -24477,7 +24541,7 @@ function renderAdminPeople() {
     <div class="profile-panel sub-screen admin-archive admin-people">
       <div class="back-bar"><button class="back-btn" data-action="admin-sub-back" type="button">${ADMIN_BACK_ICON}Profil</button></div>
       <h2 class="admin-archive__title">${ADMIN_PEOPLE_ICON}<span>Lista kont</span></h2>
-      <p class="admin-bugs__hint">Powiadomienia na telefon ma włączone ${on} z ${accounts.length}. Pozostali widzą je po otwarciu aplikacji.</p>
+      <p class="admin-bugs__hint">Powiadomienia na urządzenie ma włączone ${on} z ${accounts.length}. Pozostali widzą je po otwarciu aplikacji.</p>
       <p class="section-label">Z kontem (${accounts.length})</p>
       ${accounts.map(row).join('')}
       <p class="section-label">Goście (${guests.length})</p>
@@ -25446,8 +25510,8 @@ function updateChangeGoogleConfirmButton() {
   if (btn) btn.disabled = !/^\d{4}$/.test(document.getElementById('google-confirm-pin')?.value || '');
 }
 
-const NOTIF_ICON_PHONE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>';
-
+/** v491: dzwoniący dzwonek = powiadomienia włączone, przekreślony = wyłączone. */
+const notifBell = on => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2v1.3M12 4.5a5 5 0 00-5 5c0 4.6-2 6-2 7h14c0-1-2-2.4-2-7a5 5 0 00-5-5zM10.2 19.6a2 2 0 003.6 0"/>${on ? '<path d="M4.4 9.8a7.6 7.6 0 012-5M19.6 9.8a7.6 7.6 0 00-2-5M1.6 9.2A10.6 10.6 0 013.7 3.6M22.4 9.2a10.6 10.6 0 00-2.1-5.6"/>' : '<path d="M4 21L20.5 3.5"/>'}</svg>`;
 function updateProfileNotificationsCardDOM() {
   const card = document.querySelector('.profile-card--notifications');
   if (!card) return;
@@ -25463,12 +25527,12 @@ function renderProfileNotificationsCard() {
   return `
       <div class="profile-card profile-card--notifications">
         <div class="security-row security-row--head">
-          <span class="security-row__icon">${NOTIF_ICON_PHONE}</span>
+          <span class="security-row__icon">${notifBell(push && getVisibleNotificationPrefGroups().some(g => prefs[g.key]))}</span>
           <span class="security-row__text">
-            <span class="security-row__title">Powiadomienia na telefon</span>
+            <span class="security-row__title">Powiadomienia na urządzenie</span>
             <span class="security-row__sub security-row__sub--wrap">${push ? 'Także gdy aplikacja jest zamknięta' : 'Tylko w aplikacji'}</span>
           </span>
-          ${renderUiSwitch({ on: push, action: 'toggle-notif-push', label: 'Powiadomienia na telefon' })}
+          ${renderUiSwitch({ on: push, action: 'toggle-notif-push', label: 'Powiadomienia na urządzenie' })}
         </div>
         ${push ? `<button class="profile-notif-kinds${showPrefs ? ' profile-notif-kinds--open' : ''}" data-action="open-notif-manage" type="button" aria-expanded="${showPrefs ? 'true' : 'false'}">
           <span>Rodzaje powiadomień</span>
@@ -25663,6 +25727,8 @@ function scheduleShotSuggest() {
   if (document.getElementById('shot-suggest') && shotSuggestViewKey() !== shotSuggestView) hideShotSuggest();
   clearTimeout(shotSuggestTimer);
   shotSuggestTimer = setTimeout(() => {
+    // v491: dopiero gdy przejdą powiadomienia o wyniku i odznakach
+    if (Date.now() < notifFloatFreeAt || document.getElementById('notif-float')) { scheduleShotSuggest(); return; }
     try { maybeShowShotSuggest(); } catch (err) { console.warn('shot suggest', err); }
   }, 900);
 }
@@ -26603,7 +26669,7 @@ const APP_TOUR_STEPS = [
     inside: () => {
       const pink = document.querySelector('.personal-notify')?.getBoundingClientRect();
       return pink && pink.top < window.innerHeight * 0.6 ? 'W tej różowej karcie wybierzesz bliskich, którzy dowiedzą się, jak Ci poszło, albo wyślesz im link do założenia konta.'
-        : 'U góry głośniczek ustawia dźwięki i wibracje, a robaczek zgłasza błąd. Przewiń w dół: znajdziesz tam zdjęcie, PIN, powiadomienia na telefon i różową kartę dla bliskich.';
+        : 'U góry głośniczek ustawia dźwięki i wibracje, a robaczek zgłasza błąd. Przewiń w dół: znajdziesz tam zdjęcie, PIN, powiadomienia na urządzenie i różową kartę dla bliskich.';
     },
   },
   {
