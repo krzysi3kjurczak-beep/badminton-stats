@@ -5,7 +5,7 @@
 (() => {
   const KEY = 'badminton-screen-off';
   const svg = (d, size = 24, w = 1.8) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const OFF = svg('<path d="M9 4h10a2 2 0 0 1 2 2v10M17.5 20H14M3 8.5V6c0-.6.3-1.2.7-1.5M3 12.5a7.5 7.5 0 0 1 7.5 7.5M3 16.5a3.5 3.5 0 0 1 3.5 3.5M3 3l18 18"/>', 24, 1.6);
+
   const SCAN = svg('<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M7.5 7.5h3v3h-3zM13.5 7.5h3v3h-3zM7.5 13.5h3v3h-3zM13.5 13.5h1M16.5 13.5v3M13.5 16.5h1"/>', 26);
   const FLIP = svg('<path d="M20 11a8 8 0 0 0-14.5-3.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 3.5L20 15M20 20v-5h-5"/>', 22);
   let box = null, stream = null, timer = 0, cams = [], cam = 0, run = 0;
@@ -23,16 +23,11 @@
     return `${location.pathname}?ekran=${id}&k=${k}`;
   }
 
-  function home() {
-    stop();
-    box.innerHTML = `<div class="screen-off__in">${OFF}<h1>Ekran rozłączony</h1><p>Otwórz mecz w telefonie, dotknij ikonki ekranu i zeskanuj kod.</p>
-      <button class="btn btn--primary" data-scan="start" type="button">${SCAN}<span>Połącz ekran z meczem</span></button></div>`;
-  }
   /** back: skaner otwarty z wyniku meczu, więc „Anuluj” wraca do niego. */
   let back = false;
   /** mode: skaner w telefonie na kod z telewizora (js/tv.js): { hint, bad, read, hit }. */
   let mode = null;
-  function close() { stop(); box?.remove(); box = null; back = false; mode = null; document.getElementById('app')?.removeAttribute('inert'); }
+  function close() { stop(); box?.remove(); box = null; back = false; mode = null; if (!document.getElementById('screen-tv')) document.getElementById('app')?.removeAttribute('inert'); }
   function show(fromMatch = false) {
     if (box) return;
     back = fromMatch;
@@ -41,11 +36,10 @@
     box.className = 'screen-off';
     document.body.appendChild(box);
     document.getElementById('app')?.setAttribute('inert', '');
-    if (!back) home();
     box.addEventListener('click', e => {
       const what = e.target.closest('[data-scan]')?.dataset.scan;
       if (what === 'start') void start();
-      else if (what === 'cancel') { if (back) close(); else home(); }
+      else if (what === 'cancel') close();
       else if (what === 'flip') { cam = (cam + 1) % cams.length; void open(); }
     });
   }
@@ -120,7 +114,7 @@
     mark(false);
     try { BadmintonScreen.connect(id, q.get('k')); } catch (_) { location.href = url; return; }
     const wait = setInterval(() => {
-      if (openMatchId === id && document.querySelector('.match-page')) { clearInterval(wait); close(); }
+      if (openMatchId === id && document.querySelector('.match-page')) { clearInterval(wait); window.BadmintonTv?.close(); close(); }
       else if (Date.now() - from > 7000) { clearInterval(wait); location.href = url; }
     }, 100);
   }
@@ -156,7 +150,6 @@
   }
 
   if (new URLSearchParams(location.search).get('ekran')) mark(false); // ktoś otworzył nowy link zwykłym aparatem
-  const isTv = () => !!window.BadmintonTv?.isTv(); // telewizor nie ma aparatu, więc sam pokazuje kod
-  if (pending() && !isTv()) show();
-  window.BadmintonScan = { show: () => { mark(true); close(); if (isTv()) BadmintonTv.show(); else show(); }, read, pending, open: (opts = null) => { if (!opts && isTv()) { BadmintonTv.show(); return; } show(true); mode = opts; void start(); } };
+  // v489: ekran bez meczu ma jedną stronę startową (js/tv.js): kod QR i guzik aparatu; pokazuje ją BadmintonTv.start()
+  window.BadmintonScan = { icon: SCAN, show: () => { mark(true); close(); BadmintonTv.show(); }, read, pending, open: (opts = null) => { show(true); mode = opts; void start(); } };
 })();

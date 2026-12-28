@@ -13,7 +13,7 @@
   const tvAddress = () => `${appUrl()}tv`.replace(/^https?:\/\//, '');
 
   /* ---------- telewizor ---------- */
-  let box = null, ch = null, code = '', timer = 0, lock = null, joining = false;
+  let box = null, ch = null, code = '', timer = 0, lock = null, joining = false, shownAt = 0;
 
   function newCode() {
     const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; // 57 znaków
@@ -38,13 +38,15 @@
     box.className = 'screen-off tv-qr';
     box.innerHTML = `<div class="tv-qr__in"><div class="tv-qr__code" role="img" aria-label="Kod QR do zeskanowania telefonem"></div>
       <div class="tv-qr__text"><h1>Pokaż tu swój mecz</h1>
-        <ol><li>Otwórz mecz w telefonie</li><li>Dotknij ikonki ekranu i wybierz „Mam telewizor”</li><li>Zeskanuj ten kod</li></ol>
+        <ol><li>Otwórz mecz w telefonie</li><li>Dotknij ikonki ekranu i wybierz „Mam kod QR”</li><li>Zeskanuj ten kod</li></ol>
+        <button class="btn tv-qr__cam" data-tv="cam" type="button" hidden>${BadmintonScan.icon}<span>Zeskanuj kod z telefonu</span></button>
         <button class="tv-qr__full" data-tv="full" type="button">${/phone|tablet/.test(BadmintonScreen.kind) ? 'Dotknij' : 'Kliknij'} gdziekolwiek, żeby włączyć ${BadmintonScreen.canFull() ? 'pełny ekran i ' : ''}dźwięk</button>
         <p class="tv-qr__state" role="status">Łączę z internetem…</p></div></div>`;
     document.body.appendChild(box);
     document.getElementById('app')?.setAttribute('inert', '');
     box.addEventListener('click', e => {
       if (!e.target.closest('.tv-qr')) return;
+      if (e.target.closest('[data-tv="cam"]')) { window.BadmintonScreen?.goFull(); BadmintonScan.open(); return; }
       tries++; window.BadmintonScreen?.goFull(); setTimeout(paintFull, 400);
     });
     box.querySelector('[data-tv="full"]').focus(); // „OK” na pilocie od razu trafia w guzik
@@ -52,6 +54,9 @@
     timer = setInterval(tick, 1000);
     tick();
     navigator.wakeLock?.request?.('screen').then(l => { if (box) lock = l; else l.release(); }).catch(() => {});
+    shownAt = Date.now();
+    // aparat ma tablet, telefon i zwykle laptop: wtedy można też zeskanować kod z telefonu tym urządzeniem
+    navigator.mediaDevices?.enumerateDevices?.().then(l => { const b = box?.querySelector('[data-tv="cam"]'); if (b) b.hidden = !l.some(d => d.kind === 'videoinput'); }).catch(() => {});
   }
   function paintFull() {
     const btn = box?.querySelector('[data-tv="full"]');
@@ -67,31 +72,68 @@
   }
   function tick() {
     if (!box || joining) return;
+    if (lock && BadmintonScreen.kind !== 'tv' && Date.now() - shownAt > 20 * 60 * 1000) { lock.release?.().catch(() => {}); lock = null; } // tablet nie rozładuje się przez noc
     paintFull();
     if (!navigator.onLine) { closeChannel(); say('Brak internetu na tym urządzeniu', true); return; }
     if (ch || !code || typeof BadmintonCloud === 'undefined' || typeof authBootstrapPending === 'undefined' || authBootstrapPending) return;
     const c = BadmintonCloud.openLiveChannel(`tv-${code}`, { broadcast: { self: false } });
     if (!c) return;
     ch = c;
-    c.on('broadcast', { event: 'show' }, x => { if (ch === c) take(x.payload); });
+    c.on('broadcast', { event: 'show' }, x => { if (ch === c) take(x.payload, c); });
     c.subscribe(status => {
       if (ch !== c) return;
       if (status === 'SUBSCRIBED') say('Czekam na telefon');
       else { closeChannel(); say('Łączę ponownie…', true); }
     });
   }
-  function take(p) {
+  /* v489: stały kod tego urządzenia. Zna go tylko telefon, który już pokazywał na nim mecz, i może podłączyć następny bez skanowania.
+     Ekran słucha tylko wtedy, gdy nie pokazuje trwającego meczu. */
+  let own = null, ownRetry = 0;
+  setInterval(() => {
+    if (typeof matches === 'undefined' || typeof authBootstrapPending === 'undefined' || authBootstrapPending) return;
+    const want = BadmintonScreen.free() && navigator.onLine;
+    if (own && !want) { const c = own; own = null; BadmintonCloud.closeLiveChannel(c); }
+    if (own || !want || Date.now() < ownRetry) return;
+    const c = BadmintonCloud.openLiveChannel(`tv-${BadmintonScreen.touchDev()}`, { broadcast: { self: false } });
+    if (!c) return;
+    own = c;
+    c.on('broadcast', { event: 'hi' }, () => { if (own === c) void c.send({ type: 'broadcast', event: 'here', payload: { d: BadmintonScreen.kind } }); });
+    c.on('broadcast', { event: 'show' }, x => { if (own === c) take(x.payload, c); });
+    c.subscribe(status => {
+      if (own !== c || status === 'SUBSCRIBED') return;
+      own = null; ownRetry = Date.now() + 5000; BadmintonCloud.closeLiveChannel(c);
+    });
+  }, 1500);
+  /** Telefon pyta ostatni ekran, czy jeszcze czeka. */
+  function ping(dev) {
+    const c = BadmintonCloud.openLiveChannel(`tv-${dev}`, { broadcast: { self: false } });
+    if (!c) return Promise.resolve(null);
+    return new Promise(done => {
+      let again = 0;
+      const end = x => { clearInterval(again); clearTimeout(stop); BadmintonCloud.closeLiveChannel(c); done(x); };
+      const stop = setTimeout(() => end(null), 2600);
+      c.on('broadcast', { event: 'here' }, x => end({ d: x?.payload?.d }));
+      c.subscribe(status => {
+        if (status !== 'SUBSCRIBED' || again) return;
+        const go = () => void c.send({ type: 'broadcast', event: 'hi', payload: {} });
+        go();
+        again = setInterval(go, 600);
+      });
+    });
+  }
+
+  function take(p, from) {
     const id = Number(p?.id), k = String(p?.k || '');
     if (!Number.isSafeInteger(id) || id <= 0 || !/^[\w-]{6,80}$/.test(k)) return;
-    void ch.send({ type: 'broadcast', event: 'ok', payload: { d: BadmintonScreen.kind } }); // telefon ponawia prośbę, dopóki nie dostanie odpowiedzi
+    void from.send({ type: 'broadcast', event: 'ok', payload: { d: BadmintonScreen.kind } }); // telefon ponawia prośbę, dopóki nie dostanie odpowiedzi
     if (joining) return;
     joining = true;
     say('Otwieram mecz…');
     try { sessionStorage.removeItem('badminton-screen-off'); } catch (_) {}
     BadmintonScreen.connect(id, k);
-    const from = Date.now(), wait = setInterval(() => {
-      if (openMatchId === id && document.querySelector('.match-page')) { clearInterval(wait); setTimeout(close, 300); }
-      else if (Date.now() - from > 7000) { clearInterval(wait); location.href = `${location.pathname}?ekran=${id}&k=${k}`; }
+    const since = Date.now(), wait = setInterval(() => {
+      if (openMatchId === id && document.querySelector('.match-page')) { clearInterval(wait); joining = false; setTimeout(close, 300); }
+      else if (Date.now() - since > 7000) { clearInterval(wait); location.href = `${location.pathname}?ekran=${id}&k=${k}`; }
     }, 100);
   }
 
@@ -205,17 +247,17 @@
     else showToast('Ekran nie odpowiada. Odśwież na nim stronę i zeskanuj nowy kod.', 'error');
   }
   async function openPhone(m) {
-    const answer = showAppConfirm({ title: 'Pokaż na telewizorze', message: ' ', confirmLabel: 'Zeskanuj kod', cancelLabel: 'Zamknij' });
+    const answer = showAppConfirm({ title: 'Mam kod QR', message: ' ', confirmLabel: 'Zeskanuj kod', cancelLabel: 'Zamknij' });
     const el = document.querySelector('#app-confirm .app-confirm__message');
     if (el) {
       const [host, ...rest] = tvAddress().split('/');
       el.outerHTML = `<div class="tv-help"><span class="tv-help__pic">${TV}</span>
-        <ol><li>W przeglądarce telewizora wpisz adres:<strong class="tv-help__url">${escAttr(host)}<wbr>/${rest.map(x => escAttr(x)).join('/<wbr>')}</strong></li>
+        <ol><li>Na telewizorze, tablecie albo komputerze otwórz przeglądarkę i wpisz adres:<strong class="tv-help__url">${escAttr(host)}<wbr>/${rest.map(x => escAttr(x)).join('/<wbr>')}</strong></li>
         <li>Zeskanuj telefonem kod, który się tam pokaże.</li></ol>
-        <p>Adres wpisujesz tylko raz, potem zapisz go na telewizorze w zakładkach.</p></div>`;
+        <p>Adres wpisujesz tylko raz, potem zapisz go tam w zakładkach.</p></div>`;
     }
     if (!(await answer)) return;
-    BadmintonScan.open({ hint: 'Skieruj aparat na kod QR na telewizorze', bad: 'To nie jest kod z telewizora', read: readCode, hit: c => void present(m, c) });
+    BadmintonScan.open({ hint: 'Skieruj aparat na kod QR na tamtym ekranie', bad: 'To nie jest kod z dodatkowego ekranu', read: readCode, hit: c => void present(m, c) });
   }
 
   // kod z telewizora zeskanowany zwykłym aparatem telefonu
@@ -228,12 +270,26 @@
         const m = userSession.loggedIn ? getPlayerLiveMatch(userSession.playerId) : null, ok = m && BadmintonScreen.canShare(m);
         if (!ok && Date.now() - from < 6000) return;
         clearInterval(wait);
-        if (!ok) { showToast(userSession.loggedIn ? 'Najpierw zacznij mecz, potem zeskanuj kod z telewizora.' : 'Zaloguj się i zacznij mecz, potem zeskanuj kod z telewizora.', 'warn'); return; }
+        if (!ok) { showToast(userSession.loggedIn ? 'Najpierw zacznij mecz, potem zeskanuj kod z ekranu.' : 'Zaloguj się i zacznij mecz, potem zeskanuj kod z ekranu.', 'warn'); return; }
         if (await showAppConfirm({ title: 'Pokazać mecz na tym ekranie?', message: 'Będzie można na nim też zmieniać wynik.', confirmLabel: 'Pokaż', cancelLabel: 'Anuluj' })) void present(m, asked);
       }, 300);
     }
   }
 
-  const start = () => { if (isTv() && !window.BadmintonScreen?.active()) show(); };
-  window.BadmintonTv = { isTv, show, start, openPhone, readCode, icon: TV };
+  /** Strona startowa ekranu: adres dla ekranu, rozłączony ekran po odświeżeniu albo urządzenie, które było ekranem w ostatniej godzinie. */
+  const start = () => {
+    if (window.BadmintonScreen?.active()) return;
+    const dev = BadmintonScreen.recentDev();
+    if (isTv() || BadmintonScan.pending()) { show(); return; }
+    if (!dev) return;
+    // czy ktoś jest zalogowany, wiadomo dopiero po odpowiedzi z chmury
+    const wait = setInterval(() => {
+      if (typeof authBootstrapPending === 'undefined' || authBootstrapPending) return;
+      clearInterval(wait);
+      if (userSession.loggedIn || BadmintonScreen.active()) return;
+      if (dev.tv) { try { sessionStorage.setItem(KEY, '1'); } catch (_) {} } // po zamknięciu przeglądarki pilot dalej działa
+      show();
+    }, 100);
+  };
+  window.BadmintonTv = { newCode, close, ping, present, isTv, show, start, openPhone, readCode, icon: TV };
 })();

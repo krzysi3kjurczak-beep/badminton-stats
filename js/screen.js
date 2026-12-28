@@ -14,6 +14,21 @@
 
   const active = () => !!session;
 
+  /* v489: urządzenie pamięta, że było ekranem: stały kod do „Połącz z ostatnim ekranem” i godzina od ostatniego użycia,
+     w której po ponownym otwarciu strony od razu pokazuje się ekran startowy. Zalogowany zawsze widzi zwykłą aplikację. */
+  const DEV_KEY = 'badminton-screen-dev', LAST_KEY = 'badminton-screen-last', DEV_MS = 60 * 60 * 1000;
+  const cleanStart = location.search.length < 2; // link do meczu, zaproszenie itp. ma pierwszeństwo
+  const readDev = () => { try { return JSON.parse(localStorage.getItem(DEV_KEY) || 'null'); } catch (_) { return null; } };
+  function touchDev() {
+    const old = readDev(), id = /^[A-Za-z0-9]{24}$/.test(old?.id) ? old.id : window.BadmintonTv.newCode();
+    if (old?.id === id && Date.now() - old.at < 20000) return id;
+    try { localStorage.setItem(DEV_KEY, JSON.stringify({ id, at: Date.now(), tv: !!(old?.tv || window.BadmintonTv.isTv()) })); } catch (_) {}
+    return id;
+  }
+  const recentDev = () => { const x = readDev(); return cleanStart && x && Date.now() - x.at < DEV_MS && !userSession.loggedIn ? x : null; };
+  /** Telefon: ostatni ekran, na którym pokazywał mecz. */
+  const lastScreen = () => { try { const x = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); return x && /^[A-Za-z0-9]{24}$/.test(x.dev) && Date.now() - x.at < FOLLOW_MS ? x : null; } catch (_) { return null; } };
+
   /* v484: „ekran połączony”: dźwięk gra na ekranie, więc od razu wiadomo, że go słychać. Tylko po prawdziwym połączeniu,
      nie po odświeżeniu ani przerwie w internecie. Gdy przeglądarka blokuje dźwięk, gra telefon, a ekran odzywa się po dotknięciu. */
   let greet = false, seenAt = 0;
@@ -345,6 +360,8 @@
       dismissAppConfirm(false);
       showToast('Ekran połączony', 'success');
     }
+    const dev = list.map(x => x.dev).find(x => /^[A-Za-z0-9]{24}$/.test(x)); // v489: do „Połącz z ostatnim ekranem”
+    if (dev) { try { localStorage.setItem(LAST_KEY, JSON.stringify({ dev, at: Date.now() })); } catch (_) {} }
   }
 
   /** v476: głośność zmieniona z telefonu: pasek na chwilę na ekranie i krótki dźwięk na próbę. */
@@ -399,7 +416,7 @@
   /** Tablet mówi, że jest i czy gra dźwięki (przeglądarka pozwala na nie dopiero po dotknięciu ekranu). */
   function announce() {
     if (!session || !link?.on) return;
-    const s = window.BadmintonSounds?.getSettings() || {}, me = { role: 'screen', d: kind, sound: !!(window.BadmintonSounds?.ready() && s.on && s.match), vol: s.vol ?? 1 };
+    const s = window.BadmintonSounds?.getSettings() || {}, me = { role: 'screen', d: kind, dev: touchDev(), sound: !!(window.BadmintonSounds?.ready() && s.on && s.match), vol: s.vol ?? 1 };
     const key = JSON.stringify(me);
     if (key === tracked) return;
     tracked = key;
@@ -437,7 +454,7 @@
   }
   /** Pełny ekran zawsze: przeglądarka pozwala na niego dopiero po dotknięciu, więc włącza go pierwsze dotknięcie gdziekolwiek. */
   window.addEventListener('pointerup', e => {
-    if (!session && !window.BadmintonScan?.pending() || reallyFull() || !canFull() || e.target.closest?.('[data-action="screen-off"], .tap-confirm')) return;
+    if (!session && !window.BadmintonScan?.pending() && !document.getElementById('screen-tv') || reallyFull() || !canFull() || e.target.closest?.('[data-action="screen-off"], .tap-confirm')) return;
     void fullAgain();
   }, true);
   const setTools = () => !session ? '' : `<div class="screen-tools">
@@ -500,6 +517,7 @@
     session = null;
     closeViews();
     try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PENDING_WATCH_KEY); sessionStorage.removeItem(WATCH_SESSION_KEY); } catch (_) {}
+    touchDev();
     window.BadmintonScan?.show(); // zostaje też po odświeżeniu
     document.documentElement.classList.remove('screen');
     render(); // pod spodem nie zostaje stary set
@@ -602,19 +620,37 @@
     if (off) void link?.ch.send({ type: 'broadcast', event: 'stop', payload: {} });
   }
 
+  /** v489: ekran, na którym ostatnio był mecz, jeszcze czeka: jedno pytanie zamiast kodu. */
+  let asking = false;
+  async function openFirst(m) {
+    const last = lastScreen();
+    if (!last) { void openShare(m); return; }
+    if (asking) return;
+    asking = true;
+    showToast('Szukam ostatniego ekranu…', 'info');
+    const here = await window.BadmintonTv.ping(last.dev).catch(() => null);
+    asking = false;
+    if (connected()) { void openConnected(m); return; }
+    if (!canShare(m) || Number(openMatchId) !== Number(m.id) || document.querySelector('#app-confirm')) return;
+    if (!here) { void openShare(m); return; }
+    const what = { tv: 'Telewizor', phone: 'Drugi telefon', tablet: 'Tablet', laptop: 'Komputer' }[here.d] || 'Ekran';
+    const yes = await showAppConfirm({ title: 'Połączyć z ostatnim ekranem?', message: `${what}, na którym był poprzedni mecz, czeka na połączenie.`, confirmLabel: 'Połącz', cancelLabel: 'Połącz inny' });
+    if (yes) void window.BadmintonTv.present(m, last.dev);
+    else if (Number(openMatchId) === Number(m.id)) setTimeout(() => void openShare(m), 60);
+  }
+
   async function openShare(m) {
     const url = screenUrl(m);
-    const answer = showAppConfirm({ title: 'Pokaż na ekranie', message: ' ', confirmLabel: navigator.share ? 'Wyślij link' : 'Kopiuj link', cancelLabel: 'Zamknij' });
+    const answer = showAppConfirm({ title: 'Dodatkowy ekran', message: ' ', confirmLabel: navigator.share ? 'Wyślij link' : 'Kopiuj link', cancelLabel: 'Zamknij' });
     const box = document.querySelector('#app-confirm .app-confirm__message');
     if (box) {
       box.outerHTML = `<div class="screen-share">
         <div class="screen-share__qr" id="screen-qr" role="img" aria-label="Kod QR z linkiem do ekranu meczu"></div>
         <div class="screen-share__text">
-          <p>Zeskanuj kod aparatem tabletu albo wyślij na niego link. Tablet pokaże tylko ten mecz i sam przejdzie do seta. Logowanie nie jest potrzebne.</p>
-          <p>Punkty i koniec seta można klikać na tablecie i na telefonie. Kolejny mecz tej ekipy pojawi się sam.</p>
-          <p>Kto ma ten link, może zmieniać wynik.</p>
+          <p><strong>Pokaż czas i punkty na tablecie, telewizorze albo drugim telefonie.</strong></p>
+          <p>Zeskanuj ten kod tamtym urządzeniem albo wyślij mu link. Kto ma link, może zmieniać wynik.</p>
           <div class="screen-share__more">${navigator.share ? '<button class="screen-share__copy" data-action="screen-copy" type="button">Kopiuj link</button>' : ''}
-          <button class="screen-share__copy screen-share__tv" id="screen-tv-help" type="button">${window.BadmintonTv?.icon || ''}<span>Mam telewizor</span></button></div>
+          <button class="screen-share__copy screen-share__tv" id="screen-tv-help" type="button">${window.BadmintonScan?.icon || ''}<span>Mam kod QR</span></button></div>
         </div></div>`;
       document.getElementById('screen-tv-help')?.addEventListener('click', () => { dismissAppConfirm(false); setTimeout(() => void BadmintonTv.openPhone(m), 60); });
       document.querySelector('[data-action="screen-copy"]')?.addEventListener('click', () => void copy(url));
@@ -633,7 +669,7 @@
     const act = e.target.closest?.('[data-action^="screen-"]')?.dataset.action;
     if (act === 'screen-share') {
       const m = matches.find(x => x.id === openMatchId);
-      if (canShare(m)) void (connected() ? openConnected(m) : openShare(m));
+      if (canShare(m)) void (connected() ? openConnected(m) : openFirst(m));
     } else if (act === 'screen-off') {
       const on = matches.find(x => Number(x.id) === Number(session?.matchId))?.status === 'active';
       showTapConfirm({ title: 'Rozłączyć ten ekran?', note: on ? 'Mecz trwa dalej na telefonach.' : '' }).then(ok => { if (ok) exit(); });
@@ -644,8 +680,10 @@
   });
   const ready = () => typeof matches !== 'undefined'; // app.js wczytuje się po tym pliku
   setInterval(() => { if (ready() && session) sync(); }, 300);
-  setInterval(() => { if (!ready()) return; keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
+  setInterval(() => { if (!ready()) return; if (session || document.getElementById('screen-tv')) touchDev(); keepLink(); if (!session) paintCast(); else void syncWakeLock(); }, 1500);
   window.addEventListener('offline', () => closeLink());
 
-  window.BadmintonScreen = { kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  /** Ekran, który nie pokazuje trwającego meczu, przyjmie nowy (czeka na stronie startowej albo stoi na wyniku). */
+  const free = () => !!document.getElementById('screen-tv') || (!!session && matches.find(x => Number(x.id) === Number(session.matchId))?.status !== 'active');
+  window.BadmintonScreen = { touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();

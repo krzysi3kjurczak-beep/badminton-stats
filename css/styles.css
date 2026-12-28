@@ -11413,3 +11413,8 @@ html.screen .set-detail-glass .set-detail__bars .info-stat__val { font-size: 1.5
   html.screen #app .set-live .set-play__score-row:has(.set-play__shuttle-tag--on) .set-play__input { box-shadow: 0 0 0 4px #fbbf24; }
 }
 @container setlive (min-aspect-ratio: 1 / 1) and (max-height: 430px) { html.screen #app .set-live .set-play__side.set-play__side { row-gap: 3cqh; padding-top: 6px; } }
+/* v489: strona startowa ekranu: guzik aparatu obok kodu */
+.screen-off.tv-qr .tv-qr__cam { margin: 0; border: 1.5px solid var(--accent); background: rgba(61, 214, 140, .1); color: var(--text-primary); }
+.screen-off.tv-qr .tv-qr__cam svg { width: 1.5em; height: 1.5em; color: var(--accent); }
+.screen-share p strong { color: var(--text-primary); font-size: 1.02rem; }
+@media (max-width: 480px) { .screen-off.tv-qr .tv-qr__cam { padding: 0 16px; font-size: 1rem; white-space: nowrap; } }
