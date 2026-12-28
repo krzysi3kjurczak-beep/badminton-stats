@@ -310,7 +310,7 @@
   }
 
   /** v476: głośność zmieniona z telefonu: pasek na chwilę na ekranie i krótki dźwięk na próbę. */
-  let volTimer = 0;
+  let volTimer = 0, volSaid = 0;
   function showVolume() {
     const v = Math.round((window.BadmintonSounds?.getSettings().vol ?? 1) * 100);
     let el = document.getElementById('screen-volume');
@@ -340,7 +340,7 @@
       const mine = link = { token, ch, on: false };
       if (!session) ch.on('presence', { event: 'sync' }, () => { if (link === mine) setScreens(Object.values(ch.presenceState()).flat().filter(x => x.role === 'screen')); });
       else {
-        ch.on('broadcast', { event: 'vol' }, x => { window.BadmintonSounds?.setVolume(x.payload?.v); showVolume(); sfx('pop', { force: true }); announce(); });
+        ch.on('broadcast', { event: 'vol' }, x => { window.BadmintonSounds?.setVolume(x.payload?.v); showVolume(); sfx('pop', { force: true }); clearTimeout(volSaid); volSaid = setTimeout(announce, 900); }); // v487: jedno zgłoszenie po całym przesunięciu, bo wiele naraz zrywało łącze
         ch.on('broadcast', { event: 'stop' }, () => exit());
       }
       ch.subscribe(status => {
@@ -391,10 +391,16 @@
   /** v472: rozłączenie: w meczu i w secie w tym samym miejscu (w secie obok jest jeszcze pauza). */
   const canFull = () => !!document.documentElement.requestFullscreen && document.fullscreenEnabled !== false;
   const goFull = () => document.documentElement.requestFullscreen({ navigationUI: 'hide' })?.catch?.(() => {});
+  /** v487: po wyjściu z przeglądarki i powrocie bywa, że pełny ekran jest tylko „na papierze”: paski systemu wróciły. */
+  const reallyFull = () => !!document.fullscreenElement && (kind === 'laptop' || kind === 'tv' || innerHeight * (window.visualViewport?.scale || 1) >= (innerHeight > innerWidth ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) - 12);
+  async function fullAgain() {
+    if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch (_) {} }
+    goFull();
+  }
   /** Pełny ekran zawsze: przeglądarka pozwala na niego dopiero po dotknięciu, więc włącza go pierwsze dotknięcie gdziekolwiek. */
   window.addEventListener('pointerup', e => {
-    if (!session && !window.BadmintonScan?.pending() || document.fullscreenElement || !canFull() || e.target.closest?.('[data-action="screen-off"], .tap-confirm')) return;
-    goFull();
+    if (!session && !window.BadmintonScan?.pending() || reallyFull() || !canFull() || e.target.closest?.('[data-action="screen-off"], .tap-confirm')) return;
+    void fullAgain();
   }, true);
   const setTools = () => !session ? '' : `<div class="screen-tools">
       <button class="clock-ctl screen-tools__cast" data-action="screen-off" type="button" aria-label="Rozłącz ten ekran">${CAST}</button></div>`;

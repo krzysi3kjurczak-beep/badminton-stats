@@ -1742,6 +1742,13 @@ function isNotifRead(n) {
   return !!n?.readAt && n.readAt >= (n.unreadAt || 0);
 }
 
+/** Po usuniętym powiadomieniu zostaje tylko okres albo dzień, którego dotyczyło, żeby nie przyszło drugi raz. */
+function keptNotifMeta(n) {
+  const kept = {};
+  for (const k of ['month', 'year', 'date']) if (n.meta?.[k] != null) kept[k] = n.meta[k];
+  return kept;
+}
+
 function mergePlanNotifications(local, remote) {
   const map = new Map();
   [...local, ...remote].forEach(n => {
@@ -1762,6 +1769,7 @@ function mergePlanNotifications(local, remote) {
     const pushRelayedAt = n.pushRelayedAt || prev.pushRelayedAt || undefined;
     const merged = (n.createdAt || 0) >= (prev.createdAt || 0) ? { ...n, ...marks } : { ...prev, ...marks };
     if (pushRelayedAt) merged.pushRelayedAt = pushRelayedAt;
+    if (merged.deletedAt && n.type !== 'bug_report' && n.type !== 'bug_reply') merged.meta = keptNotifMeta({ meta: { ...prev.meta, ...n.meta } }); // v487: treść usuniętego nie wraca z chmury
     map.set(n.id, merged);
   });
   const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
@@ -3303,6 +3311,19 @@ function getPlanVenue(placeId) {
   return getAllPlanVenues().find(v => v.id === placeId) || null; // także usunięte — stare gry nadal mają nazwę
 }
 
+/** v487: usunięte miejsce zostawia tylko numer i nazwę (dla dawnych gier), żeby nie wróciło ze starego telefonu; adres i położenie znikają. */
+function compactVenue(v) {
+  if (!v?.deletedAt) return v;
+  return { id: v.id, name: v.name, deletedAt: v.deletedAt, updatedAt: v.updatedAt, ...(v.osm ? { osm: v.osm } : {}) };
+}
+
+/** Nazwa zostaje tylko wtedy, gdy ma ją jakaś gra. */
+function dropUnusedVenueNames() {
+  if (!venues.some(v => v.deletedAt && v.name)) return;
+  const used = new Set([...matches.map(getMatchPlaceId), ...matchTrash.map(t => getMatchPlaceId(t.m)), ...plannedSessions.map(s => s.placeId)].filter(Boolean));
+  venues = venues.map(v => { if (!v.deletedAt || !v.name || used.has(v.id)) return v; const { name, ...rest } = compactVenue(v); return rest; });
+}
+
 function mergeVenues(local, remote) {
   const map = new Map();
   [...(local || []), ...(Array.isArray(remote) ? remote : [])].forEach(v => {
@@ -3310,7 +3331,7 @@ function mergeVenues(local, remote) {
     const prev = map.get(v.id);
     if (!prev || (v.updatedAt || 0) > (prev.updatedAt || 0)) map.set(v.id, v);
   });
-  return [...map.values()];
+  return [...map.values()].map(compactVenue);
 }
 
 function getPlanVenueName(placeId) {
@@ -5702,6 +5723,7 @@ function deletePlanNotificationsByIds(ids) {
   planNotifications.forEach(n => {
     if (!planPlayerIdEq(n.playerId, pid) || !idSet.has(Number(n.id)) || n.deletedAt) return;
     n.deletedAt = now;
+    if (n.type !== 'bug_report' && n.type !== 'bug_reply') n.meta = keptNotifMeta(n); // v487: treść znika od razu, zostaje sam znacznik
     changed = true;
   });
   if (!changed) return;
@@ -8924,10 +8946,10 @@ function getSetPointLog(m, s) {
   let fast = 0;
   for (let i = 0; i < n; i += 1) {
     const diff = s.ptt[i] - (i ? s.ptt[i - 1] : 0);
-    if (diff < 15) fast += 1; // < 1,5 s
+    if (diff < 10) fast += 1; // < 1 s: v487, tak szybko da się tylko przeklikać wynik
   }
   const avgSec = s.ptt[n - 1] / 10 / n;
-  if (avgSec < 3 || fast / n > 0.35) return null;
+  if (avgSec < 1.5 || fast / n > 0.5) return null;
   return { pts, ptt: s.ptt };
 }
 
@@ -14942,6 +14964,7 @@ function paintScreen(html) {
   else content.innerHTML = html;
   paintedScreen = key;
   paintedFirst = content.firstElementChild;
+  noteScreen();
 }
 
 function morphServePickerToLiveSetView(m) {
@@ -22233,11 +22256,13 @@ async function executeTestMode(useBiometric) {
     adminPinTries(null);
     testSheetBusy = true;
     render();
-    // po udanej zmianie strona sama się przeładuje
+    // po udanej zmianie strona sama się przeładuje; v487: i wróci do panelu admina
+    try { sessionStorage.setItem('badminton-after-mode', JSON.stringify({ at: Date.now(), on: !isTestMode() })); } catch (_) {}
     await (isTestMode() ? BadmintonCloud.endTestMode() : BadmintonCloud.startTestMode(buildTestLeague));
   } catch (err) {
     testSheetError = useBiometric && !testSheetBusy ? `${BIOMETRIC_WORDS.fail}. Wpisz PIN albo spróbuj jeszcze raz` : err.message || 'Nie udało się zmienić trybu';
     if (/Nieprawidłowy PIN/.test(testSheetError)) adminPinTries((adminPinTries() || []).concat(Date.now()));
+    try { sessionStorage.removeItem('badminton-after-mode'); } catch (_) {}
     testSheetBusy = false;
     render();
   }
@@ -22260,6 +22285,20 @@ document.addEventListener('click', e => {
     render();
   } else void executeTestMode(act === 'test-mode-biometric');
 });
+
+/** v487: po przełączeniu trybu wracamy tam, skąd przyszedł admin (PIN podał przed chwilą), zamiast na ekran główny. */
+function returnAfterModeSwitch() {
+  let x = null;
+  try { x = JSON.parse(sessionStorage.getItem('badminton-after-mode') || 'null'); } catch (_) {}
+  if (!x) return;
+  if (!(Date.now() - x.at < 90000) || x.on !== isTestMode()) { try { sessionStorage.removeItem('badminton-after-mode'); } catch (_) {} return; }
+  if (!userSession.loggedIn || !isAppAdmin() || authBootstrapPending) return;
+  try { sessionStorage.removeItem('badminton-after-mode'); } catch (_) {}
+  adminPanelUnlocked = true;
+  profileOpen = true;
+  backToAdminProfile();
+  showToast(x.on ? 'Tryb testowy włączony' : 'Tryb testowy wyłączony. To już prawdziwa liga', 'success');
+}
 
 /** Znak wodny widzą wszyscy, na każdym ekranie; dotyk przechodzi przez niego. */
 function mountTestWatermark() {
@@ -22584,13 +22623,22 @@ function removeFromTrash(kind, id) {
   plannedSessions = plannedSessions.map(compactDeletedPlan);
 }
 
+/** v487: w trybie testowym wolno opróżnić to, co trafiło do kosza w czasie testu; starsze rzeczy zostają chronione. */
+function isTrashFromTest(kind, id) {
+  if (!isTestMode()) return true;
+  const list = kind === 'plan' ? getPlanTrash() : [...getMatchTrash(), ...getTeamTrash()];
+  const t = list.find(x => String(x.id) === String(id));
+  return !!t && (kind === 'plan' ? t.deletedAt : t.at) >= testMode.startedAt;
+}
+
 async function emptyTrash() {
-  const n = getTrashCount();
-  if (!n) return;
+  const items = [...getMatchTrash(), ...getTeamTrash()].map(t => ['match', t.id]).concat(getPlanTrash().map(s => ['plan', s.id]))
+    .filter(([kind, id]) => isTrashFromTest(kind, id));
+  const n = items.length;
+  if (!n) { if (getTrashCount()) showToast('Rzeczy sprzed testu są chronione', 'info'); return; }
   const ok = await showAppConfirm({ title: 'Opróżnić kosz?', message: `Na zawsze zniknie ${n} ${plCountLabel(n, { one: 'rzecz', few: 'rzeczy', many: 'rzeczy' })}. Tego nie da się cofnąć.`, confirmLabel: 'Opróżnij', danger: true, tone: 'admin' });
   if (!ok) return;
-  [...getMatchTrash(), ...getTeamTrash()].forEach(t => markTrashGone(t.id));
-  getPlanTrash().forEach(s => removeFromTrash('plan', s.id));
+  items.forEach(([kind, id]) => removeFromTrash(kind, id));
   saveState({ immediatePush: true });
   render();
   showToast('Kosz opróżniony', 'success');
@@ -24131,8 +24179,9 @@ function saveVenue(patch) {
 function saveVenues(list) {
   list.forEach(patch => {
     const { geoQuery, ...prev } = getPlanVenue(patch.id) || {};
-    venues = [...venues.filter(v => v.id !== patch.id), { ...prev, ...patch, updatedAt: Date.now() }];
+    venues = [...venues.filter(v => v.id !== patch.id), compactVenue({ ...prev, ...patch, updatedAt: Date.now() })];
   });
+  dropUnusedVenueNames();
   saveState({ immediatePush: true });
 }
 
@@ -24430,7 +24479,8 @@ let adminTextMode = null; // 'message' | 'reply'
 let adminMessageDraft = '';
 
 function getAdminMessageTargets() {
-  return players.filter(p => !p.isGuest && !planPlayerIdEq(p.id, userSession.playerId)).map(p => Number(p.id));
+  // v487: tylko ci, którzy naprawdę założyli konto (wcześniej liczył się każdy, kto nie jest gościem)
+  return players.filter(p => !p.isGuest && p.authUserId && !planPlayerIdEq(p.id, userSession.playerId)).map(p => Number(p.id));
 }
 
 function openAdminText(mode) {
@@ -24584,7 +24634,7 @@ document.addEventListener('click', e => {
     if (el.dataset.kind === 'team') restoreTeamFromTrash(id);
     else if (el.dataset.kind === 'plan') restorePlanFromTrash(id);
     else restoreFromTrash(id);
-  } else if (action === 'admin-trash-empty') { if (!testLocked()) void emptyTrash(); }
+  } else if (action === 'admin-trash-empty') void emptyTrash();
   else if (action === 'admin-venues-open') { venueEditId = null; openAdminSub('venues'); void ensureVenueCoords().then(() => { if (adminSub === 'venues' && !venueEditId) render(); }); }
   else if (action === 'admin-venue-save') void submitVenue();
   else if (action === 'admin-venue-add') openPlacePicker('admin', null, 'map');
@@ -24593,18 +24643,19 @@ document.addEventListener('click', e => {
   else if (action === 'admin-venue-cancel') { venueEditId = null; render(); }
   else if (action === 'admin-venue-edit') { venueEditId = el.dataset.venueId; void loadVenueNotes(venueEditId).then(() => { if (venueEditId === el.dataset.venueId) render(); }); }
   else if (action === 'admin-venue-delete') {
-    if (testLocked()) return;
     const id = el.dataset.venueId;
+    if (!((getPlanVenue(id)?.createdAt || 0) >= (testMode?.startedAt || 0)) && testLocked()) return;
     void showTapConfirm({ title: 'Na pewno usunąć miejsce?', note: 'Stare gry zachowają jego nazwę.', confirmLabel: 'Usuń', danger: true }).then(ok => {
       if (!ok || getPlanVenues().length < 2) return;
+      if (getPlanVenue(id)?.notesAt) void pushVenueNotes(id, ''); // uwagi (np. kod do drzwi) też znikają
       saveVenue({ id, deletedAt: Date.now() });
       venueEditId = null;
       render();
     });
   }
   else if (action === 'admin-trash-delete') {
-    if (testLocked()) return;
     const { trashId: id, kind } = el.dataset;
+    if (!isTrashFromTest(kind, id) && testLocked()) return;
     void showTapConfirm({ title: 'Na pewno usunąć na zawsze?', confirmLabel: 'Usuń', danger: true }).then(ok => {
       if (!ok) return;
       removeFromTrash(kind, id);
@@ -26149,6 +26200,7 @@ function renderAuthGateChrome(appEl) {
 function render() {
   clearStuckOverlays();
   queueMicrotask(startMatchViewAtTop); // po narysowaniu ekranu
+  queueMicrotask(returnAfterModeSwitch);
   if (!isAppAdmin()) adminPanelUnlocked = false;
   syncAdminRing();
   if (!profileOpen || !adminPanelUnlocked) testSheetOpen = false;
@@ -29778,6 +29830,88 @@ function findVisibleAction(actions) {
   return null;
 }
 
+/* ===== v487: droga użytkownika =====
+   Lista odwiedzonych ekranów (najwyżej 30 małych wpisów, tylko w pamięci otwartej aplikacji). „Wstecz” w telefonie wraca
+   na poprzedni ekran, a nie poziom wyżej. Strzałka w aplikacji działa jak dotąd: idzie poziom wyżej. */
+const NAV_TRAIL_MAX = 30;
+let navTrail = []; // { key, y, s }
+let navGoing = false;
+let navUp = false;
+
+function navTrailOn() {
+  return userSession.loggedIn && !isSpectatorReadOnly() && !isRefereeUiLocked() && !isRefereeLinkSession()
+    && !window.BadmintonScreen?.active() && !needsWelcomeScreen() && appTourStep < 0;
+}
+
+function navSnap() {
+  return {
+    profileOpen, adminArchiveOpen, adminBugsOpen, adminSub, currentTab, statsSubView, rankingEntityView, monthSummaryMeta,
+    h2h: [h2hReturnPlayerId, h2hPlayerA, h2hPlayerB, h2hTeamA, h2hTeamB, h2hEntityView, h2hFormatView],
+    matchesRosterTab, playersRosterTab, openMatchId, openPlayerId, openTeamId, openPlannedSessionId, setDetailN,
+  };
+}
+
+function noteScreen() {
+  if (navGoing) return;
+  if (!navTrailOn()) { navTrail = []; navUp = false; return; }
+  const key = getScreenKey(), now = { key, y: 0, s: navSnap() }, top = navTrail[navTrail.length - 1];
+  const up = navUp;
+  navUp = false;
+  if (top?.key === key) { top.s = now.s; return; }
+  if (top) top.y = navLastScrollY;
+  if (up) navTrail.pop(); // strzałka w aplikacji: ten ekran jest zamknięty, nie wracamy do niego
+  if (navTrail[navTrail.length - 1]?.key === key) { navTrail[navTrail.length - 1].s = now.s; return; }
+  const root = !profileOpen && openMatchId == null && openPlayerId == null && openTeamId == null && openPlannedSessionId == null && !statsSubView;
+  if (root) navTrail = navTrail.filter(x => x.key !== key); // zakładka jest na drodze tylko raz
+  navTrail.push(now);
+  if (navTrail.length > NAV_TRAIL_MAX) navTrail.shift();
+}
+
+/** Czy ten ekran jeszcze istnieje (mecz albo zawodnik mógł w międzyczasie zniknąć). */
+function navStillThere({ s }) {
+  if (s.profileOpen) return !(s.adminArchiveOpen || s.adminBugsOpen || s.adminSub) || adminPanelUnlocked;
+  if (s.currentTab === 'matches' && s.openMatchId != null) return matches.some(m => Number(m.id) === Number(s.openMatchId));
+  if (s.currentTab === 'matches' && s.openPlannedSessionId != null) return plannedSessions.some(p => String(p.id) === String(s.openPlannedSessionId) && p.status !== 'deleted');
+  if (s.currentTab === 'players' && s.openPlayerId != null) return !!getPlayer(s.openPlayerId);
+  if (s.currentTab === 'players' && s.openTeamId != null) return !!getTeam(s.openTeamId);
+  return true;
+}
+
+function navBack() {
+  if (!navTrailOn() || navTrail.length < 2) return false;
+  const rest = navTrail.slice(0, -1);
+  while (rest.length && !navStillThere(rest[rest.length - 1])) rest.pop();
+  const to = rest[rest.length - 1];
+  if (!to) return false;
+  const { s } = to;
+  navGoing = true;
+  try {
+    formReturn = null;
+    if (openMatchId != null) resetMatchView();
+    clearMatchFormOverlays();
+    closePlanOverlays();
+    planEditOpen = false; planEditDraft = null;
+    inviteShareOpen = false; deletePlayerOpen = false; deletePlayerId = null; deletePlayerError = '';
+    ({ profileOpen, adminArchiveOpen, adminBugsOpen, adminSub, currentTab, statsSubView, rankingEntityView, monthSummaryMeta,
+      matchesRosterTab, playersRosterTab, openPlayerId, openTeamId, openPlannedSessionId } = s);
+    [h2hReturnPlayerId, h2hPlayerA, h2hPlayerB, h2hTeamA, h2hTeamB, h2hEntityView, h2hFormatView] = s.h2h;
+    if (s.openMatchId != null && !s.profileOpen) {
+      openMatch(s.openMatchId);
+      if (s.setDetailN != null) { setDetailN = s.setDetailN; render(); }
+    } else { openMatchId = s.openMatchId; render(); }
+  } finally { navGoing = false; }
+  navTrail = rest;
+  to.key = getScreenKey();
+  holdScroll(to.y || 0)();
+  releaseScrollSoon();
+  return true;
+}
+
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('[data-action]')?.dataset.action;
+  navUp = !!a && BACK_SCREEN_ACTIONS.includes(a);
+}, true);
+
 function findBackTarget() {
   return findVisibleAction(BACK_OVERLAY_ACTIONS) || findVisibleAction(BACK_SCREEN_ACTIONS);
 }
@@ -29793,7 +29927,7 @@ function isMainAppUi() {
 }
 
 function getBackDepth() {
-  const layers = (findVisibleAction(BACK_OVERLAY_ACTIONS) ? 1 : 0) + (findVisibleAction(BACK_SCREEN_ACTIONS) ? 1 : 0);
+  const layers = (findVisibleAction(BACK_OVERLAY_ACTIONS) ? 1 : 0) + (findVisibleAction(BACK_SCREEN_ACTIONS) || navTrail.length > 1 ? 1 : 0);
   // +1 = wpis „ekran główny”, który łapie pierwsze „wstecz” (chyba że właśnie czekamy na drugie)
   const rootGuard = isMainAppUi() && Date.now() >= exitArmedUntil ? 1 : 0;
   return layers + rootGuard;
@@ -29837,6 +29971,7 @@ window.addEventListener('popstate', e => {
     releaseScrollSoon();
     return;
   }
+  if (!findVisibleAction(BACK_OVERLAY_ACTIONS) && navBack()) { scheduleNavGuardSync(); return; }
   const target = findBackTarget();
   if (target) {
     const y = navLastScrollY;

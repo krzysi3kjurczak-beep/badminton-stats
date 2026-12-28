@@ -44,6 +44,7 @@
   let ctx = null;
   let master = null; // głośność w aplikacji (v455: ekran meczu na tablecie ustawia ją telefon)
   let lastPlayAt = 0;
+  let reviveTimer = 0, stale = false;
 
   function readSettings() {
     try {
@@ -89,7 +90,18 @@
   // Przeglądarki pozwalają włączyć dźwięk dopiero po geście użytkownika
   function unlock() {
     const c = ensureCtx();
-    if (c && c.state === 'suspended') c.resume().catch(() => {});
+    if (!c || c.state === 'running') return;
+    // v487: po powrocie do przeglądarki bywa też „interrupted”; gdy wznowienie nic nie daje, budujemy dźwięk od nowa
+    c.resume().catch(() => {});
+    clearTimeout(reviveTimer);
+    reviveTimer = setTimeout(() => { if (ctx === c && c.state !== 'running') stale = true; }, 700);
+    if (stale) {
+      stale = false;
+      ctx = null;
+      Object.keys(sampleBufs).forEach(k => { delete sampleBufs[k]; });
+      try { void c.close(); } catch (_) {}
+      ensureCtx()?.resume().catch(() => {});
+    }
   }
   // v482: także na końcu dotknięcia; Chrome na Androidzie dopiero wtedy uznaje je za zgodę na dźwięk
   ['pointerdown', 'touchstart', 'keydown', 'pointerup', 'touchend', 'click'].forEach(ev => document.addEventListener(ev, unlock, { capture: true, passive: true }));

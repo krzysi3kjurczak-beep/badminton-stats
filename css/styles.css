@@ -11072,7 +11072,8 @@ html.screen:has(.set-detail-glass, .match-info-layer) .screen-bar { display: non
   html.screen #app .set-live .set-play__side-name { font-size: clamp(1rem, min(6cqw, 3.4cqh), 2.6rem); }
 }
 [data-action="pilot"][hidden] { display: none !important; }
-.screen-volume { position: fixed; z-index: 240; left: 50%; bottom: 12%; transform: translateX(-50%); display: flex; align-items: center; gap: clamp(12px, calc(2vw / var(--z, 1)), 24px); width: min(620px, calc(80vw / var(--z, 1))); box-sizing: border-box; padding: clamp(14px, calc(3vmin / var(--z, 1)), 26px) clamp(18px, calc(4vmin / var(--z, 1)), 34px); border: 1.5px solid var(--accent); border-radius: 22px; background: var(--bg-elevated); box-shadow: 0 14px 44px rgba(0, 0, 0, .55); color: var(--text-primary); pointer-events: none; animation: fadeIn .15s ease; }
+.screen-volume { position: fixed; z-index: 240; left: 50%; bottom: 12%; transform: translateX(-50%); display: flex; align-items: center; gap: clamp(12px, calc(2vw / var(--z, 1)), 24px); width: min(620px, calc(80vw / var(--z, 1))); box-sizing: border-box; padding: clamp(14px, calc(3vmin / var(--z, 1)), 26px) clamp(18px, calc(4vmin / var(--z, 1)), 34px); border: 1.5px solid var(--accent); border-radius: 22px; background: var(--bg-elevated); box-shadow: 0 14px 44px rgba(0, 0, 0, .55); color: var(--text-primary); pointer-events: none; animation: screenVolIn .15s ease; }
+@keyframes screenVolIn { from { opacity: 0; } } /* v487: bez przesuwania, bo gubiło wyśrodkowanie */
 .screen-volume svg { flex: none; width: clamp(30px, calc(6vmin / var(--z, 1)), 52px); height: clamp(30px, calc(6vmin / var(--z, 1)), 52px); color: var(--accent); }
 .screen-volume__bar { flex: 1; height: clamp(10px, calc(2vmin / var(--z, 1)), 18px); border-radius: 99px; background: rgba(255, 255, 255, .14); overflow: hidden; }
 .screen-volume__bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
@@ -11309,3 +11310,5 @@ html.screen #app .set-live .match-board__clock-ctl .clock-ctl:not(.clock-ctl--pa
   html.screen #app .set-live .set-play__serve-mark :is(svg, img, .set-play__shuttle) { flex: none; width: calc(var(--ph) * .32); height: calc(var(--ph) * .32); }
 }
 @container setlive (max-aspect-ratio: 999 / 1000) and (max-width: 560px) { html.screen #app .set-live--doubles > .set-live__in { --ph: min(15cqh, 24cqw); } }
+/* v487: kod QR musi być czysty, więc znak wodny trybu testowego znika na czas jego pokazywania */
+html:has(#screen-qr, .tv-qr__code) #test-watermark { display: none; }
