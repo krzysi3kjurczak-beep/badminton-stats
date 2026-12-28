@@ -144,7 +144,7 @@
       el.id = 'screen-serve';
       el.className = 'screen-serve';
       el.setAttribute('role', 'status');
-      el.innerHTML = `<div class="screen-serve__panel">${fan() ? window.BadmintonFan.icon : PHONE}<strong></strong><p></p></div>`;
+      el.innerHTML = `<div class="screen-serve__panel">${fan() ? `<span class="screen-serve__shuttle">${renderShuttleIcon(110, '')}</span>` : PHONE}<strong></strong><p></p></div>`;
       document.body.appendChild(el);
     }
     const title = fan() ? 'Trwa rozgrzewka' : picking ? 'Wybierz na telefonie, kto serwuje' : 'Zacznij set 1 na telefonie';

@@ -11568,3 +11568,24 @@ html.screen--fan .fan-bar__row { padding: 2px 8px; gap: 4px; } html.screen--fan 
 @media (max-width: 760px) { html.screen--fan .fan-bar { flex-direction: column; align-items: flex-end; } }
 @media (min-width: 900px) and (min-height: 560px) { html.screen .serve-watch__panel { zoom: 1.9; } }
 @media (min-width: 1700px) { html.screen .serve-watch__panel { zoom: 2.6; } }
+
+/* v495: kto tylko ogląda set (kibic, gracz przy sędzim), nie ma plusów ani guzików, więc wynik zajmuje to miejsce */
+@media (orientation: portrait) {
+  html:not(.screen) .set-live:has(.set-play__field--readonly) .set-play__clock { font-size: clamp(2.4rem, min(calc(17vw / var(--z, 1)), calc(9.5dvh / var(--z, 1) - 10px)), 5.4rem); line-height: 1.1; }
+  html:not(.screen) .set-live:has(.set-play__field--readonly) .set-play__live-score { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html:not(.screen) .set-live:has(.set-play__field--readonly) .set-play__shuttle-tag { max-width: 100%; }
+  html:not(.screen) .set-live:has(.set-play__field--readonly) .set-play__side { min-width: 0; padding: clamp(8px, calc(2.4dvh / var(--z, 1)), 24px) 6px; }
+  html:not(.screen) .set-live:has(.set-play__field--readonly) .set-play__side :is(.avatar-sm, .avatar-md, .avatar-frame) { --avatar-size: clamp(40px, min(calc(19vw / var(--z, 1)), calc(10dvh / var(--z, 1) - 8px)), 104px); width: var(--avatar-size); height: var(--avatar-size); }
+  html:not(.screen) .set-live--doubles:has(.set-play__field--readonly) .set-play__side :is(.avatar-sm, .avatar-md, .avatar-frame) { --avatar-size: clamp(38px, min(calc(17vw / var(--z, 1)), calc(9dvh / var(--z, 1) - 7px)), 96px); }
+  html:not(.screen) .set-live:has(.set-play__field--readonly) .set-play__side-name { min-height: 0; font-size: clamp(1rem, min(calc(5vw / var(--z, 1)), calc(2.5dvh / var(--z, 1))), 1.7rem); }
+  html:not(.screen) .set-live .set-play__field--readonly { width: min(100%, calc(37vw / var(--z, 1)), 270px); height: auto; padding: 0; border-radius: 20px; }
+  html:not(.screen) .set-live .set-play__field--readonly .set-play__input { width: 100%; max-width: none; height: 1.32em; padding: 0; font-size: clamp(3rem, min(calc(27vw / var(--z, 1)), calc(24dvh / var(--z, 1) - 92px)), 11rem); line-height: 1.32; font-weight: 700; opacity: 1; }
+}
+/* v495: telefon poziomo: reakcje w jednym rzędzie pod wynikiem, a nie na nim */
+html:not(.screen):is(.land, :has(.land)) .fan-bar { flex-direction: row-reverse; align-items: center; justify-content: flex-start; right: 18px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: auto; max-width: none; }
+html:not(.screen):is(.land, :has(.land)) .fan-bar__main { min-height: 44px; padding: 0 18px; }
+html:not(.screen):is(.land, :has(.land)) .fan-bar__side { width: 44px; height: 44px; }
+html:not(.screen):is(.land, :has(.land)) .fan-bar__row { width: auto; padding: 1px 6px; } html:not(.screen):is(.land, :has(.land)) .fan-bar__row button { flex: none; width: 48px; height: 42px; font-size: 1.6rem !important; }
+html.fan-on:not(.screen):is(.land, :has(.land)) .set-play-glass:has(.set-live) { padding-bottom: 60px !important; }
+.screen-serve__shuttle { box-sizing: border-box; width: clamp(64px, calc(17vh / var(--z, 1)), 140px); height: clamp(64px, calc(17vh / var(--z, 1)), 140px); padding: clamp(10px, calc(3vh / var(--z, 1)), 26px); border: 3px solid var(--accent); border-radius: 50%; background: #0c1218; }
+.screen-serve__shuttle img { display: block; width: 100%; height: 100%; object-fit: contain; filter: brightness(0) invert(1); }

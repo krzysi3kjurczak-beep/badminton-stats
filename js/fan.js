@@ -164,7 +164,8 @@
 
   /* ---------- pasek kibica ---------- */
   const line = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const ICON = line('<path d="M4 9v5a1 1 0 001 1h3l9 4.5v-16L8 8H5a1 1 0 00-1 1z"/><path d="M20.5 9.5a3.6 3.6 0 010 4.6M8.5 15l1.2 4.6h2.6L11 15.9"/>');
+  const ICON = line('<path d="M6 21V3.5M6 4.5l13 4.6L6 13.8"/>'); // chorągiewka: kibicowanie
+  const SMILE = line('<circle cx="12" cy="12" r="9"/><path d="M8 14.2a4.8 4.8 0 008 0M9 9.4h.01M15 9.4h.01"/>'); // buźka: reakcje
   const SOUND = on => line(`<path d="M11 5L6 9H3v6h3l5 4z"/>${on ? '<path d="M15.5 8.5a5 5 0 010 7M18.6 5.4a9 9 0 010 13.2"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'}`);
   const PEN = line('<path d="M4 20h4L19 9l-4-4L4 16z"/>');
   let open = false, openedAt = 0, key = '';
@@ -194,7 +195,7 @@
       : `${open ? `<div class="fan-bar__row" role="group" aria-label="Reakcje">${KINDS.map((x, i) => `<button type="button" data-fan-kind="${i}" aria-label="${LABELS[i]}">${x}</button>`).join('')}</div>` : ''}
         <div class="fan-bar__foot">
           <button type="button" class="fan-bar__side" data-fan="sound" aria-pressed="${soundOn()}" aria-label="Dźwięki meczu: ${soundOn() ? 'włączone' : 'wyłączone'}">${SOUND(soundOn())}</button>
-          <button type="button" class="fan-bar__main" data-fan="open" aria-expanded="${open}">${ICON}<span>Zareaguj</span></button>
+          <button type="button" class="fan-bar__main" data-fan="open" aria-expanded="${open}">${SMILE}<span>Zareaguj</span></button>
           ${named && !tv ? `<button type="button" class="fan-bar__side" data-fan="name" aria-label="Twój podpis: ${escAttr(myName() || 'brak')}">${PEN}</button>` : ''}
         </div>`;
   }
