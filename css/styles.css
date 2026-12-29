@@ -10645,7 +10645,7 @@ html:is(.land, .screen) #app .set-live .set-play__tools { grid-row: 7; width: 10
   html:is(.land, .screen) #app .set-live .set-play__side { flex-direction: column; justify-content: space-evenly; gap: 0; padding: 26px 12px 10px; }
   html:is(.land, .screen) #app .set-live .set-play__side-head { width: 100%; }
   html:is(.land, .screen) #app .set-live .set-play__score-row { position: relative; }
-  html:is(.land, .screen) #app .set-live .set-play__pt-btn { position: absolute; left: calc(100% + 20px); top: 50%; margin-top: calc(var(--pl) / -2); }
+  html:is(.land, .screen) #app .set-live .set-play__pm { position: absolute; left: calc(100% + 20px); top: 50%; transform: translateY(-50%); }
 }
 
 /* v455: pilot z opaski */
@@ -10958,7 +10958,7 @@ html.screen #app .set-live .serve-big__icon { width: 74%; height: 74%; object-fi
   html.screen #app .set-live .set-play__avatar-row { grid-area: 1 / 1; }
   html.screen #app .set-live .set-play__side-name { grid-area: 2 / 1; min-height: 0; }
   html.screen #app .set-live .set-play__field { grid-area: 1 / 2; }
-  html.screen #app .set-live .set-play__pt-btn { grid-area: 1 / 3; }
+  html.screen #app .set-live .set-play__pm { grid-area: 1 / 3; }
   html.screen #app .set-live .serve-big { grid-area: 2 / 2; }
   html.screen #app .set-live .set-play__side-name { align-self: start; }
   html.screen #app .set-live__in { --sc: min(29cqh, 13cqw); --ph: min(35cqh, 16cqw); }
@@ -11339,7 +11339,7 @@ html.screen #app .set-live .set-play__caret { width: clamp(20px, 3.6cqmin, 36px)
   html.screen #app .set-live--long .set-play__side-name { font-size: min(8cqh, 4cqw); }
   html.screen #app .set-live .set-play__field { grid-area: 2 / 2; }
   html.screen #app .set-live .set-play__input { width: 1.4em; height: 1.02em; }
-  html.screen #app .set-live .set-play__pt-btn { grid-area: 2 / 3; position: static; margin: 0; }
+  html.screen #app .set-live .set-play__pm { grid-area: 2 / 3; position: static; transform: none; }
   html.screen #app .set-live .serve-big { grid-area: 2 / 1; position: static; margin: 0; --sh: min(14cqh, 8.5cqw); }
   html.screen #app .set-live .court-chip-live { font-size: clamp(.95rem, 2.9cqh, 1.9rem); }
   html.screen #app .set-live .court-chip-live svg { width: 1.15em; height: 1.15em; }
@@ -11699,7 +11699,7 @@ html.screen .match-hero__status .live-badge { gap: .5em; }
 /* set: bez zdjęć, za to duże nazwy i punkty */
 html.screen #app .set-live .set-play__avatar-row { display: none; }
 @container setlive (min-aspect-ratio: 1 / 1) and (min-height: 431px) {
-  html.screen #app .set-live__in.set-live__in { --sc: min(35cqh, 18.5cqw); }
+  html.screen #app .set-live__in.set-live__in { --sc: min(35cqh, 17.6cqw); }
   html.screen #app .set-live .set-play__side-name.set-play__side-name { font-weight: 700; text-align: center; font-size: min(15cqh, 8cqw); }
   html.screen #app .set-live--doubles .set-play__side-name.set-play__side-name { font-size: min(12cqh, 6cqw); }
   html.screen #app .set-live--long .set-play__side-name.set-play__side-name { font-size: min(10cqh, 5.2cqw); }
@@ -11758,3 +11758,38 @@ html.court-swapped .score-pick__tile[data-side="A"] { order: 1; }
 @media (min-width: 1700px) and (min-height: 900px) { html.screen .score-pick__sheet { zoom: 2; max-height: calc(calc(100dvh / var(--z, 1)) / 2 - 12px); } }
 .set-play__tool b { font-weight: inherit; }
 @container setsum (min-aspect-ratio: 1 / 1) and (max-height: 430px) { html.screen .set-detail-glass .set-detail-face .set-detail-face__score.match-board__score--xl { font-size: min(32cqh, 15cqw); } }
+
+/* v509: mały szary minus pod plusem (zabiera punkt tej stronie) */
+.set-play__pm { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.set-play__minus { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: rgba(255, 255, 255, .05); color: var(--text-secondary); cursor: pointer; touch-action: manipulation; }
+.set-play__minus::before { content: ''; position: absolute; inset: -3px -8px -10px; } /* większe pole dotyku, ale nie w stronę plusa */
+.set-play__minus svg { width: 56%; height: 56%; }
+.set-play__minus:active { background: rgba(255, 255, 255, .16); }
+.set-play__minus:disabled { opacity: .35; }
+html:is(.land, .screen) #app .set-live .set-play__pm { gap: calc(var(--pl) * .18); }
+html:is(.land, .screen) #app .set-live .set-play__minus { width: calc(var(--pl) * .62); height: calc(var(--pl) * .62); }
+/* ekran zewnętrzny: lotka po lewej przy dolnej krawędzi punktów, jej środek dokładnie między plusem a minusem (2 x minus + odstęp = lotka) */
+@container setlive (min-aspect-ratio: 1 / 1) {
+  html.screen #app .set-live__in.set-live__in { --sq: min(16cqh, 9.2cqw); --pl: calc(var(--sq) * .72); }
+  html.screen #app .set-live .set-play__side.set-play__side { display: grid; grid-template: auto auto / minmax(0, 1fr) auto minmax(0, 1fr); align-content: space-evenly; align-items: center; justify-items: center; gap: 2cqh 0; padding: 4px 14px 1.4cqh; }
+  html.screen #app .set-live .set-play__side-head { display: flex; grid-area: 1 / 1 / 2 / 4; flex-direction: row; justify-content: center; width: 100%; max-width: 100%; }
+  html.screen #app .set-live .set-play__score-row { display: contents; }
+  html.screen #app .set-live .set-play__field { grid-area: 2 / 2; }
+  html.screen #app .set-live .set-play__input { width: 1.28em; height: 1.02em; }
+  html.screen #app .set-live .set-play__pm { grid-area: 2 / 3; position: static; transform: none; align-self: end; gap: calc(var(--sq) * .14); }
+  html.screen #app .set-live .set-play__minus { width: calc(var(--sq) * .43); height: calc(var(--sq) * .43); }
+  html.screen #app .set-live .serve-big { grid-area: 2 / 1; position: static; margin: 0; align-self: end; justify-self: start; --sh: var(--sq); }
+}
+@container setlive (min-aspect-ratio: 1 / 1) and (max-height: 430px) {
+  html.screen #app .set-live__in.set-live__in { --sc: min(33cqh, 16cqw); --sq: min(19cqh, 8.6cqw); }
+  html.screen #app .set-live .set-play__side-name.set-play__side-name { -webkit-line-clamp: 1; line-clamp: 1; font-size: min(12cqh, 5.4cqw); }
+}
+/* w pionie pod punktami: po lewej lotka, po prawej plus z minusem */
+@container setlive (max-aspect-ratio: 999 / 1000) {
+  html.screen #app .set-live__in.set-live__in { --sq: min(9cqh, 15cqw); --pl: calc(var(--sq) * .78); }
+  html.screen #app .set-live .set-play__side-head { padding-bottom: 0; }
+  html.screen #app .set-live .set-play__score-row { display: grid; grid-template: auto auto / 1fr 1fr; justify-items: center; align-items: center; gap: 2.4cqh 0; width: 100%; }
+  html.screen #app .set-live .set-play__field { grid-area: 1 / 1 / 2 / 3; }
+  html.screen #app .set-live .serve-big { grid-area: 2 / 1; position: static; margin: 0; --sh: var(--sq); }
+  html.screen #app .set-live .set-play__pm { grid-area: 2 / 2; position: static; transform: none; }
+}

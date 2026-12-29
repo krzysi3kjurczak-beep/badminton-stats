@@ -468,7 +468,7 @@ const SFX_BY_ACTION = {
   'notif-list-clear': 'sweep', 'admin-bugs-clear': 'sweep', 'score-pick-clear': 'sweep',
   'clear-match-filters': 'sweep', 'clear-h2h-selection': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep',
   'notif-list-select-delete': 'crumple', 'admin-bugs-delete': 'crumple',
-  'score-a-plus': 'point', 'score-b-plus': 'point', 'live-undo-point': 'undo', 'score-undo': 'undo',
+  'score-a-plus': 'point', 'score-b-plus': 'point', 'live-undo-point': 'undo', 'score-undo': 'undo', 'score-minus': 'undo',
   'send-bug-report': 'send', 'personal-done': 'none', 'personal-close-picker': 'none', 'court-save': 'none', 'court-extend': 'none', 'notif-list-read-all': 'envelope', 'notif-list-mark-read': 'envelope',
   'notif-list-mark-unread': 'envelope', 'mark-all-notifications-read': 'envelope', 'match-list-select-link': 'none',
   // v428: kostka przy każdym losowaniu
@@ -14017,6 +14017,8 @@ function updateServeMark(m) {
   });
 }
 
+const MINUS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>';
+
 function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = false } = {}) {
   const meta = getTeamMeta(m, side);
   const ids = side === 'A' ? m.teamA : m.teamB;
@@ -14025,7 +14027,8 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
   const isServer = getLiveServer(m) === side;
   const scoreReadonly = readonly;
   const plusBtn = plusAction && !scoreReadonly
-    ? `<button class="set-play__pt-btn set-play__pt-btn--sm" data-action="${plusAction}" type="button" aria-label="Dodaj punkt — ${name}">+</button>`
+    ? `<div class="set-play__pm"><button class="set-play__pt-btn set-play__pt-btn--sm" data-action="${plusAction}" type="button" aria-label="Dodaj punkt — ${name}">+</button>
+          <button class="set-play__minus" data-action="score-minus" data-side="${side}" type="button" aria-label="Odejmij punkt — ${name}"${score ? '' : ' disabled'}>${MINUS_ICON}</button></div>`
     : '';
   const shuttle = isServer ? SERVE_MARK() : '';
   // v472: na drugim ekranie duża lotka ma stałe miejsce po obu stronach (widać ją tylko przy serwującym), więc nic nie skacze
@@ -16066,10 +16069,11 @@ function recordLivePoint(m, row, side, delta, before) {
     row.pts += side;
     row.ptt.push(Math.max(0, Math.round((Date.now() - row.pt0) / 100)));
   } else if (delta < 0 && typeof row.pts === 'string') {
-    if (row.pts.endsWith(side)) {
-      row.pts = row.pts.slice(0, -1);
-      row.ptt.pop();
-      if (row.srvAt) delete row.srvAt[row.pts.length];
+    const i = row.pts.lastIndexOf(side); // v509: minus przy stronie zabiera jej ostatni punkt, także gdy potem punktowali rywale
+    if (i >= 0) {
+      row.pts = row.pts.slice(0, i) + row.pts.slice(i + 1);
+      row.ptt.splice(i, 1);
+      if (row.srvAt) row.srvAt = Object.fromEntries(Object.entries(row.srvAt).filter(([k]) => Number(k) !== i).map(([k, v]) => [Number(k) > i ? Number(k) - 1 : k, v]));
     } else {
       row.pbpBad = true;
     }
@@ -17506,6 +17510,7 @@ function updateSetPlayDOM(m, opts = {}) {
   syncCourtSwap();
   updateLiveScoresDOM(m);
   updateServeMark(m);
+  document.querySelectorAll('.set-play__minus').forEach(b => { b.disabled = !(b.dataset.side === 'A' ? ls.scoreA : ls.scoreB); });
   document.querySelectorAll('[data-shuttle-tag]').forEach(el => { el.outerHTML = renderSetShuttleTag(m, el.dataset.shuttleTag); });
   updateSetPlayClock(m);
   const clockWrap = document.querySelector('.set-play__clock-wrap');
@@ -29341,6 +29346,13 @@ async function onContentClick(e) {
     if (!m || !requireMatchScore(m) || isRepeatedPoint(m, 'B')) return;
     adjustLiveScore(m, 'B', 1);
     showLiveUndoChip(m, 'B');
+    return;
+  }
+  if (e.target.closest('[data-action="score-minus"]')) {
+    const m = matches.find(x => x.id === openMatchId), side = e.target.closest('[data-action="score-minus"]').dataset.side;
+    if (!m?.liveSet || !(side === 'A' ? m.liveSet.scoreA : m.liveSet.scoreB) || !requireMatchScore(m) || isRepeatedPoint(m, 'undo')) return;
+    adjustLiveScore(m, side, -1);
+    window.BadmintonSounds?.vibrate(12);
     return;
   }
   if (e.target.closest('[data-action="score-undo"]')) {
