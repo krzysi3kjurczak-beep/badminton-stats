@@ -11672,8 +11672,8 @@ html.screen .match-hero__warm strong { font-size: clamp(1.2rem, calc(6vmin / var
 html:not(.land):not(.screen) .new-match-layer { background: var(--bg-base); }
 html:not(.land):not(.screen) .new-match-layer .rotation-bar { margin-bottom: -10px; }
 /* v505: zmiana stron (kolejność na ekranie, wspólna dla wszystkich urządzeń) */
-html.court-swapped .set-play__live-score > .set-play__side--b, html.court-swapped .match-hero__teams > .match-board__side--b, html.court-swapped .serve-picker__choices > [data-side="B"], html.court-swapped .set-detail-face > .set-detail-face__side--b, html.court-swapped .match-page .set-row > .set-row__score-side--b { order: -1; }
-html.court-swapped .set-detail-face > .set-detail-face__side--a, html.court-swapped .match-page .set-row > .set-row__score-side--a, html.court-swapped .match-hero--fanwarm .match-hero__teams > .match-board__side--a { order: 1; }
+html.court-swapped .set-play__live-score > .set-play__side--b, html.screen.court-swapped .match-hero__teams > .match-board__side--b, html.court-swapped .serve-picker__choices > [data-side="B"], html.court-swapped .set-detail-face > .set-detail-face__side--b, html.screen.court-swapped .match-page .set-row > .set-row__score-side--b { order: -1; }
+html.court-swapped .set-detail-face > .set-detail-face__side--a, html.screen.court-swapped .match-page .set-row > .set-row__score-side--a, html.screen.court-swapped .match-hero--fanwarm .match-hero__teams > .match-board__side--a { order: 1; }
 html.court-swapped .set-detail-face > .set-detail-face__score { display: flex; flex-direction: row-reverse; justify-content: center; }
 .court-swap { position: absolute; z-index: 4; display: grid; place-items: center; width: 34px; height: 34px; margin: -17px 0 0 -17px; padding: 0; border: 0; background: none; color: var(--text-primary); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .court-swap::before { content: ''; position: absolute; inset: -5px; } /* większe pole dotyku */
@@ -11683,7 +11683,6 @@ html.court-swapped .set-detail-face > .set-detail-face__score { display: flex; f
 .set-play__live-score, .match-hero__teams, .set-detail-face { position: relative; }
 .court-swap--set { left: 50%; top: 64%; }
 html.land:not(.screen) .court-swap--set { top: 20%; }
-.court-swap--hero { left: 74%; top: 50%; } .court-swap--hero svg { transform: rotate(90deg); }
 .court-swap--detail { left: 50%; top: calc(var(--sd) + 26px); }
 /* ekran zewnętrzny: duże strzałki na kresce, zawsze w tym samym punkcie */
 .court-swap--screen { --cs: clamp(48px, calc(9.5vmin / var(--z, 1)), 130px); position: fixed; z-index: 206; left: 50%; top: 61%; width: var(--cs); height: var(--cs); margin: calc(var(--cs) / -2) 0 0 calc(var(--cs) / -2); }

@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v505 (28.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v505`; `index.html` → `APP_CACHE_VER = '505'` |
-| **Skrypty** | `js/app.js?v=505`, `js/cloud.js?v=505`, `js/push.js?v=505`, `css/styles.css?v=505`, `css/desk.css?v=505`, `js/desk.js?v=505`, `js/logo.js?v=505` |
+| **Ostatni push** | v506 (28.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v506`; `index.html` → `APP_CACHE_VER = '506'` |
+| **Skrypty** | `js/app.js?v=506`, `js/cloud.js?v=506`, `js/push.js?v=506`, `css/styles.css?v=506`, `css/desk.css?v=506`, `js/desk.js?v=506`, `js/logo.js?v=506` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -934,6 +934,7 @@ matchSeriesExpanded: Set<seriesId>
 | v503 | „Zmień składy” po wyczyszczeniu: wpisani zawodnicy znikają z listy, aż skład ma cztery osoby; dopiero wtedy do zamiany są wszyscy (`renderRotationSwapGrid`). Miotełka i strzałki są na pływającym pasku razem z „Gramy!” (`.rotation-bar`). |
 | v504 | Pod formularzami (`.new-match-layer`) w pionie jest pełne tło, więc nie wystają spod nich guziki meczu; pasek składów bez ciemnej obwódki. |
 | v505 | **Zmiana stron:** strzałki na środku kreski na ekranie zewnętrznym (`#screen-swap`, zawsze w tym samym punkcie) i małe w telefonie każdego, kto może wpisywać punkty (`courtSwapButton`). Wspólne dla wszystkich urządzeń i kibiców: `match.courtSwap {on, at}` (kanał na żywo + chmura, łączone po własnym `at`), klasa `html.court-swapped`, `syncCourtSwap` z płynnym przejazdem. To tylko kolejność na ekranie; A/B, wynik i statystyki bez zmian. Po meczu widok wraca do A po lewej. |
+| v506 | Zmiana stron tylko tam, gdzie drużyny są obok siebie: w telefonie w secie i po secie, na ekranie zewnętrznym wszędzie. Lista jedna pod drugą na stronie meczu (i kafelki setów pod nią) zostaje w stałej kolejności, bez strzałek. |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |

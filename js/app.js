@@ -14229,7 +14229,6 @@ function renderMatchHero(m, { editableTeams = false, linkPlayers = false } = {})
         ${row('A')}
         ${fanWarm ? `<div class="match-hero__warm" role="status"><strong>Trwa rozgrzewka</strong><small>Set pokaże się tutaj sam</small></div>` : ''}
         ${row('B')}
-        ${finished ? '' : courtSwapButton(m, 'hero')}
       </div>
     </div>`;
 }
