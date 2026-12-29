@@ -4370,7 +4370,7 @@ function buildPersonalDoneDetails(s) {
   return { games, ach };
 }
 
-/** v411: wysłanie „koniec gry” bliskim — przyciskiem albo samo po 15 min, gdy ktoś zapomni. */
+/** v511: „koniec gry” do bliskich wysyła po 10 min serwer (supabase/personal_push.sql, te same klucze); telefon po 15 min tylko w zapasie. */
 const PERSONAL_AUTO_MS = 15 * 60 * 1000;
 let personalSentAt = -1e9; // potwierdzenie własnego kliknięcia nie gra drugi raz
 
@@ -4408,7 +4408,7 @@ function skipPersonalAutoForDeleted(list) {
 function getPersonalAutoDue() {
   const now = Date.now();
   return players.map(p => {
-    if (p.isGuest || !p.personalNotify?.on) return null;
+    if (p.isGuest || !p.personalNotify?.on || p.personalNotify.auto === false) return null;
     const s = getPersonalDoneState(null, p);
     if (!s || !s.lastFinishAt || now - s.lastFinishAt < PERSONAL_AUTO_MS || now - s.lastFinishAt > 6 * 60 * 60 * 1000) return null;
     const skipAt = p.personalAutoSkipAt || 0;
@@ -4436,6 +4436,58 @@ function localIsoDate(d = new Date()) {
 function joinPolishList(names) {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} i ${names[names.length - 1]}` : (names[0] || '');
 }
+
+/** v511: 5 minut po grze pytanie w centrum powiadomień. Nic nie zapisuje: znika samo, gdy wiadomość wyjdzie (w jego miejscu jest wtedy „wysłane”). */
+const PERSONAL_ASK_MS = 5 * 60 * 1000;
+function getPersonalAsk() {
+  const me = getCurrentPlayer();
+  if (!me || !me.personalNotify?.on || !hasAuthAccount() || getSessionRole() !== 'player' || window.BadmintonScreen?.active()) return null;
+  const s = getPersonalDoneState(null, me), ago = s?.lastFinishAt ? Date.now() - s.lastFinishAt : 0;
+  if (!s || ago < PERSONAL_ASK_MS || ago > 6 * 60 * 60 * 1000) return null;
+  const skipAt = me.personalAutoSkipAt || 0;
+  if (skipAt && !matches.some(x => s.freshIds.includes(Number(x.id)) && (x.createdAt || 0) > skipAt)) return null;
+  return s;
+}
+function renderPersonalAsk() {
+  const s = getPersonalAsk();
+  if (!s) return '';
+  const who = s.tos.length === 1 ? s.tos[0].displayName : 'bliskich';
+  return `<div class="notif-center__item notif-center__item--personal personal-ask" id="personal-ask">
+        <span class="notif-center__item-icon">${HEART_ICON}</span>
+        <span class="notif-center__item-body">
+          <span class="notif-center__item-title">Koniec gry. Powiadomić: ${escAttr(who)}?</span>
+          <span class="notif-center__item-text">${escAttr(personalDaySummary(s).replace(/^\p{Ll}/u, x => x.toUpperCase()))}.${getCurrentPlayer().personalNotify.auto === false ? '' : ' Jeśli nic nie wybierzesz, wyślemy to za chwilę.'}</span>
+          <span class="notif-kin"><button type="button" class="notif-kin__btn notif-kin__btn--yes" data-action="personal-ask-yes">Wyślij</button><button type="button" class="notif-kin__btn" data-action="personal-ask-no">Nie wysyłaj</button></span>
+        </span>
+        <span class="notif-center__dot" aria-label="Nowe"></span></div>`;
+}
+document.addEventListener('click', e => {
+  const act = e.target.closest?.('[data-action="personal-ask-yes"], [data-action="personal-ask-no"], [data-action="toggle-personal-auto"]')?.dataset.action;
+  if (!act) return;
+  if (act === 'toggle-personal-auto') { setPersonalNotify({ auto: getCurrentPlayer()?.personalNotify?.auto === false }); return; }
+  const s = getPersonalAsk(), me = getCurrentPlayer();
+  if (s && act === 'personal-ask-yes') {
+    const m = matches.find(x => Number(x.id) === Number(s.lastId));
+    personalSentAt = performance.now();
+    sfx(s.lost > s.won ? 'sadSent' : 'love');
+    if (m) sendPersonalDone(m, s);
+    showToast('Wysłano', 'success');
+  } else if (s && me) {
+    me.personalAutoSkipAt = Date.now();
+    touchPlayerUpdated(me);
+    saveState({ immediatePush: true });
+    showToast('Nic nie wyślemy', 'info');
+  }
+  refreshNotifCenterUi();
+});
+let personalAskShown = '';
+setInterval(() => { // pytanie pojawia się i znika samo, także przy otwartym centrum
+  if (document.hidden || typeof matches === 'undefined' || !userSession.loggedIn) return;
+  const key = String(getPersonalAsk()?.lastId || '');
+  if (key === personalAskShown) return;
+  personalAskShown = key;
+  refreshNotifCenterUi();
+}, 5000);
 
 function renderPersonalDoneButton(m) {
   if (window.BadmintonScreen?.active()) return ''; // v456: na wspólnym ekranie nie wiadomo, czyi to bliscy
@@ -4665,7 +4717,7 @@ function getPersonalNotificationCopy(n) {
     .replace('{wie}', (meta.to || []).length > 1 ? 'wiedzą' : 'wie')
     .replace('{k}', meta.more ? `${female ? 'grałaś' : 'grałeś'} jeszcze dalej` : 'na dziś koniec gry')
     .replace('{a}', a ? `${a.icon} ${a.title}` : 'nową odznakę')
-    .replace('{auto}', meta.auto ? ' Wysłano automatycznie po 15 min.' : '');
+    .replace('{auto}', meta.auto ? ' Wysłano automatycznie.' : '');
   if (n.type === 'personal_reaction') {
     const [title, pool] = PERSONAL_REACTION_TEXTS[meta.r] || PERSONAL_REACTION_TEXTS.heart;
     const body = fill(pool[(meta.v || 0) % pool.length]);
@@ -4869,6 +4921,7 @@ function renderPersonalNotifySection() {
           ${cfg.on ? `
           <p class="personal-notify__label">${chosen.length ? 'Powiadomienia dostają' : 'Kto ma dostawać powiadomienia?'}</p>
           <div class="personal-notify__grid">${chosen.map(tile).join('')}${add}</div>
+          <div class="personal-notify__auto"><span><strong>Wysyłaj samo po 10 minutach</strong><small>${cfg.auto === false ? 'Teraz tylko zapytamy Cię w powiadomieniach.' : 'Po ostatnim meczu albo całej serii, nawet gdy nie masz przy sobie telefonu.'}</small></span>${renderUiSwitch({ on: cfg.auto !== false, action: 'toggle-personal-auto', label: 'Wysyłaj samo po 10 minutach' })}</div>
           <button type="button" class="personal-notify__share" data-action="personal-share-app">Tej osoby nie ma na liście? Wyślij jej <span class="personal-notify__link">link</span>. Gdy założy konto, zapytamy, czy ją dodać.</button>` : ''}
           ${muted.map(p => `<p class="personal-notify__label personal-notify__label--muted">Nie dostajesz powiadomień od: ${escAttr(p.displayName)} <button type="button" data-action="kin-mute" data-from="${p.id}" data-muted="1">Włącz</button></p>`).join('')}
         </div>`;
@@ -6051,6 +6104,7 @@ function renderNotifListSelectActions() {
 function renderNotifCenterPanel() {
   const items = getPlanNotificationsForInbox();
   const unread = getUnreadPlanNotifications().length;
+  const ask = notifListSelectMode ? '' : renderPersonalAsk();
   const listHtml = items.length
     ? items.map(n => {
       const copy = getPlanNotificationCopy(n);
@@ -6071,7 +6125,7 @@ function renderNotifCenterPanel() {
         ${read || notifListSelectMode ? '' : '<span class="notif-center__dot" aria-label="Nowe"></span>'}
       </button>`;
     }).join('')
-    : '<p class="match-detail__empty notif-center__empty">Brak powiadomień</p>';
+    : ask ? '' : '<p class="match-detail__empty notif-center__empty">Brak powiadomień</p>';
   const bar = !items.length ? '' : notifListSelectMode ? renderNotifListSelectBar() : `
       <div class="notif-center-panel__bar">
         <span class="notif-center-panel__count">${unread ? `${unread} ${plCountLabel(unread, { one: 'nowe', few: 'nowe', many: 'nowych' })}` : 'Wszystkie przeczytane'}</span>
@@ -6090,7 +6144,7 @@ function renderNotifCenterPanel() {
         </div>
       </div>
       ${bar}
-      <div class="notif-center-panel__list">${listHtml}</div>
+      <div class="notif-center-panel__list">${ask}${listHtml}</div>
       ${notifListSelectMode && items.length ? renderNotifListSelectActions() : ''}
     </div>`;
 }
@@ -6258,7 +6312,7 @@ function updateHeaderNotifBtn() {
     return;
   }
   notifCenterBtn.classList.toggle('top-bar__notif-btn--active', notifCenterOpen);
-  const unread = getUnreadPlanNotifications().length;
+  const unread = getUnreadPlanNotifications().length + (getPersonalAsk() ? 1 : 0);
   if (notifCenterBadge) {
     if (unread > 0) {
       notifCenterBadge.hidden = false;

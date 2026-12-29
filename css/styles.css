@@ -11844,3 +11844,11 @@ html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__sh
 }
 html:not(.screen) #app .set-live--doubles .nm-br { display: inline; }
 html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__side-name.set-play__side-name { display: block; }
+/* v511: powiadomienia osobiste */
+.personal-notify__auto { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 12px 0; padding-top: 12px; border-top: 1px solid var(--personal-border); }
+.personal-notify__auto strong { display: block; font-size: .9rem; }
+.personal-notify__auto small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: .78rem; line-height: 1.35; }
+.personal-notify__auto .ui-switch { flex: none; }
+.personal-ask { cursor: default; }
+.personal-ask .notif-kin__btn:not(.notif-kin__btn--yes) { background: none; color: var(--text-primary); }
+.personal-ask .notif-kin__btn { font-family: inherit; min-height: 40px; padding: 0 16px; }

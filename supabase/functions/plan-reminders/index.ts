@@ -102,6 +102,30 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     );
 
+    // v511: kolejka wiadomości „koniec gry” do bliskich. Układa ją baza (personal_tick), a z zewnątrz nic do niej nie wejdzie.
+    const input = await req.json().catch(() => ({}));
+    if (input?.outbox === true) {
+      const { data: queue, error: queueErr } = await sb.from("push_outbox").delete().gt("id", 0).select("player_id, title, body, data");
+      if (queueErr) throw new Error(queueErr.message);
+      let delivered = 0;
+      if (queue?.length) {
+        const { data: subsRow } = await sb.from("league_state").select("subs:payload->pushSubscriptions").eq("league_id", leagueId).maybeSingle();
+        const subsMap = (subsRow?.subs || {}) as Record<string, unknown>;
+        for (const item of queue) {
+          const message = JSON.stringify({ title: item.title, body: item.body, data: item.data });
+          await Promise.all(collectSubs(subsMap, [Number(item.player_id)]).map(async (sub) => {
+            try {
+              await webpush.sendNotification(sub, message);
+              delivered += 1;
+            } catch (_) {}
+          }));
+        }
+      }
+      return new Response(JSON.stringify({ sent: delivered, queued: queue?.length || 0 }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     // v438: najpierw same plany (kilka kB). Całą ligę czytamy tylko wtedy, gdy zbliża się jakaś gra — zadanie działa co 15 minut.
     const { data: quick, error: quickErr } = await sb
       .from("league_state")
