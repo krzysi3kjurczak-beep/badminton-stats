@@ -11859,3 +11859,18 @@ html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__
 .personal-notify__chev svg { transition: transform .2s ease; }
 .personal-notify--open .personal-notify__chev svg { transform: rotate(180deg); }
 .personal-notify__body[inert] { opacity: .45; }
+/* v512: szukanie drużyn */
+.team-find { margin: 0 0 14px; }
+.team-find__field { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg-surface); color: var(--text-secondary); }
+.team-find__field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+#app .team-find__field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; box-shadow: none; background: none; color: var(--text-primary); font: inherit; font-size: 1rem; }
+.team-find__people { display: flex; gap: 4px; margin: 10px -16px 0; padding: 4px 16px; overflow-x: auto; scrollbar-width: none; }
+.team-find__people::-webkit-scrollbar { display: none; }
+.team-find__who { flex: 0 0 68px; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 7px 3px; border: 1.5px solid transparent; border-radius: 14px; background: none; color: var(--text-secondary); font: inherit; font-size: .74rem; cursor: pointer; }
+.team-find__who > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-find__who--on { border-color: var(--accent); background: var(--accent-dim); color: var(--text-primary); font-weight: 600; }
+.team-find__who--far { opacity: .35; }
+.team-find__info { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-secondary); font-size: .88rem; }
+.team-find__info:not(:empty) { min-height: 44px; margin-top: 4px; }
+.team-find__info button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.players-page--form-open .team-find { display: none; }

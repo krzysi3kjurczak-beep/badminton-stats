@@ -16488,13 +16488,79 @@ function renderTeamCardButton(t, teamWins) {
     </button>`;
 }
 
+/* v512: szukanie drużyn: pole (nazwa albo imię) i rząd zawodników. Jedna osoba = jej drużyny, dwie = ich wspólna. */
+const TEAM_SEARCH_MIN = 7; // przy kilku drużynach szukanie tylko by zawadzało
+let teamSearch = { q: '', ids: [] };
+function getFoundTeams() {
+  if (teams.length < TEAM_SEARCH_MIN) return teams;
+  const words = normalizeSearchText(teamSearch.q).split(/[\s&,]+/).filter(Boolean);
+  const ids = teamSearch.ids.filter(id => getPlayer(id));
+  return teams.filter(t => {
+    if (!ids.every(id => (t.playerIds || []).some(x => Number(x) === id))) return false;
+    if (!words.length) return true;
+    const hay = normalizeSearchText([t.name || '', ...(t.playerIds || []).map(id => getPlayerName(id))].join(' ')).split(/[\s&,]+/);
+    return words.every(w => hay.some(h => h.startsWith(w) || (w.length > 2 && h.includes(w))));
+  });
+}
+function renderTeamSearchPeople() {
+  const count = new Map();
+  teams.forEach(t => (t.playerIds || []).forEach(id => count.set(Number(id), (count.get(Number(id)) || 0) + 1)));
+  const me = Number(userSession.playerId);
+  const list = [...count.keys()].map(getPlayer).filter(Boolean)
+    .sort((a, b) => (Number(b.id) === me) - (Number(a.id) === me) || count.get(Number(b.id)) - count.get(Number(a.id)) || a.displayName.localeCompare(b.displayName, 'pl'));
+  const on = new Set(teamSearch.ids);
+  // po wybraniu jednej osoby przygaszeni są ci, z którymi nie ma drużyny
+  const near = teamSearch.ids.length === 1 ? new Set(teams.filter(t => (t.playerIds || []).some(x => Number(x) === teamSearch.ids[0])).flatMap(t => t.playerIds.map(Number))) : null;
+  return list.map(p => `<button type="button" class="team-find__who${on.has(Number(p.id)) ? ' team-find__who--on' : near && !near.has(Number(p.id)) ? ' team-find__who--far' : ''}" data-action="team-find-player" data-player-id="${p.id}" aria-pressed="${on.has(Number(p.id))}">${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span>${escAttr(p.displayName)}</span></button>`).join('');
+}
+function renderTeamFindInfo(n) {
+  const active = !!(teamSearch.q.trim() || teamSearch.ids.length);
+  return active ? `<span>${n ? `${n} ${plCountLabel(n, { one: 'drużyna', few: 'drużyny', many: 'drużyn' })}` : 'Nie ma takiej drużyny'}</span><button type="button" data-action="team-find-clear">${BROOM_ICON}<span>Pokaż wszystkie</span></button>` : '';
+}
+function renderTeamSearch(n) {
+  if (teams.length < TEAM_SEARCH_MIN) return '';
+  return `<div class="team-find">
+          <label class="team-find__field"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
+            <input id="team-find-input" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="40" placeholder="Szukaj: imię albo nazwa" aria-label="Szukaj drużyny" value="${escAttr(teamSearch.q)}"></label>
+          <div class="team-find__people">${renderTeamSearchPeople()}</div>
+          <div class="team-find__info">${renderTeamFindInfo(n)}</div>
+        </div>`;
+}
+function updateTeamSearchDOM() {
+  softUpdateTeamsTab();
+  const box = document.querySelector('.team-find'), people = box?.querySelector('.team-find__people');
+  if (!box) return;
+  patchContent(people, renderTeamSearchPeople());
+  patchContent(box.querySelector('.team-find__info'), renderTeamFindInfo(getFoundTeams().length));
+}
+document.addEventListener('input', e => {
+  if (e.target.id !== 'team-find-input') return;
+  teamSearch.q = e.target.value;
+  updateTeamSearchDOM();
+});
+document.addEventListener('keydown', e => { if (e.target.id === 'team-find-input' && e.key === 'Enter') e.target.blur(); });
+document.addEventListener('click', e => {
+  const el = e.target.closest?.('[data-action="team-find-player"], [data-action="team-find-clear"]');
+  if (!el) return;
+  if (el.dataset.action === 'team-find-clear') {
+    teamSearch = { q: '', ids: [] };
+    const input = document.getElementById('team-find-input');
+    if (input) input.value = '';
+  } else {
+    const id = Number(el.dataset.playerId);
+    teamSearch.ids = teamSearch.ids.includes(id) ? teamSearch.ids.filter(x => x !== id) : [...teamSearch.ids, id].slice(-2);
+  }
+  updateTeamSearchDOM();
+});
+setInterval(() => { // po wyjściu z zakładki szukanie zaczyna od nowa; po powrocie z drużyny zostaje
+  if ((teamSearch.q || teamSearch.ids.length) && (currentTab !== 'players' || playersRosterTab !== 'teams')) teamSearch = { q: '', ids: [] };
+}, 500);
+
 function softUpdateTeamsTab() {
   const teamWins = computeTeamWins();
   const grid = document.querySelector('.players-page .player-grid');
   if (!grid) return;
-  patchContent(grid, teams.length
-    ? teams.map(t => renderTeamCardButton(t, teamWins)).join('')
-    : '');
+  patchContent(grid, getFoundTeams().map(t => renderTeamCardButton(t, teamWins)).join(''));
 }
 
 function softUpdatePlayersTab() {
@@ -20058,7 +20124,7 @@ function renderPlayers() {
       <div class="players-page${newTeamOpen ? ' players-page--form-open' : ''}">
         ${rosterTabs}
         ${teams.length
-          ? `<div class="player-grid">${teams.map(renderTeamCard).join('')}</div>`
+          ? `${renderTeamSearch(getFoundTeams().length)}<div class="player-grid">${getFoundTeams().map(renderTeamCard).join('')}</div>`
           : '<p class="match-detail__empty">Brak zapisanych drużyn. Dotknij +, aby dodać pierwszą drużynę.</p>'}
         ${newTeamOpen ? renderNewTeamForm() : ''}
       </div>`;
