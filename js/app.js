@@ -473,7 +473,7 @@ function sfx(name, opts) {
 // dźwięki konkretnych akcji; reszta guzików dostaje zwykły „pop”
 const SFX_BY_ACTION = {
   'notif-list-clear': 'sweep', 'admin-bugs-clear': 'sweep', 'score-pick-clear': 'sweep',
-  'clear-match-filters': 'sweep', 'clear-h2h-selection': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep',
+  'clear-match-filters': 'sweep', 'clear-h2h-selection': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep', 'team-find-clear': 'sweep', 'rotation-clear': 'sweep',
   'notif-list-select-delete': 'crumple', 'admin-bugs-delete': 'crumple',
   'score-a-plus': 'point', 'score-b-plus': 'point', 'live-undo-point': 'undo', 'score-undo': 'undo', 'score-minus': 'undo',
   'send-bug-report': 'send', 'personal-done': 'none', 'personal-close-picker': 'none', 'court-save': 'none', 'court-extend': 'none', 'notif-list-read-all': 'envelope', 'notif-list-mark-read': 'envelope',
@@ -11024,7 +11024,7 @@ function fitSetPlaySideNames() {
     let size = parseFloat(getComputedStyle(el).fontSize) || 14;
     const min = 9;
     let guard = 0;
-    while (guard < 24 && size > min && (el.scrollHeight > el.clientHeight + Math.max(2, size * 0.35) || /* v488: ogonki liter to jeszcze nie brak miejsca */ el.scrollWidth > el.clientWidth + 2 || (el.firstElementChild?.scrollWidth || 0) > el.clientWidth + 2)) {
+    while (guard < 40 && size > min && ((el.firstElementChild?.offsetHeight || 0) > el.clientHeight + size * 0.2 /* trzecia linijka się nie mieści */ || el.scrollHeight > el.clientHeight + Math.max(2, size * 0.35) || /* v488: ogonki liter to jeszcze nie brak miejsca */ el.scrollWidth > el.clientWidth + 2 || (el.firstElementChild?.scrollWidth || 0) > el.clientWidth + 2)) {
       size -= Math.max(0.5, size * 0.03);
       el.style.fontSize = `${size}px`;
       guard += 1;
