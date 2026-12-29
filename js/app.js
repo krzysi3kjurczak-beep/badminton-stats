@@ -7763,7 +7763,7 @@ function isDraftToday(draft) {
 }
 
 function getDraftBusyPlayerIds(draft) {
-  if (!isDraftToday(draft)) return new Set();
+  if (!isDraftToday(draft) || draft === newTeamDraft) return new Set();
   const ids = getLiveBusyPlayerIds();
   // v331: przy zmianie składów mecz źródłowy kończy się dopiero po „Rozpocznij mecz” — jego gracze nie są „w grze”
   const src = draft?.rotationSourceId != null ? matches.find(x => x.id === draft.rotationSourceId) : null;
@@ -8074,6 +8074,16 @@ function findTeamByPlayerIds(playerIds) {
   return teams.find(t => samePlayerSet(t.playerIds, playerIds));
 }
 
+/** Automatyczna nazwa (imiona) zajęta przez inną parę, np. po ucięciu długich imion → „Imię & Imię 2”. */
+function freeAutoTeamName(label) {
+  let name = label;
+  for (let n = 2; n < 100 && isTeamNameTaken(name); n += 1) {
+    const suffix = ` ${n}`;
+    name = clampPlayerOrTeamName(label.slice(0, MAX_PLAYER_TEAM_NAME_LEN - suffix.length) + suffix);
+  }
+  return name;
+}
+
 function registerTeam(name, avatarUrl, playerIds) {
   if (!playerIds?.length || playerIds.some(id => !id || id < 0)) return null;
   const byPlayers = findTeamByPlayerIds(playerIds);
@@ -8088,16 +8098,8 @@ function registerTeam(name, avatarUrl, playerIds) {
     if (avatarUrl && !byName.avatarUrl) byName.avatarUrl = avatarUrl;
     return byName.id;
   }
-  let finalName = clamped;
-  if (isTeamNameTaken(finalName)) {
-    if (name.trim()) return null;
-    // automatyczna nazwa (imiona) zajęta przez inną parę → „Imię & Imię 2”
-    for (let n = 2; n < 100 && isTeamNameTaken(finalName); n += 1) {
-      const suffix = ` ${n}`;
-      finalName = clampPlayerOrTeamName(clamped.slice(0, MAX_PLAYER_TEAM_NAME_LEN - suffix.length) + suffix);
-    }
-    if (isTeamNameTaken(finalName)) return null;
-  }
+  const finalName = name.trim() ? clamped : freeAutoTeamName(clamped);
+  if (isTeamNameTaken(finalName)) return null;
   const id = nextTeamId();
   teams.push({ id, name: finalName, avatarUrl: avatarUrl || null, playerIds: [...playerIds] });
   return id;
@@ -19621,6 +19623,8 @@ function updateNewTeamFormDOM() {
     const guestSlot = newTeamDraft.guestSlot;
     const openSlot = newTeamDraft.openPlayerPickerSlot;
     patchContent(formEl, renderNewTeamFormBody(newTeamDraft));
+    const save = document.querySelector('.new-team-form__save');
+    if (save) save.disabled = !!getDraftExistingTeam(newTeamDraft);
     if (guestSlot) {
       const input = formEl.querySelector(`[data-team-guest-slot="${guestSlot}"]`);
       if (input) input.focus();
@@ -19698,8 +19702,30 @@ function renderNewTeamFormBody(draft) {
     </div>
     <p class="section-label section-label--muted">Skład drużyny</p>
     ${renderNewTeamPlayerSlot(draft, 'p1', 'Zawodnik 1')}
-    ${renderNewTeamPlayerSlot(draft, 'p2', 'Zawodnik 2')}`;
+    ${renderNewTeamPlayerSlot(draft, 'p2', 'Zawodnik 2')}
+    ${renderNewTeamExisting(draft)}`;
 }
+
+/** v512: od razu po wybraniu osób widać, że taka drużyna już jest (wcześniej dopiero po „Zapisz”). */
+function getDraftExistingTeam(draft) {
+  const ids = draft ? resolveTeamDraftPlayerIds(draft) : [];
+  return ids.length === 2 && ids[0] !== ids[1] ? findTeamByPlayerIds(ids) : null;
+}
+function renderNewTeamExisting(draft) {
+  const t = getDraftExistingTeam(draft);
+  return t ? `<div class="team-exists" role="status"><span><strong>Taka drużyna już jest</strong><small>${escAttr(t.name)}</small></span><button type="button" class="btn btn--secondary" data-action="new-team-open-existing" data-team-id="${t.id}">Otwórz</button></div>` : '';
+}
+document.addEventListener('click', e => {
+  const btn = e.target.closest?.('[data-action="new-team-open-existing"]');
+  if (!btn) return;
+  const guests = newTeamDraft?.provisionalGuestIds;
+  newTeamOpen = false;
+  newTeamDraft = null;
+  if (guests?.length) { cleanupProvisionalGuests(guests); saveState(); }
+  openTeamId = Number(btn.dataset.teamId);
+  playersRosterTab = 'teams';
+  render();
+});
 
 function renderNewTeamForm() {
   const draft = newTeamDraft || newTeamDefault();
@@ -19711,7 +19737,7 @@ function renderNewTeamForm() {
           <button class="match-info-glass__close" data-action="close-new-team" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <h2 class="new-match__title">Nowa drużyna</h2>
           <div id="new-team-form-body">${renderNewTeamFormBody(draft)}</div>
-          <button class="btn btn--primary btn--full new-team-form__save" data-action="create-team" type="button">Zapisz drużynę</button>
+          <button class="btn btn--primary btn--full new-team-form__save" data-action="create-team" type="button"${getDraftExistingTeam(draft) ? ' disabled' : ''}>Zapisz drużynę</button>
         </div>
         <div class="form-picker-scroll-pad form-picker-scroll-pad--bottom" aria-hidden="true"></div>
       </div>
@@ -19739,19 +19765,13 @@ function createTeamFromDraft() {
       return;
     }
   }
-  const busyIds = getDraftBusyPlayerIds(draft);
-  const busyPick = [draft.slots.p1, draft.slots.p2].find(id => busyIds.has(id));
-  if (busyPick) {
-    appAlert(`${getPlayerName(busyPick)} jest w grze w innym meczu`, 'warn');
-    return;
-  }
-  const playerIds = resolveTeamDraftPlayerIds(draft);
+  const playerIds = resolveTeamDraftPlayerIds(draft); // v512: bez „jest w grze”, bo zapisanie drużyny niczego w trwającym meczu nie zmienia
   const existing = findTeamByPlayerIds(playerIds);
   if (existing) {
     appAlert(`Drużyna z tym składem już istnieje: „${existing.name}”`);
     return;
   }
-  const rawName = draft.name.trim() || formatTeamLabel(playerIds);
+  const rawName = draft.name.trim() || freeAutoTeamName(formatTeamLabel(playerIds));
   const nameErr = teamNameError(rawName);
   if (nameErr) {
     appAlert(nameErr);
@@ -30244,6 +30264,7 @@ fab?.addEventListener('click', () => {
   } else if (currentTab === 'players' && playersRosterTab === 'teams') {
     newTeamDraft = newTeamDefault();
     newTeamOpen = true;
+    if (typeof BadmintonCloud !== 'undefined') void BadmintonCloud.catchUp?.(); // ktoś mógł przed chwilą dodać tę samą drużynę
     openPlayerId = null;
     openTeamId = null;
     render();

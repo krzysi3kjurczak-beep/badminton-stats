@@ -11877,3 +11877,8 @@ html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__
 .team-find__split { flex: 0 0 26px; position: relative; display: grid; place-items: center; margin: 4px 2px; }
 .team-find__split::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--border-strong); }
 .team-find__split i { position: relative; padding: 5px 0; background: var(--bg-base); color: var(--text-muted); font-size: .68rem; font-style: normal; writing-mode: vertical-rl; transform: rotate(180deg); }
+.team-exists { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 14px; padding: 12px 14px; border: 1px solid rgba(251, 191, 36, .55); border-radius: 14px; background: rgba(251, 191, 36, .1); }
+.team-exists strong, .team-exists small { display: block; }
+.team-exists small { margin-top: 2px; color: var(--text-secondary); font-size: .84rem; }
+.team-exists .btn { flex: none; width: auto; min-height: 44px; margin: 0; padding: 0 18px; }
+.new-team-form__save:disabled { opacity: .4; }
