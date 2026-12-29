@@ -355,6 +355,42 @@ function refereeOnly(m) {
   return hasActiveReferee(m) && !isMatchRefereeMode(m);
 }
 
+/* ---------- v505: zmiana stron ----------
+   Kto stoi po lewej, dotyczy kortu, a nie urządzenia: `courtSwap { on, at }` jest w meczu i zmienia widok u wszystkich (także kibiców).
+   To tylko kolejność na ekranie (klasa html.court-swapped); drużyny A i B, wynik, serwis i statystyki się nie zmieniają. */
+const COURT_SWAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5h16M15.5 4.5l4 4-4 4M20.5 15.5h-16M8.5 11.5l-4 4 4 4"/></svg>';
+const COURT_SWAP_PARTS = '.set-play__live-score > .set-play__side, .match-hero__teams > .match-board__side, .set-detail-face > .set-detail-face__side, .set-detail-face__score > *, .set-row > .set-row__score-side, .serve-picker__choices > *';
+let courtSwapShown = null; // mecz, dla którego ułożony jest ekran
+function syncCourtSwap() {
+  const m = matches.find(x => x.id === openMatchId);
+  const on = !!m?.courtSwap?.on && (isMatchActive(m) || !!window.BadmintonScreen?.active());
+  const root = document.documentElement, same = !!m && courtSwapShown === m.id;
+  courtSwapShown = m?.id ?? null;
+  if (root.classList.contains('court-swapped') === on) return;
+  const parts = same && !matchMedia('(prefers-reduced-motion: reduce)').matches ? [...document.querySelectorAll(COURT_SWAP_PARTS)].map(el => [el, el.getBoundingClientRect()]) : [];
+  root.classList.toggle('court-swapped', on);
+  const zoom = parseFloat(getComputedStyle(root).getPropertyValue('--z')) || 1;
+  for (const [el, a] of parts) { // drużyny płynnie przejeżdżają na swoje nowe miejsca
+    const b = el.getBoundingClientRect(), dx = (a.left - b.left) / zoom, dy = (a.top - b.top) / zoom;
+    if (dx || dy) el.animate?.([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 450, easing: 'cubic-bezier(.3, .1, .2, 1)' });
+  }
+}
+/** Małe strzałki w telefonie: tylko u kogoś, kto może prowadzić ten mecz. Na ekranie zewnętrznym rysuje je js/screen.js. */
+const courtSwapButton = (m, cls) => !window.BadmintonScreen?.active() && isMatchActive(m) && !isMatchArchive(m) && !isMatchEditMode(m) && canScoreMatch(m)
+  ? `<button class="court-swap court-swap--${cls}" data-action="court-swap" type="button" aria-label="Zamień strony">${COURT_SWAP_ICON}</button>` : '';
+function swapCourt(m) {
+  if (!m || !isMatchActive(m) || !requireMatchScore(m)) return;
+  m.courtSwap = { on: !m.courtSwap?.on, at: Math.max(Date.now(), (m.courtSwap?.at || 0) + 1) };
+  touchMatchUpdated(m);
+  saveState({ immediatePush: true });
+  window.BadmintonSounds?.vibrate(15);
+  syncCourtSwap();
+}
+document.addEventListener('click', e => {
+  if (e.target.closest?.('[data-action="court-swap"]')) swapCourt(matches.find(x => x.id === openMatchId));
+});
+setInterval(() => { if (typeof matches !== 'undefined' && openMatchId != null) syncCourtSwap(); }, 300);
+
 function canScoreMatch(m) {
   return (canEditMatch(m) && !refereeOnly(m)) || canRefereeScore(m);
 }
@@ -1654,6 +1690,9 @@ function finalizeMergedMatch(local, remote, result) {
   const rT = remote?.updatedAt || 0;
   let merged = mergeMatchTimings(local || {}, remote || {}, result);
   merged.updatedAt = Math.max(lT, rT, merged.updatedAt || 0);
+  // v505: strony kortu mają własny czas, więc punkt dodany w tej samej chwili gdzie indziej nie cofa zamiany
+  const swap = (local?.courtSwap?.at || 0) > (remote?.courtSwap?.at || 0) ? local.courtSwap : remote?.courtSwap || local?.courtSwap;
+  if (swap && swap.at !== merged.courtSwap?.at) merged = { ...merged, courtSwap: swap };
   return scrubGhostLiveSet(ensureMatchResultFields(merged));
 }
 
@@ -14190,6 +14229,7 @@ function renderMatchHero(m, { editableTeams = false, linkPlayers = false } = {})
         ${row('A')}
         ${fanWarm ? `<div class="match-hero__warm" role="status"><strong>Trwa rozgrzewka</strong><small>Set pokaże się tutaj sam</small></div>` : ''}
         ${row('B')}
+        ${finished ? '' : courtSwapButton(m, 'hero')}
       </div>
     </div>`;
 }
@@ -17372,6 +17412,7 @@ function applyLeagueStateToUI() {
 function updateSetPlayDOM(m, opts = {}) {
   const ls = m.liveSet;
   if (!ls) return;
+  syncCourtSwap();
   updateLiveScoresDOM(m);
   updateServeMark(m);
   document.querySelectorAll('[data-shuttle-tag]').forEach(el => { el.outerHTML = renderSetShuttleTag(m, el.dataset.shuttleTag); });
@@ -17472,6 +17513,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
         <div class="set-play__live-score">
           ${renderSetPlaySide(m, 'A', { inputId: 'set-score-a', plusAction: readonly ? null : 'score-a-plus', readonly })}
           ${renderSetPlaySide(m, 'B', { inputId: 'set-score-b', plusAction: readonly ? null : 'score-b-plus', readonly })}
+          ${readonly ? '' : courtSwapButton(m, 'set')}
         </div>
 
         ${readonly && refereeOnly(m) && canEditMatch(m) && !window.BadmintonScreen?.active() ? '<p class="set-play__ref-note">Punkty dodaje sędzia</p>' : ''}
@@ -17584,7 +17626,6 @@ function renderSetDetailOverlay(m, setN) {
           <button class="match-info-glass__close set-detail-glass__close" data-action="close-set-play" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <div class="match-info-glass__header set-detail-glass__header">
             <p class="set-detail-glass__title">Set ${set.n}</p>
-            ${window.BadmintonScreen?.swapButton(' screen-swap--detail') || ''}
             <div class="match-info-glass__scoreboard set-detail-face${m.teamA.length < 2 ? ' set-detail-face--singles' : ''}">
               <div class="set-detail-face__side set-detail-face__side--a">
                 ${serveStack('A')}
@@ -17597,6 +17638,7 @@ function renderSetDetailOverlay(m, setN) {
                 ${serveStack('B')}
                 <div class="${namesClsB}">${nameB}</div>
               </div>
+              ${courtSwapButton(m, 'detail')}
             </div>
           </div>
           <div class="match-info-glass__body set-detail-glass__body">
@@ -26651,6 +26693,7 @@ function renderAuthGateChrome(appEl) {
 }
 
 function render() {
+  syncCourtSwap();
   if (!profileOpen || adminSub || !adminMenuOpen || !adminPanelUnlocked) forceServeInfo = false; // v501: instrukcja zwija się po wyjściu z ekranu
   clearStuckOverlays();
   queueMicrotask(startMatchViewAtTop); // po narysowaniu ekranu

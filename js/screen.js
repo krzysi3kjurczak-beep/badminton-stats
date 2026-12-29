@@ -495,25 +495,25 @@
     if (!session && !window.BadmintonScan?.pending() && !document.getElementById('screen-tv') || reallyFull() || !canFull() || e.target.closest?.('[data-action="screen-off"], .tap-confirm')) return;
     void fullAgain();
   }, true);
-  /** v505: zmiana stron: tylko widok na tym ekranie (kto stoi po lewej); wynik, telefony i statystyki zostają bez zmian. */
-  const SWAP_KEY = 'badminton-screen-swap';
-  const SWAP = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg>';
-  const swapped = () => { try { return sessionStorage.getItem(SWAP_KEY) === '1'; } catch (_) { return false; } };
-  function setSwap(on) {
-    try { if (on) sessionStorage.setItem(SWAP_KEY, '1'); else sessionStorage.removeItem(SWAP_KEY); } catch (_) {}
-    document.documentElement.classList.toggle('screen--swap', !!session && on);
-  }
-  document.addEventListener('click', e => {
-    if (!session || !e.target.closest?.('[data-action="screen-swap"]')) return;
-    setSwap(!swapped());
-    const root = document.documentElement.classList;
-    root.remove('screen--swapping'); void document.body.offsetWidth; root.add('screen--swapping');
-    setTimeout(() => root.remove('screen--swapping'), 450);
-  });
-  const swapButton = (cls = '') => session && !fan() ? `<button class="clock-ctl screen-tools__swap${cls}" data-action="screen-swap" type="button" aria-label="Zamień strony na ekranie">${SWAP}</button>` : '';
   const setTools = () => !session ? '' : `<div class="screen-tools">
-      ${fan() ? `<button class="clock-ctl screen-tools__stats" data-action="screen-browse" type="button" aria-label="Inne sety i statystyki">${STATS}</button>` : swapButton()}
+      ${fan() ? `<button class="clock-ctl screen-tools__stats" data-action="screen-browse" type="button" aria-label="Inne sety i statystyki">${STATS}</button>` : ''}
       <button class="clock-ctl screen-tools__cast" data-action="screen-off" type="button" aria-label="${fan() ? 'Lista meczów' : 'Rozłącz ten ekran'}">${fan() ? LIST : CAST}</button></div>`;
+  /** v505: strzałki zmiany stron: jeden element na środku ekranu, więc w secie, w przerwie i po secie są w tym samym miejscu. */
+  function paintSwap() {
+    const m = matches.find(x => x.id === openMatchId);
+    const show = !!session && !fan() && !!m && isMatchActive(m) && canScoreMatch(m) && !!document.querySelector('.set-live, .set-detail-face, .match-hero__teams');
+    let el = document.getElementById('screen-swap');
+    if (!show) { el?.remove(); return; }
+    if (el) return;
+    el = document.createElement('button');
+    el.id = 'screen-swap';
+    el.type = 'button';
+    el.className = 'court-swap court-swap--screen';
+    el.dataset.action = 'court-swap';
+    el.setAttribute('aria-label', 'Zamień strony');
+    el.innerHTML = COURT_SWAP_ICON;
+    document.getElementById('app').appendChild(el);
+  }
   function paintBar(live) {
     let bar = document.getElementById('screen-bar');
     if (!bar) {
@@ -528,7 +528,7 @@
       document.getElementById('app').appendChild(tip);
     }
     document.documentElement.classList.toggle('screen--set', live);
-    document.documentElement.classList.toggle('screen--swap', !fan() && swapped());
+    paintSwap();
     const clock = document.getElementById('match-clock-display');
     clock?.classList.toggle('match-board__clock-time--h', clock.textContent.trim().length > 5);
     document.documentElement.classList.toggle('screen--mute', !window.BadmintonSounds?.ready());
@@ -536,7 +536,7 @@
 
   // Na tym ekranie działają tylko guziki meczu i seta; reszta aplikacji jest niedostępna.
   const ALLOWED = ['play-set', 'resume-set-play', 'end-match', 'pick-server', 'draw-server', 'cancel-serve-picker-backdrop',
-    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'screen-swap', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
+    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'court-swap', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
   // kibic: oglądanie setów i statystyk; reszta (punkty, koniec, składy) i tak się u niego nie pokazuje
   const ALLOWED_FAN = ['open-set', 'resume-set-play', 'close-set-play', 'toggle-match-info', 'close-match-info', 'screen-off', 'screen-close', 'screen-leave', 'screen-browse'];
   const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv, #fan-who, #fan-send';
@@ -575,7 +575,6 @@
     const wasFan = fan();
     closeLink();
     session = null; op = null; browsing = false;
-    setSwap(false);
     closeViews();
     try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PENDING_WATCH_KEY); sessionStorage.removeItem(WATCH_SESSION_KEY); } catch (_) {}
     if (wasFan) window.BadmintonFan.paintTv(); // lista meczów
@@ -597,7 +596,6 @@
     closeLink();
     closeViews();
     session = { matchId: id, token }; op = null;
-    setSwap(false); // nowy kod = układ od początku
     greet = true;
     try { sessionStorage.setItem(KEY, JSON.stringify(session)); } catch (_) {}
     if (!userSession.loggedIn) { setSessionRole('spectator'); setWatchSession({ matchId: id, name: null, joinedAt: Date.now() }); }
@@ -758,5 +756,5 @@
 
   /** Ekran, który nie pokazuje trwającego meczu, przyjmie nowy (czeka na stronie startowej albo stoi na wyniku). */
   const free = () => !fan() && !!document.getElementById('screen-tv') || (!!session && !fan() && matches.find(x => Number(x.id) === Number(session.matchId))?.status !== 'active');
-  window.BadmintonScreen = { swapButton, icon: CAST, fan, connectFan, asksHere, bandTag, touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { icon: CAST, fan, connectFan, asksHere, bandTag, touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();
