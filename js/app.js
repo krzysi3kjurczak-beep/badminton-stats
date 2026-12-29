@@ -19645,15 +19645,17 @@ function closeTeamFormPickers() {
   return true;
 }
 
-function renderNewTeamPlayerSlot(draft, slot, label) {
-  const isGuestMode = draft.guestSlot === slot;
-  return `
-    <div class="new-match__field">
-      <label class="profile-card__label">${label}</label>
-      ${isGuestMode ? `
+/** v512: obie osoby obok siebie, a lista do wyboru pod nimi na całą szerokość (tak samo jak przy meczu w deblu). */
+function renderNewTeamPlayers(draft) {
+  const slots = ['p1', 'p2'], open = slots.includes(draft.openPlayerPickerSlot) ? draft.openPlayerPickerSlot : null;
+  const tile = slot => draft.guestSlot === slot ? `<div class="slot-tile slot-tile--guest">
         <textarea class="name-area profile-card__input dropdown-picker__guest-input" data-team-guest-slot="${slot}" placeholder="Imię gościa" maxlength="${MAX_PLAYER_TEAM_NAME_LEN}" autocomplete="off" rows="1" enterkeyhint="done">${escAttr(draft.guestName)}</textarea>
         ${draft.guestError ? `<p class="new-match__error">${escAttr(draft.guestError)}</p>` : ''}
-      ` : renderPlayerPickerDropdown(draft, slot)}
+      </div>` : renderSlotTileButton(draft, slot);
+  return `
+    <div class="dropdown-picker tile-picker team-card__slots new-team-form__players${open ? ' tile-picker--open' : ''}" data-player-picker="team">
+      <div class="team-card__slot-row">${slots.map(tile).join('')}</div>
+      ${open ? `<div class="tile-picker__panel">${renderTilePickerGrid(draft, open)}</div>` : ''}
     </div>`;
 }
 
@@ -19666,10 +19668,10 @@ function renderNewTeamFormAvatar(draft) {
       removeAction: 'new-team-remove-avatar',
     });
   }
-  if (playerIds.length === 2) {
+  if (playerIds.length) { // v512: zdjęcie pierwszej osoby widać od razu, bez czekania na drugą
     return `
       <div class="profile-avatar-stack">
-        <button class="profile-panel__avatar-wrap profile-panel__avatar-wrap--team new-team-form__avatar-btn" data-action="new-team-avatar" type="button">
+        <button class="profile-panel__avatar-wrap profile-panel__avatar-wrap--team new-team-form__avatar-btn" data-action="new-team-avatar" type="button" aria-label="Zdjęcie drużyny">
           ${renderPlayerAvatars(playerIds, 'avatar-lg', { border: 'plain' })}
           <span class="profile-panel__camera">${PROFILE_CAMERA_ICON}</span>
         </button>
@@ -19693,7 +19695,7 @@ function renderNewTeamFormBody(draft) {
       <label class="profile-card__label" for="new-team-name">Nazwa drużyny</label>
       ${renderTeamNameField({
         inputId: 'new-team-name',
-        placeholder: 'Nazwa drużyny (opcjonalnie)',
+        placeholder: 'Nazwa drużyny',
         value: draft.name,
         autoLabel: draft.slots.p1 && draft.slots.p2 ? formatTeamLabel([draft.slots.p1, draft.slots.p2], draft) : '',
         diceAction: 'random-new-team-name',
@@ -19701,8 +19703,7 @@ function renderNewTeamFormBody(draft) {
       })}
     </div>
     <p class="section-label section-label--muted">Skład drużyny</p>
-    ${renderNewTeamPlayerSlot(draft, 'p1', 'Zawodnik 1')}
-    ${renderNewTeamPlayerSlot(draft, 'p2', 'Zawodnik 2')}
+    ${renderNewTeamPlayers(draft)}
     ${renderNewTeamExisting(draft)}`;
 }
 
@@ -19862,7 +19863,7 @@ function renderDoublesTeamBlock(draft, side, label) {
   } else if (both) {
     info = `
       <div class="team-card__new">
-        <p class="team-card__new-label">Nowa drużyna — zapisze się sama; nazwa i zdjęcie opcjonalne</p>
+        <p class="team-card__new-label">Nowa drużyna, zapisze się sama</p>
         <div class="new-match__team-meta">
           ${renderTeamNameField({
             inputAttrs: `data-new-match-field="${nameField}"`,
@@ -30463,10 +30464,7 @@ content?.addEventListener('keydown', e => {
   if (!e.target.matches('[data-team-guest-slot]') || !newTeamDraft) return;
   if (e.key === 'Enter') {
     e.preventDefault();
-    syncNewTeamDraftFromDom();
-    const slot = e.target.dataset.teamGuestSlot;
-    confirmGuestFromSlot(newTeamDraft, slot);
-    updateNewTeamFormDOM();
+    e.target.blur(); // v512: resztę robi wyjście z pola; dwa rysowania naraz kończyły się błędem
   } else if (e.key === 'Escape') {
     e.preventDefault();
     newTeamDraft.guestSlot = null;

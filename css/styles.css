@@ -11882,3 +11882,4 @@ html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__
 .team-exists small { margin-top: 2px; color: var(--text-secondary); font-size: .84rem; }
 .team-exists .btn { flex: none; width: auto; min-height: 44px; margin: 0; padding: 0 18px; }
 .new-team-form__save:disabled { opacity: .4; }
+.new-team-form__players { margin: 8px 0 16px; }
