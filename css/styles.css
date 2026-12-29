@@ -11922,4 +11922,4 @@ html.screen .set-detail-glass :is(.stat-swap, .stat-help) { display: none; }
 html:not(.screen) .info-stat__val .stat-ratio { font-size: .92em; letter-spacing: -.01em; }
 @media (max-width: 372px) { html:not(.screen) .info-stat__val .stat-ratio { font-size: .8em; } }
 /* v513: w statystykach strony mają własne kolory (niebieski i blady czerwony), a biel i szarość znaczą tylko wygrany i przegrany wynik. Set na żywo i karta meczu bez zmian. */
-.match-info-glass, .h2h-result, .h2h-slot { --side-a: #5fb0ff; --side-b: #f5858c; --side-b-text: #f5858c; --rival-a: var(--side-a); --rival-b: var(--side-b); }
+.match-info-glass, .h2h-result, .h2h-slot { --side-a: #8accff; --side-b: #f5858c; --side-b-text: #f5858c; --rival-a: var(--side-a); --rival-b: var(--side-b); }
