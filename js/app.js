@@ -4851,7 +4851,7 @@ function answerKinAsk(notifId, yes) {
   openMatchId = null;
   profileOpen = true;
   render();
-  setTimeout(() => focusNotifTarget({ sel: '.personal-notify' }), 250);
+  setTimeout(() => { setPersonalPanel(true); focusNotifTarget({ sel: '.personal-notify' }); }, 250);
   showToast(`${p.displayName} — dodano do bliskich`, 'success');
 }
 
@@ -4894,6 +4894,19 @@ function setPersonalNotify(patch) {
   updateProfileNotificationsCardDOM();
 }
 
+/** v511: karta zwinięta za każdym wejściem do profilu; otwiera ją strzałka albo przełącznik (także przy wyłączaniu). */
+let personalPanelOpen = false;
+function setPersonalPanel(open) {
+  if (personalPanelOpen === open) return;
+  personalPanelOpen = open;
+  updateProfileNotificationsCardDOM();
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest?.('[data-action]');
+  if (el?.dataset.action === 'personal-panel') setPersonalPanel(!personalPanelOpen);
+});
+setInterval(() => { if (personalPanelOpen && !profileOpen && !personalPickerOpen) personalPanelOpen = false; }, 300);
+
 function renderPersonalNotifySection() {
   const me = getCurrentPlayer();
   if (!me || !hasAuthAccount()) return '';
@@ -4909,21 +4922,23 @@ function renderPersonalNotifySection() {
             <span class="personal-notify__icon" aria-hidden="true">+</span><span>Dodaj</span>
           </button>`;
   return `
-        <div class="profile-card personal-notify${cfg.on ? ' personal-notify--on' : ''}">
-          <div class="security-row">
+        <div class="profile-card personal-notify${cfg.on ? ' personal-notify--on' : ''}${personalPanelOpen ? ' personal-notify--open' : ''}">
+          <div class="security-row personal-notify__head" data-action="personal-panel" aria-expanded="${personalPanelOpen}">
             <span class="security-row__icon">${HEART_ICON}</span>
             <span class="security-row__text">
               <span class="security-row__title">Powiadomienia osobiste</span>
-              <span class="security-row__sub security-row__sub--wrap">Bliskie osoby wiedzą, jak Ci idzie, gdy nie grają z Tobą</span>
+              <span class="security-row__sub security-row__sub--wrap">${personalPanelOpen ? 'Bliskie osoby wiedzą, jak Ci idzie, gdy nie grają z Tobą' : cfg.on ? (chosen.length ? `Dostaje: ${escAttr(joinPolishList(chosen.map(p => p.displayName)))}` : 'Nikt jeszcze nie wybrany') : 'Wyłączone'}</span>
             </span>
             ${renderUiSwitch({ on: !!cfg.on, action: 'toggle-personal-notify', label: 'Powiadomienia osobiste' })}
+            <button type="button" class="personal-notify__chev" data-action="personal-panel" aria-label="${personalPanelOpen ? 'Zwiń' : 'Rozwiń'}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
           </div>
-          ${cfg.on ? `
+          ${personalPanelOpen ? `${cfg.on ? '' : '<p class="personal-notify__label">Teraz wyłączone: nikt nic nie dostanie.</p>'}
+          <div class="personal-notify__body"${cfg.on ? '' : ' inert'}>
           <p class="personal-notify__label">${chosen.length ? 'Powiadomienia dostają' : 'Kto ma dostawać powiadomienia?'}</p>
           <div class="personal-notify__grid">${chosen.map(tile).join('')}${add}</div>
-          <div class="personal-notify__auto"><span><strong>Wysyłaj samo po 10 minutach</strong><small>${cfg.auto === false ? 'Teraz tylko zapytamy Cię w powiadomieniach.' : 'Po ostatnim meczu albo całej serii, nawet gdy nie masz przy sobie telefonu.'}</small></span>${renderUiSwitch({ on: cfg.auto !== false, action: 'toggle-personal-auto', label: 'Wysyłaj samo po 10 minutach' })}</div>
-          <button type="button" class="personal-notify__share" data-action="personal-share-app">Tej osoby nie ma na liście? Wyślij jej <span class="personal-notify__link">link</span>. Gdy założy konto, zapytamy, czy ją dodać.</button>` : ''}
-          ${muted.map(p => `<p class="personal-notify__label personal-notify__label--muted">Nie dostajesz powiadomień od: ${escAttr(p.displayName)} <button type="button" data-action="kin-mute" data-from="${p.id}" data-muted="1">Włącz</button></p>`).join('')}
+          <div class="personal-notify__auto"><span><strong>Wysyłanie automatyczne</strong><small>${cfg.auto === false ? 'Wyłączone: 5 minut po grze zapytamy Cię w powiadomieniach, czy wysłać.' : 'Wiadomość wychodzi 10 minut po ostatnim meczu albo całej serii, nawet gdy nie masz przy sobie telefonu.'}</small></span>${renderUiSwitch({ on: cfg.auto !== false, action: 'toggle-personal-auto', label: 'Wysyłanie automatyczne' })}</div>
+          <button type="button" class="personal-notify__share" data-action="personal-share-app">Tej osoby nie ma na liście? Wyślij jej <span class="personal-notify__link">link</span>. Gdy założy konto, zapytamy, czy ją dodać.</button></div>
+          ${muted.map(p => `<p class="personal-notify__label personal-notify__label--muted">Nie dostajesz powiadomień od: ${escAttr(p.displayName)} <button type="button" data-action="kin-mute" data-from="${p.id}" data-muted="1">Włącz</button></p>`).join('')}` : ''}
         </div>`;
 }
 
@@ -4951,6 +4966,7 @@ function mountPersonalPicker() {
 document.addEventListener('click', e => {
   if (e.target.closest?.('[data-action="toggle-personal-notify"]')) {
     const on = !getCurrentPlayer()?.personalNotify?.on;
+    personalPanelOpen = true;
     setPersonalNotify({ on });
     // v379: po włączeniu od razu wybór osób
     if (on) { personalPickerOpen = true; mountPersonalPicker(); }
@@ -27342,7 +27358,7 @@ const NEWS_STEPS = [
     title: 'Nowość: link dla bliskiej osoby',
     text: 'Ktoś bliski nie ma jeszcze konta? Wyślij mu link z profilu. Dotknij, żeby zobaczyć gdzie.',
     focus: '.personal-notify',
-    inside: () => (getCurrentPlayer()?.personalNotify?.on ? 'Na dole tej różowej karty jest link do wysłania. Gdy ta osoba założy konto, zapytamy Cię, czy ją dodać do bliskich.'
+    inside: () => (getCurrentPlayer()?.personalNotify?.on ? 'Rozwiń tę różową kartę strzałką: na dole jest link do wysłania. Gdy ta osoba założy konto, zapytamy Cię, czy ją dodać do bliskich.'
       : 'To ta różowa karta. Włącz ją przełącznikiem, a na dole pojawi się link do wysłania. Gdy ta osoba założy konto, zapytamy Cię, czy ją dodać.'),
   },
   {

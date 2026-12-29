@@ -11852,3 +11852,10 @@ html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__
 .personal-ask { cursor: default; }
 .personal-ask .notif-kin__btn:not(.notif-kin__btn--yes) { background: none; color: var(--text-primary); }
 .personal-ask .notif-kin__btn { font-family: inherit; min-height: 40px; padding: 0 16px; }
+.personal-notify__head { cursor: pointer; }
+.personal-notify:not(.personal-notify--open) .security-row { padding-bottom: 0; }
+.personal-notify.personal-notify--open .security-row { padding-bottom: 14px; }
+.personal-notify__chev { flex: none; display: grid; place-items: center; width: 34px; height: 44px; margin: -6px -8px -6px -4px; padding: 0; border: 0; background: none; color: var(--text-secondary); cursor: pointer; }
+.personal-notify__chev svg { transition: transform .2s ease; }
+.personal-notify--open .personal-notify__chev svg { transform: rotate(180deg); }
+.personal-notify__body[inert] { opacity: .45; }
