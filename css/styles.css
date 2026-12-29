@@ -11873,13 +11873,13 @@ html:not(.screen) #app .set-live--doubles .nm-br { display: inline; }
 .team-exists .btn { flex: none; width: auto; min-height: 44px; margin: 0; padding: 0 18px; }
 .new-team-form__save:disabled { opacity: .4; }
 .new-team-form__players { margin: 8px 0 16px; }
-/* v513: przytrzymanie lotki: wypełnia się na zielono (1,2 s, jak SERVE_HOLD_MS), potem dymek */
+/* v513: przytrzymanie lotki: wypełnia się na zielono (1,8 s, jak SERVE_HOLD_MS), potem dymek */
 .set-live .set-play__side--server .serve-big { position: relative; cursor: pointer; touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .set-live .set-play__side--server .serve-big::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; } /* większe pole dotyku */
 .serve-big img { pointer-events: none; -webkit-user-drag: none; }
 .serve-big::after { content: ''; position: absolute; z-index: 0; left: 0; right: 0; bottom: 0; height: 0; background: var(--accent); }
 .serve-big--holding { overflow: hidden; }
-.serve-big--holding::after { height: 100%; transition: height 1.2s linear; }
+.serve-big--holding::after { height: 100%; transition: height 1.8s linear; }
 .serve-big .serve-big__icon { position: relative; z-index: 1; }
 .serve-change { position: fixed; z-index: 100002; box-sizing: border-box; width: max-content; max-width: min(290px, calc(100vw / var(--z, 1) - 20px)); padding: 14px 16px; border: 1px solid var(--accent); border-radius: 18px; background: #17231f; color: var(--text-primary); text-align: center; box-shadow: 0 12px 36px rgba(0, 0, 0, .55); animation: fadeIn .16s ease; }
 .serve-change::after { content: ''; position: absolute; left: var(--tip-x, 50%); bottom: -7px; width: 12px; height: 12px; margin-left: -6px; background: inherit; border: solid var(--accent); border-width: 0 1px 1px 0; transform: rotate(45deg); }

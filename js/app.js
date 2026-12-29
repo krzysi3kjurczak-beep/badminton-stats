@@ -14045,7 +14045,7 @@ document.addEventListener('click', e => {
 });
 
 /* v513: zmiana serwującego: przytrzymanie lotki (wypełnia się na zielono), potem dymek z pytaniem. Dla każdego, kto może liczyć punkty. */
-const SERVE_HOLD_MS = 1200; // tyle samo trwa wypełnianie w stylach (serve-fill)
+const SERVE_HOLD_MS = 1800; // tyle samo trwa wypełnianie w stylach (serve-fill)
 
 function forceServe(m, side) {
   const ls = m?.liveSet;
