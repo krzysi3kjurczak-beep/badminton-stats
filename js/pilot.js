@@ -90,7 +90,9 @@
     v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
     v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
     str(36, 'data'); v.setUint32(40, n * 2, true);
-    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(6 * Math.sin(i * 2 * Math.PI * 40 / rate)), true);
+    // v508: Chrome uznaje stronę za grającą dopiero powyżej −72,25 dB (amplituda 6 dawała −78 dB), a „cichą” kartę na Androidzie zamraża
+    // ok. minuty po zablokowaniu telefonu, więc opaska przestawała liczyć. 73 = ok. −56 dB przy 40 Hz: dalej niesłyszalne.
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(73 * Math.sin(i * 2 * Math.PI * 40 / rate)), true);
     loopUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     const a = new Audio(loopUrl);
     a.loop = true;
@@ -448,6 +450,14 @@
     if (wanted) void probe(m);
   }
 
+  /** v508: na telefonie, na którym opaska już działała, przejmujemy jej guziki od razu po utworzeniu meczu.
+      Inaczej „play” na opasce włącza Spotify, zanim ktoś zdąży dotknąć „Połącz”. */
+  function autoLink(m) {
+    if (!supported() || wanted || !used() || !usable(m) || !isMatchParticipant(m) || m.date !== todayIso()) return;
+    toggle(m);
+    showToast('Opaska przejęta. Punkty policzy, gdy ruszy set.', 'info');
+  }
+
   function toggle(m) {
     wanted = !wanted;
     armed = wanted && m ? m.id : null;
@@ -730,7 +740,7 @@
     if (tip) placeTip(tip, tip.dataset.view === 'match');
   }, 120));
 
-  window.BadmintonPilot = {
+  window.BadmintonPilot = { autoLink, awake: () => wanted && matchId != null && running(),
     sync: () => { if (wanted) sync(); }, // zmiana z innego telefonu: napis na opasce od razu
     icon: ICON,
     keyIcon: k => KEY_ICONS[k] || '',

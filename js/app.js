@@ -19829,6 +19829,7 @@ function createMatchFromDraft() {
   matches.unshift(match);
   saveState();
   if (match.status === 'active' && !isMatchArchive(match)) sfx('whistle'); // v427: gwizdek na start meczu
+  window.BadmintonPilot?.autoLink(match);
   if (plan) notifyPlanMatchStarted(plan, match.id, userSession.playerId);
   notifyPersonalStart(match);
   notifyAdminsMatchStarted(match, plan);

@@ -56,7 +56,8 @@
 
   function keep() {
     if (typeof BadmintonCloud === 'undefined' || !BadmintonCloud.openLiveChannel || authBootstrapPending) return;
-    const id = navigator.onLine && document.visibilityState !== 'hidden' ? liveMatch()?.id ?? null : link?.id ?? null;
+    // v508: z opaską telefon pracuje dalej z zablokowanym ekranem, więc po zerwaniu łączy się ponownie
+    const id = navigator.onLine && (document.visibilityState !== 'hidden' || window.BadmintonPilot?.awake()) ? liveMatch()?.id ?? null : link?.id ?? null;
     if (link && (link.id !== id || !navigator.onLine)) close();
     if (id == null || link || !navigator.onLine || Date.now() < retryAt) return;
     const ch = BadmintonCloud.openLiveChannel(`mecz-${id}`, { broadcast: { self: false } });

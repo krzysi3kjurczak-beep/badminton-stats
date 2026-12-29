@@ -796,7 +796,7 @@
     if (pollTimer) return;
     void catchUp();
     pollTimer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && !window.BadmintonPilot?.awake()) return;
       void catchUp();
     }, POLL_MS);
   }
