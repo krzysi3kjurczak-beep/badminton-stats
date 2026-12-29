@@ -11671,3 +11671,14 @@ html.screen .match-hero__warm strong { font-size: clamp(1.2rem, calc(6vmin / var
 /* v504: pod formularzami (skład, nowy mecz, plan) nie prześwituje ekran, na którym zostały otwarte — wcześniej jego guziki wystawały nad dolnym menu */
 html:not(.land):not(.screen) .new-match-layer { background: var(--bg-base); }
 html:not(.land):not(.screen) .new-match-layer .rotation-bar { margin-bottom: -10px; }
+/* v505: zmiana stron na ekranie zewnętrznym */
+html.screen--swap .set-play__live-score > .set-play__side--b, html.screen--swap .match-hero__teams > .match-board__side--b, html.screen--swap .serve-picker__choices > [data-side="B"], html.screen--swap .serve-watch__sides > [data-side="B"] { order: -1; }
+html.screen .screen-tools__swap { border-color: var(--border-strong); background: var(--bg-elevated); color: var(--text-primary); }
+html.screen--swap .screen-tools__swap { border-color: var(--accent); color: var(--accent); }
+html.screen--swapping :is(.set-play__live-score > .set-play__side, .match-hero__teams > .match-board__side) { animation: screen-swap .4s ease-out; }
+@keyframes screen-swap { from { opacity: 0; transform: scale(.94); } }
+html.screen--swap .set-detail-face > .set-detail-face__side--b { order: -1; } html.screen--swap .set-detail-face > .set-detail-face__side--a { order: 1; }
+html.screen--swap .set-detail-face > .set-detail-face__score { display: flex; flex-direction: row-reverse; justify-content: center; }
+html.screen--swapping .set-detail-face { animation: screen-swap .4s ease-out; }
+html.screen .set-detail-glass .screen-swap--detail { position: absolute; z-index: 3; top: 12px; left: 12px; width: 44px; height: 44px; margin: 0; }
+html.screen--swap .set-row { flex-direction: row-reverse; }

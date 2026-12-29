@@ -17584,6 +17584,7 @@ function renderSetDetailOverlay(m, setN) {
           <button class="match-info-glass__close set-detail-glass__close" data-action="close-set-play" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
           <div class="match-info-glass__header set-detail-glass__header">
             <p class="set-detail-glass__title">Set ${set.n}</p>
+            ${window.BadmintonScreen?.swapButton(' screen-swap--detail') || ''}
             <div class="match-info-glass__scoreboard set-detail-face${m.teamA.length < 2 ? ' set-detail-face--singles' : ''}">
               <div class="set-detail-face__side set-detail-face__side--a">
                 ${serveStack('A')}
