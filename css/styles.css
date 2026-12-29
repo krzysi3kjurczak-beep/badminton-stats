@@ -11938,3 +11938,7 @@ html.screen #app .set-live .set-play__side .serve-big { position: relative; inse
 }
 /* przy zerze nie ma czego odjąć, więc minusa nie widać; miejsce zostaje, żeby plus nie skakał */
 .set-play__minus.set-play__minus:disabled { visibility: hidden; }
+/* podpowiedź po krótkim dotknięciu lotki */
+.serve-tip--hold { text-align: center; }
+@media (min-width: 900px) and (min-height: 560px) { html.screen .serve-tip--hold { max-width: 420px; padding: 14px 20px; } html.screen .serve-tip--hold strong { font-size: 1.4rem; } }
+.serve-tip--hold { pointer-events: none; text-wrap: balance; } /* nie zasłania dotknięć punktów */

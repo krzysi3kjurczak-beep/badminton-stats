@@ -14023,6 +14023,22 @@ function showServeTip(m) {
 }
 document.addEventListener('pointerdown', hideServeTip, true);
 
+/** v514: krótkie dotknięcie lotki podpowiada, że trzeba ją przytrzymać. */
+function showServeHoldTip(m, shuttle) {
+  hideServeTip();
+  const tip = document.createElement('div');
+  tip.id = 'serve-tip';
+  tip.className = `serve-tip serve-tip--hold${isMatchRefereeMode(m) ? ' serve-tip--referee' : ''}`;
+  tip.setAttribute('role', 'status');
+  tip.innerHTML = `<strong>Przytrzymaj, aby zmienić ${isDoublesMatch(m) ? 'stronę serwisu' : 'serwującego'}</strong>`;
+  document.body.appendChild(tip);
+  const r = uiRect(shuttle), w = tip.offsetWidth, left = Math.max(12, Math.min(uiVw() - w - 12, r.left + r.width / 2 - w / 2));
+  tip.style.left = `${left}px`;
+  tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 12)}px`;
+  tip.style.setProperty('--tip-x', `${r.left + r.width / 2 - left}px`);
+  setTimeout(() => tip.remove(), SERVE_TIP_MS);
+}
+
 /** v490: dotknięcie panelu rozgrzewki pokazuje dymek przy guziku, który ją kończy. */
 document.addEventListener('click', e => {
   const hero = e.target.closest?.('.match-page .match-hero');
@@ -14111,7 +14127,7 @@ function forceServe(m, side) {
     if (!hasActiveLiveSet(m) || !canScoreMatch(m) || isLiveSetEnding(m)) return;
     el.classList.add('serve-big--holding');
     hold = {
-      el, id: e.pointerId, x: e.clientX, y: e.clientY,
+      el, at: Date.now(), id: e.pointerId, x: e.clientX, y: e.clientY,
       timer: setTimeout(() => {
         stop();
         const now = matches.find(x => x.id === openMatchId);
@@ -14124,7 +14140,13 @@ function forceServe(m, side) {
   document.addEventListener('pointermove', e => {
     if (hold && e.pointerId === hold.id && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 28) stop();
   });
-  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => { if (hold && e.pointerId === hold.id) stop(); }, true);
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => {
+    if (!hold || e.pointerId !== hold.id) return;
+    const { el, at } = hold;
+    stop();
+    const m = matches.find(x => x.id === openMatchId);
+    if (t === 'pointerup' && Date.now() - at < 900 && el.isConnected && hasActiveLiveSet(m)) showServeHoldTip(m, el);
+  }, true);
   window.addEventListener('blur', stop);
   // długie przytrzymanie nie otwiera menu przeglądarki ani nie zaczyna przeciągania
   for (const t of ['contextmenu', 'dragstart']) document.addEventListener(t, e => { if (hold || e.target.closest?.('.serve-big')) e.preventDefault(); }, true);
