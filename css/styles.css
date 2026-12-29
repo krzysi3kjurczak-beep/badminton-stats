@@ -11874,3 +11874,6 @@ html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__
 .team-find__info:not(:empty) { min-height: 44px; margin-top: 4px; }
 .team-find__info button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 .players-page--form-open .team-find { display: none; }
+.team-find__split { flex: 0 0 26px; position: relative; display: grid; place-items: center; margin: 4px 2px; }
+.team-find__split::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--border-strong); }
+.team-find__split i { position: relative; padding: 5px 0; background: var(--bg-base); color: var(--text-muted); font-size: .68rem; font-style: normal; writing-mode: vertical-rl; transform: rotate(180deg); }

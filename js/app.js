@@ -16507,11 +16507,12 @@ function renderTeamSearchPeople() {
   teams.forEach(t => (t.playerIds || []).forEach(id => count.set(Number(id), (count.get(Number(id)) || 0) + 1)));
   const me = Number(userSession.playerId);
   const list = [...count.keys()].map(getPlayer).filter(Boolean)
-    .sort((a, b) => (Number(b.id) === me) - (Number(a.id) === me) || count.get(Number(b.id)) - count.get(Number(a.id)) || a.displayName.localeCompare(b.displayName, 'pl'));
+    .sort((a, b) => (Number(b.id) === me) - (Number(a.id) === me) || !!a.isGuest - !!b.isGuest || count.get(Number(b.id)) - count.get(Number(a.id)) || a.displayName.localeCompare(b.displayName, 'pl'));
   const on = new Set(teamSearch.ids);
   // po wybraniu jednej osoby przygaszeni są ci, z którymi nie ma drużyny
   const near = teamSearch.ids.length === 1 ? new Set(teams.filter(t => (t.playerIds || []).some(x => Number(x) === teamSearch.ids[0])).flatMap(t => t.playerIds.map(Number))) : null;
-  return list.map(p => `<button type="button" class="team-find__who${on.has(Number(p.id)) ? ' team-find__who--on' : near && !near.has(Number(p.id)) ? ' team-find__who--far' : ''}" data-action="team-find-player" data-player-id="${p.id}" aria-pressed="${on.has(Number(p.id))}">${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span>${escAttr(p.displayName)}</span></button>`).join('');
+  const firstGuest = list.findIndex(p => p.isGuest);
+  return list.map((p, i) => `${i === firstGuest ? '<span class="team-find__split" role="separator"><i>Goście</i></span>' : ''}<button type="button" class="team-find__who${on.has(Number(p.id)) ? ' team-find__who--on' : near && !near.has(Number(p.id)) ? ' team-find__who--far' : ''}" data-action="team-find-player" data-player-id="${p.id}" aria-pressed="${on.has(Number(p.id))}">${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span>${escAttr(p.displayName)}</span></button>`).join('');
 }
 function renderTeamFindInfo(n) {
   const active = !!(teamSearch.q.trim() || teamSearch.ids.length);
