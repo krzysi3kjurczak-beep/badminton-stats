@@ -10995,7 +10995,7 @@ function fitSetPlaySideNames() {
     let size = parseFloat(getComputedStyle(el).fontSize) || 14;
     const min = 9;
     let guard = 0;
-    while (guard < 24 && size > min && (el.scrollHeight > el.clientHeight + Math.max(2, size * 0.35) || /* v488: ogonki liter to jeszcze nie brak miejsca */ el.scrollWidth > el.clientWidth + 2)) {
+    while (guard < 24 && size > min && (el.scrollHeight > el.clientHeight + Math.max(2, size * 0.35) || /* v488: ogonki liter to jeszcze nie brak miejsca */ el.scrollWidth > el.clientWidth + 2 || (el.firstElementChild?.scrollWidth || 0) > el.clientWidth + 2)) {
       size -= Math.max(0.5, size * 0.03);
       el.style.fontSize = `${size}px`;
       guard += 1;
@@ -14047,8 +14047,10 @@ function forceServe(m, side) {
     const side = getLiveServer(m) === 'A' ? 'B' : 'A', el = document.createElement('div');
     el.className = 'serve-change';
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', 'Zmienić serwującego?');
-    el.innerHTML = `<strong>Zmienić serwującego?</strong><small>Teraz serwuje: ${escAttr(formatTeam(side === 'A' ? m.teamB : m.teamA, getTeamMeta(m, side === 'A' ? 'B' : 'A'), m))}</small>
+    // w deblu chodzi o stronę, a nie o osobę w parze
+    const title = isDoublesMatch(m) ? 'Zmienić stronę serwisu?' : 'Zmienić serwującego?';
+    el.setAttribute('aria-label', title);
+    el.innerHTML = `<strong>${title}</strong><small>Teraz serwuje: ${escAttr(formatTeam(side === 'A' ? m.teamB : m.teamA, getTeamMeta(m, side === 'A' ? 'B' : 'A'), m))}</small>
       <span class="serve-change__row"><button type="button" class="serve-change__yes" data-action="serve-change-yes">Tak</button><button type="button" class="serve-change__no" data-action="serve-change-no" aria-label="Zamknij">${CLOSE_ICON}</button></span>`;
     document.body.appendChild(el);
     const r = uiRect(shuttle), w = el.offsetWidth, h = el.offsetHeight, left = Math.max(10, Math.min(uiVw() - w - 10, r.left + r.width / 2 - w / 2));
@@ -14112,7 +14114,14 @@ function updateServeMark(m) {
   });
 }
 
+const PLUS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3v18M3 12h18"/></svg>';
 const MINUS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>';
+
+/** Nazwa z samych imion (nie własna): tylko ją łamiemy przed „&”. */
+const isAutoSideName = (m, side) => {
+  const own = getTeamMeta(m, side)?.name?.trim();
+  return !own || isAutoTeamName(own, side === 'A' ? m.teamA : m.teamB);
+};
 
 function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = false } = {}) {
   const meta = getTeamMeta(m, side);
@@ -14122,7 +14131,7 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
   const isServer = getLiveServer(m) === side;
   const scoreReadonly = readonly;
   const plusBtn = plusAction && !scoreReadonly
-    ? `<div class="set-play__pm"><button class="set-play__pt-btn set-play__pt-btn--sm" data-action="${plusAction}" type="button" aria-label="Dodaj punkt — ${name}">+</button>
+    ? `<div class="set-play__pm"><button class="set-play__pt-btn set-play__pt-btn--sm" data-action="${plusAction}" type="button" aria-label="Dodaj punkt — ${name}">${PLUS_ICON}</button>
           <button class="set-play__minus" data-action="score-minus" data-side="${side}" type="button" aria-label="Odejmij punkt — ${name}"${score ? '' : ' disabled'}>${MINUS_ICON}</button></div>`
     : '';
   const shuttle = isServer ? SERVE_MARK() : '';
@@ -14138,7 +14147,7 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
             ${shuttle}
           </div>
         </div>
-        <span class="set-play__side-name">${value === undefined ? name.replace(/ (&amp;|&) /, ' <br class="nm-br">$1 ') : name}</span>
+        <span class="set-play__side-name"><span class="nm">${value === undefined && isAutoSideName(m, side) ? name.replace(/ (&amp;|&) /, ' <br class="nm-br">$1 ') : name}</span></span>
       </div>
       <div class="set-play__score-row">
         ${value !== undefined ? '' : renderSetShuttleTag(m, side)}

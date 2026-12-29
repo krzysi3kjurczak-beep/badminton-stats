@@ -11673,8 +11673,7 @@ html.court-swapped .set-detail-face > .set-detail-face__score { display: flex; f
 .court-swap svg { width: 22px; height: 22px; }
 .court-swap:active { color: var(--accent); }
 .set-play__live-score, .match-hero__teams, .set-detail-face { position: relative; }
-.court-swap--set { left: 50%; top: 64%; }
-html.land:not(.screen) .court-swap--set { top: 20%; }
+.court-swap--set { left: 50%; top: 50%; }
 /* ekran zewnętrzny: duże strzałki na kresce, zawsze w tym samym punkcie */
 .court-swap--screen { --cs: clamp(48px, calc(9.5vmin / var(--z, 1)), 130px); position: fixed; z-index: 206; left: 50%; top: 61%; width: var(--cs); height: var(--cs); margin: calc(var(--cs) / -2) 0 0 calc(var(--cs) / -2); }
 .court-swap--screen::after { inset: 4%; background: radial-gradient(#10171f 62%, rgba(16, 23, 31, 0) 72%); }
@@ -11795,33 +11794,33 @@ html:not(.screen) .set-live .serve-big { box-sizing: border-box; display: grid; 
 html:not(.screen) .set-live .set-play__side--server .serve-big { visibility: visible; }
 html:not(.screen) .set-live .serve-big__icon { width: 74%; height: 74%; object-fit: contain; filter: brightness(0) invert(1); }
 .overlay-layer--referee .serve-big { border-color: #60a5fa !important; }
-/* telefon pionowo: duże punkty na środku, pod nimi plus z minusem, lotka obok */
-html:not(.land):not(.screen) #app .set-live .set-play__side { padding: 14px 10px 14px; }
+/* telefon pionowo (v513): punkty, po prawej mniejszy plus z minusem, lotka na lewym dolnym rogu punktów */
+html:not(.land):not(.screen) #app .set-live .set-play__side { padding: 14px 10px 16px; }
 html:not(.land):not(.screen) #app .set-live .match-card__avatar-slot { --avatar-size: 56px; }
 html:not(.land):not(.screen) #app .set-live .set-play__side :is(.avatar-sm, .avatar-frame) { --avatar-size: 56px; width: 56px; height: 56px; }
-html:not(.land):not(.screen) #app .set-live .set-play__side-head { min-height: 0; margin: 0 0 14px; }
+html:not(.land):not(.screen) #app .set-live .set-play__side-head { min-height: 0; margin: 0 0 12px; }
 html:not(.land):not(.screen) #app .set-live .set-play__side .set-play__side-name.set-play__side-name { display: flex; align-items: center; justify-content: center; min-height: 2.6rem; max-height: none; font-size: 1.08rem; font-weight: 700; line-height: 1.2; text-align: center; text-wrap: balance; }
-html:not(.land):not(.screen) #app .set-live .set-play__score-row { position: relative; display: grid; grid-template: auto auto / minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; justify-items: center; gap: 14px 0; width: 100%; margin: 0; }
-html:not(.land):not(.screen) #app .set-live .set-play__field { grid-area: 1 / 1 / 2 / 4; }
-html:not(.land):not(.screen) #app .set-live .set-play__input { box-sizing: border-box; width: 116px; height: 88px; padding: 0; font-size: 3.9rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
-html:not(.land):not(.screen) #app .set-live .serve-big { grid-area: 2 / 1; justify-self: start; }
-html:not(.land):not(.screen) #app .set-live .set-play__pm { grid-area: 2 / 2; gap: 9px; }
-html:not(.land):not(.screen) #app .set-live .set-play__pt-btn.set-play__pt-btn--sm { width: 56px; height: 56px; font-size: 1.9rem; }
-html:not(.land):not(.screen) #app .set-live .set-play__minus { width: 36px; height: 36px; }
+html:not(.land):not(.screen) #app .set-live .set-play__score-row { position: relative; display: grid; grid-template: auto / auto auto; align-items: center; justify-content: center; gap: 0 10px; width: 100%; margin: 0; }
+html:not(.land):not(.screen) #app .set-live .set-play__field { grid-area: 1 / 1; }
+html:not(.land):not(.screen) #app .set-live .set-play__input { box-sizing: border-box; width: 76px; height: 68px; padding: 0; font-size: 2.8rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+html:not(.land):not(.screen) #app .set-live .set-play__pm { grid-area: 1 / 2; gap: 7px; }
+html:not(.land):not(.screen) #app .set-live .set-play__pt-btn.set-play__pt-btn--sm { width: 44px; height: 44px; }
+html:not(.land):not(.screen) #app .set-live .set-play__minus { width: 28px; height: 28px; }
+html:not(.land):not(.screen) #app .set-live .serve-big { grid-area: 1 / 1; position: absolute; z-index: 2; left: -12px; bottom: -8px; width: 32px; height: 32px; }
 /* „Lotka setowa” na górnej krawędzi obwódki, tak jak w poziomie */
-html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag { position: absolute; z-index: 2; left: 50%; top: 0; transform: translate(-50%, -50%); flex: none; display: flex; align-items: center; height: auto; margin: 0; padding: 3px 10px; border: 0; border-radius: 99px; background: #fbbf24; color: #1a1206; font-size: .72rem; line-height: 1.25; white-space: nowrap; }
+html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag { grid-area: 1 / 1; position: absolute; z-index: 2; left: -10px; top: 0; transform: translateY(-50%); flex: none; display: flex; align-items: center; height: auto; margin: 0; padding: 2px 6px; border: 0; border-radius: 99px; background: #fbbf24; color: #1a1206; font-size: .68rem; line-height: 1.25; white-space: nowrap; }
 html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag:empty { display: none; }
 html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag > span { height: auto; padding: 0; border: 0; background: none; }
-/* telefon poziomo: nazwa w dwóch linijkach i większa, lotka pod punktami */
+/* telefon poziomo: nazwa w dwóch linijkach i większa, lotka na lewym dolnym rogu punktów */
 @container setlive (min-aspect-ratio: 1 / 1) {
-  html.land:not(.screen) #app .set-live__in.set-live__in { --ph: min(22cqh, 9.5cqw); --pl: clamp(42px, 13cqh, 80px); --sc: min(25cqh, 11.5cqw); }
+  html.land:not(.screen) #app .set-live__in.set-live__in { --ph: min(22cqh, 9.5cqw); --pl: clamp(38px, 11.5cqh, 70px); --sc: min(25cqh, 11.5cqw); }
   html.land:not(.screen) #app .set-live .set-play__side { justify-content: space-evenly; }
   html.land:not(.screen) #app .set-live .set-play__side-head { flex: 1 1 0; }
   html.land:not(.screen) #app .set-live .set-play__side-name.set-play__side-name { font-size: min(9.2cqh, 3.5cqw); font-weight: 700; line-height: 1.12; text-align: center; text-wrap: balance; }
-  html.land:not(.screen) #app .set-live .set-play__score-row { display: grid; grid-template: auto auto / auto auto; align-items: center; justify-items: center; gap: 2cqh clamp(8px, 1.6cqw, 18px); margin-top: 4cqh; }
+  html.land:not(.screen) #app .set-live .set-play__score-row { position: relative; display: grid; grid-template: auto / auto auto; align-items: center; justify-items: center; gap: 0 clamp(8px, 1.6cqw, 18px); }
   html.land:not(.screen) #app .set-live .set-play__field { grid-area: 1 / 1; }
-  html.land:not(.screen) #app .set-live .set-play__pm { grid-area: 1 / 2 / 3 / 3; align-self: center; position: static; transform: none; }
-  html.land:not(.screen) #app .set-live .serve-big { grid-area: 2 / 1; --sh: min(12.5cqh, 6cqw); width: var(--sh); height: var(--sh); }
+  html.land:not(.screen) #app .set-live .set-play__pm { grid-area: 1 / 2; align-self: center; position: static; transform: none; }
+  html.land:not(.screen) #app .set-live .serve-big { grid-area: 1 / 1; position: absolute; z-index: 2; --sh: min(12.5cqh, 6cqw); left: calc(var(--sh) * -.08); right: auto; top: auto; bottom: calc(var(--sh) * -.5); margin: 0; width: var(--sh); height: var(--sh); }
 }
 /* v509: na ekranie zewnętrznym każde imię pary w osobnej linijce, więc litery mogą być dużo większe */
 .nm-br { display: none; }
@@ -11835,7 +11834,6 @@ html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__sh
   html.screen #app .set-live--doubles .set-play__side-name.set-play__side-name { font-size: min(6.4cqh, 8.6cqw); line-height: 1.1; }
 }
 html:not(.screen) #app .set-live--doubles .nm-br { display: inline; }
-html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__side-name.set-play__side-name { display: block; }
 /* v511: powiadomienia osobiste */
 .personal-notify__auto { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 12px 0; padding-top: 12px; border-top: 1px solid var(--personal-border); }
 .personal-notify__auto strong { display: block; font-size: .9rem; }
@@ -11892,3 +11890,24 @@ html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__
 .serve-change__yes { flex: 1; min-height: 46px; border: 0; border-radius: 12px; background: var(--accent); color: #08130d; font: inherit; font-weight: 700; cursor: pointer; }
 .serve-change__no { display: grid; place-items: center; width: 52px; min-height: 46px; padding: 0; border: 1px solid var(--border-strong); border-radius: 12px; background: none; color: var(--text-primary); cursor: pointer; }
 @media (min-width: 900px) and (min-height: 560px) { html.screen .serve-change { font-size: 1.3rem; max-width: 420px; padding: 20px 22px; } html.screen .serve-change strong { font-size: 1.5rem; } html.screen .serve-change small { font-size: 1.05rem; } html.screen .serve-change__row button { min-height: 62px; } html.screen .serve-change__no { width: 70px; } }
+/* v513: nazwa ma w deblu zawsze miejsce na dwie linijki; krótsza (np. własna nazwa drużyny) stoi na środku, więc punkty obu stron są równo.
+   Wysokość nie zależy od wielkości liter, bo długie słowo zmniejsza fitSetPlaySideNames (słowa się nie dzielą). */
+#app .set-live .set-play__side .set-play__side-name.set-play__side-name { display: flex; align-items: safe center; justify-content: safe center; overflow-wrap: normal; hyphens: none; -webkit-hyphens: none; }
+.set-play__side-name > .nm { min-width: 0; max-width: 100%; text-align: center; text-wrap: balance; }
+html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__side-head .set-play__side-name.set-play__side-name { box-sizing: border-box; flex: none; width: 100%; height: 2.7rem; min-height: 0; max-height: none; }
+@container setlive (min-aspect-ratio: 1 / 1) {
+  html.land:not(.screen) #app .set-live--doubles .set-play__side .set-play__side-name.set-play__side-name { box-sizing: border-box; width: 100%; height: calc(min(9.2cqh, 3.5cqw) * 2.3); min-height: 0; max-height: none; }
+}
+@container setlive (min-aspect-ratio: 1 / 1) and (min-height: 431px) {
+  html.screen #app .set-live--doubles .set-play__side .set-play__side-name.set-play__side-name { width: 100%; height: calc(min(12.4cqh, 8cqw) * 2.14); min-height: 0; max-height: none; }
+}
+@container setlive (min-aspect-ratio: 1 / 1) and (max-height: 430px) {
+  html.screen #app .set-live .set-play__side .set-play__side-name.set-play__side-name { width: 100%; height: calc(min(12cqh, 5.4cqw) * 1.2); min-height: 0; max-height: none; white-space: nowrap; }
+}
+@container setlive (max-aspect-ratio: 999 / 1000) {
+  html.screen #app .set-live--doubles .set-play__side .set-play__side-name.set-play__side-name { width: 100%; height: calc(min(6.4cqh, 8.6cqw) * 2.26); min-height: 0; max-height: none; }
+}
+/* v513: plus rysowany jak minus, więc stoi dokładnie na środku kółka */
+#app .set-play__pt-btn { display: grid; place-items: center; padding: 0; }
+#app .set-play__pt-btn svg { display: block; width: 46%; height: 46%; }
+html.land:not(.screen) .court-swap--set::before { inset: -8px 0; } /* bez zachodzenia na plus obok */
