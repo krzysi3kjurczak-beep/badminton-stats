@@ -13884,7 +13884,7 @@ function showServeTip(m) {
   hideServeTip();
   const server = getLiveServer(m);
   if (!server || m.liveSet.n < 2) return;
-  const wrap = document.querySelector(`.set-play__side[data-serve-side="${server}"] .set-play__avatar-wrap`);
+  const wrap = document.querySelector(`.set-play__side[data-serve-side="${server}"] .serve-big`);
   if (!wrap) return;
   const tip = document.createElement('div');
   tip.id = 'serve-tip';
@@ -14032,7 +14032,8 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
     : '';
   const shuttle = isServer ? SERVE_MARK() : '';
   // v472: na drugim ekranie duża lotka ma stałe miejsce po obu stronach (widać ją tylko przy serwującym), więc nic nie skacze
-  const big = window.BadmintonScreen?.active() ? `<span class="serve-big" aria-hidden="true">${renderShuttleIcon(64, 'serve-big__icon')}</span>` : '';
+  // v509: tak samo w telefonie (pod punktami), więc na zdjęciu już jej nie ma
+  const big = value === undefined ? `<span class="serve-big" aria-hidden="true">${renderShuttleIcon(64, 'serve-big__icon')}</span>` : '';
   return `
     <div class="set-play__side set-play__side--${side.toLowerCase()}${isServer ? ' set-play__side--server' : ''}${forceServeOn() ? ' set-play__side--holdable' : ''}" data-serve-side="${side}">
       <div class="set-play__side-head">
@@ -14042,7 +14043,7 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
             ${shuttle}
           </div>
         </div>
-        <span class="set-play__side-name">${name}</span>
+        <span class="set-play__side-name">${value === undefined ? name.replace(/ (&amp;|&) /, ' <br class="nm-br">$1 ') : name}</span>
       </div>
       <div class="set-play__score-row">
         ${value !== undefined ? '' : renderSetShuttleTag(m, side)}

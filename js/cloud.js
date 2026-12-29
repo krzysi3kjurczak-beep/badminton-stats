@@ -138,6 +138,18 @@
    *   pomija wysyłkę, gdy lokalnie nic się nie zmieniło poza zegarem (każde urządzenie liczy zegar samo).
    */
   let leagueRowCache = null;
+  /**
+   * v509: transfer. `cloudBase` = dokładnie to, co ostatnio oddała baza, razem ze skrótami części ligi (nigdy nasze własne zmiany).
+   * Funkcja league_delta porównuje skróty i oddaje tylko części, które są inne, więc po punkcie idzie ok. 2 kB zamiast całej ligi.
+   * Zapisana w pamięci urządzenia: start aplikacji też nie pobiera wszystkiego od nowa. Na żywo przychodzi tylko sygnał z league_pulse.
+   */
+  let cloudBase; // undefined = jeszcze nie czytane z pamięci
+  let deltaOk = null; // false = baza bez league_delta: jak dawniej, cała liga
+  let pulseAtMs = 0;
+  let catchUpAgain = false;
+  let leagueLive = false;
+  let lastPollAt = 0;
+  let baseTimer = null;
   let lastSyncedLeagueFp = null;
   /**
    * v409 — każde urządzenie dochodzi do tego samego stanu:
@@ -492,8 +504,72 @@
     cloudPin = null;
   }
 
+  function readCloudBase() {
+    if (cloudBase === undefined) {
+      try { cloudBase = JSON.parse(localStorage.getItem(modeKey('badminton-cloud-base')) || 'null'); } catch (_) { cloudBase = null; }
+      if (!cloudBase?.payload || !cloudBase.k || !cloudBase.m || cloudBase.league !== leagueId()) cloudBase = null;
+    }
+    return cloudBase;
+  }
+  function saveCloudBase() {
+    if (baseTimer) return;
+    baseTimer = setTimeout(() => {
+      baseTimer = null;
+      try { localStorage.setItem(modeKey('badminton-cloud-base'), JSON.stringify(cloudBase)); } catch (_) { try { localStorage.removeItem(modeKey('badminton-cloud-base')); } catch (_) {} }
+    }, 3000);
+  }
+
+  /** Składa ligę z tego, co już mamy, i z części, które się zmieniły. null = coś się nie zgadza, trzeba pobrać całość. */
+  function applyDelta(base, d) {
+    const old = new Map((base?.payload?.matches || []).map(m => [String(m?.id), m]));
+    const fresh = new Map(d.m.map(m => [String(m?.id), m]));
+    const ids = d.ids.map(String);
+    if (new Set(ids).size !== ids.length) return null;
+    const payload = {}, k = {}, m = {};
+    for (const key of d.keys) {
+      if (key in d.kt) { payload[key] = d.k[key]; k[key] = d.kt[key]; }
+      else if (base && key in base.payload && base.k[key]) { payload[key] = base.payload[key]; k[key] = base.k[key]; }
+      else return null;
+    }
+    payload.matches = [];
+    for (const id of ids) {
+      const x = fresh.get(id) || old.get(id), tag = d.mt[id] || base?.m[id];
+      if (!x || !tag) return null;
+      payload.matches.push(x);
+      m[id] = tag;
+    }
+    return { league: leagueId(), payload, updated_at: d.updated_at, k, m };
+  }
+
+  /** undefined = funkcji nie ma albo się nie udało (wtedy zwykłe pobranie), null = nie ma ligi. */
+  async function pullLeagueDelta() {
+    if (deltaOk === false) return undefined;
+    const base = readCloudBase();
+    const { data, error } = await getClient().rpc('league_delta', { p_league: leagueId(), p_tags: base ? { k: base.k, m: base.m } : {} });
+    if (error) {
+      if (/PGRST202|42883|404|not find|does not exist/i.test(`${error.code} ${error.message}`)) {
+        deltaOk = false;
+        if (leagueChannel) { unsubscribeLeague(); subscribeLeagueUpdates(); }
+      }
+      return undefined;
+    }
+    if (!data) return null;
+    if (!Array.isArray(data.ids) || !Array.isArray(data.keys) || !Array.isArray(data.m) || !data.k || !data.kt || !data.mt) return undefined;
+    deltaOk = true;
+    const next = applyDelta(base, data);
+    if (!next) { cloudBase = null; return undefined; }
+    cloudBase = next;
+    saveCloudBase();
+    return { payload: cloneJson(next.payload), updated_at: next.updated_at };
+  }
+
   async function pullFromLeagueFull() {
     const sb = getClient();
+    const delta = await pullLeagueDelta();
+    if (delta !== undefined) {
+      rememberLeagueRow(delta);
+      return delta;
+    }
     const { data, error } = await sb
       .from('league_state')
       .select('payload, updated_at')
@@ -506,7 +582,7 @@
 
   /** Najpierw tylko updated_at (kilkadziesiąt bajtów); pełny payload tylko gdy chmura się zmieniła. */
   async function pullFromLeague() {
-    if (leagueRowCache) {
+    if (leagueRowCache && pulseAtMs <= leagueRowCache.updatedAtMs) { // sygnał z bazy mówi, że jest nowsza: od razu pobieramy
       const sb = getClient();
       const { data, error } = await sb
         .from('league_state')
@@ -638,6 +714,7 @@
       sb.removeChannel(leagueChannel);
     }
     leagueChannel = null;
+    leagueLive = false;
   }
 
   function subscribeLeagueUpdates() {
@@ -650,18 +727,23 @@
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
-        table: 'league_state',
+        table: deltaOk === false ? 'league_state' : 'league_pulse',
         filter: `league_id=in.(${leagueId()},${MODE_ROW})`,
       }, payload => {
         const row = payload.new;
         if (row?.league_id === MODE_ROW) {
+          if (!row.payload) { if (row.updated_at !== readMode().updatedAt) void checkMode({ force: true }); return; }
           applyModeRow(row);
           return;
         }
         if (row?.league_id && row.league_id !== leagueId()) return;
         if (!row?.payload) {
           // zbyt duży wiersz przychodzi bez treści — pobierz go zwykłym zapytaniem
-          if (payload.eventType !== 'DELETE') void catchUp();
+          if (payload.eventType === 'DELETE') return;
+          const at = parseCloudTime(row?.updated_at);
+          if (at && leagueRowCache && at === leagueRowCache.updatedAtMs && at === processedUpdatedAtMs) return; // to nasz własny zapis
+          if (at) pulseAtMs = Math.max(pulseAtMs, at);
+          void catchUp();
           return;
         }
         rememberLeagueRow(row);
@@ -701,6 +783,7 @@
       })
       .subscribe(status => {
         // po (ponownym) połączeniu nadrób to, co przyszło w przerwie
+        if (leagueChannel === channel || !leagueChannel) leagueLive = status === 'SUBSCRIBED';
         if (status === 'SUBSCRIBED') void catchUp();
         else if (status === 'CLOSED' && leagueChannel === channel) leagueChannel = null;
       });
@@ -757,6 +840,7 @@
    */
   /** again: zastosuj stan z bazy także wtedy, gdy już raz przyszedł (tablet cofnął swoje robocze zmiany). */
   async function catchUp({ again = false } = {}) {
+    if (catchUpRunning) catchUpAgain = true; // sygnał w trakcie pobierania: sprawdzamy jeszcze raz zaraz po nim
     if (catchUpRunning || applyingRemoteLeague || !hooks?.applyLeagueState || !isConfigured() || !navigator.onLine) return false;
     if (!getClient()) return false;
     catchUpRunning = true;
@@ -768,6 +852,7 @@
         return true;
       }
       const row = await pullFromLeague();
+      if (row?.payload) guardOwnEdits();
       let applied = false;
       if (row?.payload && (parseCloudTime(row.updated_at) !== processedUpdatedAtMs || again || (isReadOnlyDevice() && !spectatorReplaced))) {
         if (isReadOnlyDevice()) {
@@ -789,6 +874,7 @@
       return false;
     } finally {
       catchUpRunning = false;
+      if (catchUpAgain) { catchUpAgain = false; setTimeout(() => void catchUp(), 60); }
     }
   }
 
@@ -797,6 +883,8 @@
     void catchUp();
     pollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && !window.BadmintonPilot?.awake()) return;
+      if (leagueLive && Date.now() - lastPollAt < 4 * POLL_MS) return; // połączenie na żywo działa, sprawdzamy rzadziej
+      lastPollAt = Date.now();
       void catchUp();
     }, POLL_MS);
   }
