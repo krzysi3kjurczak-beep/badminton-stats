@@ -9210,15 +9210,15 @@ function analyzeSetLog(m, s, side) {
   let server = getSetFirstServer(m, s) || null;
   const r = {
     points: log.pts.length, streak: 0, deficit: 0, servePlayed: 0, serveWon: 0, recvPlayed: 0, recvWon: 0,
-    setPoints: 0, setPointsSaved: 0, won: false, comeback: 0, bigWin: 0, lead: 0,
+    setPoints: 0, setPointsUsed: 0, setPointsSaved: 0, oppSetPoints: 0, won: false, comeback: 0, bigWin: 0, lead: 0,
   };
   let run = 0;
   for (const ch of log.pts) {
     if (s.srvAt?.[a + b]) server = s.srvAt[a + b]; // v499: ten punkt padł przy serwisie zmienionym przez admina
     const mineNext = side === 'A' ? [a + 1, b] : [a, b + 1];
     const oppNext = side === 'A' ? [a, b + 1] : [a + 1, b];
-    if (isSetComplete(mineNext[0], mineNext[1], target)) r.setPoints += 1;
-    if (isSetComplete(oppNext[0], oppNext[1], target) && ch === side) r.setPointsSaved += 1;
+    if (isSetComplete(mineNext[0], mineNext[1], target)) { r.setPoints += 1; if (ch === side) r.setPointsUsed += 1; }
+    if (isSetComplete(oppNext[0], oppNext[1], target)) { r.oppSetPoints += 1; if (ch === side) r.setPointsSaved += 1; }
     if (server) {
       if (server === side) { r.servePlayed += 1; if (ch === side) r.serveWon += 1; }
       else { r.recvPlayed += 1; if (ch === side) r.recvWon += 1; }
@@ -9248,27 +9248,11 @@ function getSetShuttleSides(m, a, b) {
   return [isSetComplete(a + 1, b, target) && 'A', isSetComplete(a, b + 1, target) && 'B'].filter(Boolean);
 }
 
-/** v438: lotki setowe w trwającym secie, razem z tą, która właśnie się zaczyna. */
-function getLiveSetShuttles(m) {
-  const ls = m?.liveSet;
-  const now = ls ? getSetShuttleSides(m, ls.scoreA || 0, ls.scoreB || 0) : [];
-  const n = { A: now.includes('A') ? 1 : 0, B: now.includes('B') ? 1 : 0 };
-  const row = ls && m.sets?.find(x => x.n === ls.n);
-  if (typeof row?.pts === 'string' && !row.pbpBad) {
-    let a = 0;
-    let b = 0;
-    for (const ch of row.pts) {
-      getSetShuttleSides(m, a, b).forEach(x => { n[x] += 1; });
-      if (ch === 'A') a += 1; else b += 1;
-    }
-  }
-  return { now, n };
-}
-
+/** v513: sam napis, bez licznika (liczby są w statystykach). */
 function renderSetShuttleTag(m, side) {
-  const { now, n } = getLiveSetShuttles(m);
-  const on = now.includes(side);
-  return `<span class="set-play__shuttle-tag${on ? ' set-play__shuttle-tag--on' : ''}" data-shuttle-tag="${side}">${on ? `<span>Lotka setowa${n[side] > 1 ? `<b class="set-play__shuttle-nr">${n[side]}</b>` : ''}</span>` : ''}</span>`; // v488: licznik po zmianie strony zostaje tylko w statystykach
+  const ls = m?.liveSet;
+  const on = !!ls && getSetShuttleSides(m, ls.scoreA || 0, ls.scoreB || 0).includes(side);
+  return `<span class="set-play__shuttle-tag${on ? ' set-play__shuttle-tag--on' : ''}" data-shuttle-tag="${side}">${on ? '<span>Lotka setowa</span>' : ''}</span>`;
 }
 
 function hasPointLog(m) {
@@ -9295,7 +9279,7 @@ function getMatchShuttles(m, side) {
   let mine = 0;
   let opp = 0;
   done.forEach(s => { if (s.scoreA !== s.scoreB) { if ((s.scoreA > s.scoreB) === (side === 'A')) mine += 1; else opp += 1; } });
-  return mine + 1 > opp ? r.setPoints : 0;
+  return mine + 1 > opp ? { n: r.setPoints, used: r.setPointsUsed } : { n: 0, used: 0 };
 }
 
 function accumulatePbpForSide(raw, m, side) {
@@ -9303,7 +9287,7 @@ function accumulatePbpForSide(raw, m, side) {
   accumulatePbpSets(raw, m, side);
   if (raw.pbpSets > setsBefore) raw.pbpMatches += 1;
   const ms = getMatchShuttles(m, side);
-  if (ms != null) { raw.pbpMatchEnds += 1; raw.pbpMatchPoints += ms; }
+  if (ms != null) { raw.pbpMatchEnds += 1; raw.pbpMatchPoints += ms.n; raw.pbpMatchPointsUsed += ms.used; }
 }
 
 function accumulatePbpSets(raw, m, side) {
@@ -9321,41 +9305,80 @@ function accumulatePbpSets(raw, m, side) {
     raw.pbpRecvWon += r.recvWon;
     raw.pbpSetPoints += r.setPoints;
     raw.pbpSetPointsSaved += r.setPointsSaved;
+    raw.pbpSetPointsUsed += r.setPointsUsed;
+    raw.pbpOppSetPoints += r.oppSetPoints;
+    if (r.setPoints) raw.pbpSetsWithShuttle += 1;
+    if (r.setPoints === 1 && r.setPointsUsed) raw.pbpFirstShuttle += 1;
+    raw.pbpBestSaved = Math.max(raw.pbpBestSaved, r.setPointsSaved);
   });
 }
 
 const COMEBACK_MIN = 3; // mniejsza strata to zwykła wymiana punktów
 
+/** v513: lotki setowe i meczowe; averages = profil i konfrontacja (średnia na set, set za pierwszą lotką). */
 function shuttleStatRows(st, averages = false) {
-  const avg = (n, of) => Math.round((n / of) * 10) / 10;
   const rows = [];
   if (st.pbpSetPoints > 0) {
-    rows.push(['Lotki setowe', st.pbpSetPoints]);
-    if (averages) rows.push(['Lotki setowe na set', avg(st.pbpSetPoints, st.pbpSets)], ['Lotki setowe na mecz', avg(st.pbpSetPoints, st.pbpMatches)]);
+    rows.push(['Wykorzystane lotki setowe', statRatio(st.pbpSetPointsUsed, st.pbpSetPoints)]);
+    if (averages) {
+      rows.push(['Set za pierwszą lotką setową', statRatio(st.pbpFirstShuttle, st.pbpSetsWithShuttle)]);
+      rows.push(['Lotki setowe na set', Math.round((st.pbpSetPoints / st.pbpSets) * 10) / 10]);
+    }
   }
-  if (st.pbpSetPointsSaved > 0) rows.push(['Obronione lotki setowe', st.pbpSetPointsSaved]);
-  if (st.pbpMatchPoints > 0) {
-    rows.push(['Lotki meczowe', st.pbpMatchPoints]);
-    if (averages) rows.push(['Lotki meczowe na mecz', avg(st.pbpMatchPoints, st.pbpMatchEnds)]);
+  if (st.pbpOppSetPoints > 0) {
+    rows.push(['Obronione lotki setowe', statRatio(st.pbpSetPointsSaved, st.pbpOppSetPoints)]);
+    if (averages && st.pbpBestSaved > 1) rows.push(['Najwięcej obronionych w secie', st.pbpBestSaved]);
   }
+  if (st.pbpMatchPoints > 0) rows.push(['Wykorzystane lotki meczowe', statRatio(st.pbpMatchPointsUsed, st.pbpMatchPoints)]);
   return rows;
 }
 
-/** Druga strona nie miała żadnej lotki setowej → 0, a nie kreska. */
+/** Druga strona nie miała żadnej lotki setowej → średnia 0; proporcja bez szans zostaje kreską. */
 function missingStatValue(label) {
-  return /lotki/i.test(label) ? 0 : '—';
+  if (/^(Wykorzystane|Obronione|Set za)/.test(label)) return statRatio(0, 0);
+  return /lotki|obronionych/i.test(label) ? 0 : '—';
 }
 
-function pbpStatRows(st, team = false, { ownShuttles = false } = {}) {
+/* ===== v513: proporcja („6 z 10”) i procent („60%”) w każdej statystyce; dotknięcie przełącza wszystkie naraz ===== */
+const STAT_SHARE_KEY = 'badminton-stat-share';
+let statShare = false;
+try { statShare = localStorage.getItem(STAT_SHARE_KEY) === '1'; } catch (_) {}
+
+class StatRatio {
+  constructor(n, of) { this.n = n || 0; this.of = of || 0; }
+  get raw() { return this.of > 0 ? `${this.n} z ${this.of}` : '—'; }
+  get pct() { return this.of > 0 ? `${Math.round((this.n / this.of) * 100)}%` : '—'; }
+  toString() { return statShare ? this.pct : this.raw; }
+}
+function statRatio(n, of) { return new StatRatio(n, of); }
+
+const STAT_SWAP_ICON = '<svg class="stat-swap" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h15l-4-4"/><path d="M20 15H5l4 4"/></svg>';
+
+function statRatioText(r) {
+  return `<span class="stat-ratio" data-stat-raw="${r.raw}" data-stat-pct="${r.pct}">${r}</span>`;
+}
+
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-stat-swap]')) { e.preventDefault(); e.target.click(); }
+});
+document.addEventListener('click', e => {
+  const row = e.target.closest?.('[data-stat-swap]');
+  if (!row || e.target.closest('.stat-help')) return;
+  statShare = !statShare;
+  try { localStorage.setItem(STAT_SHARE_KEY, statShare ? '1' : '0'); } catch (_) {}
+  document.querySelectorAll('[data-stat-raw]').forEach(el => { el.textContent = statShare ? el.dataset.statPct : el.dataset.statRaw; });
+});
+
+function pbpStatRows(st, team = false, { ownShuttles = false, averages = false } = {}) {
   if (!st?.pbpSets) return [];
   const rows = [
     ['Najdłuższa seria punktów', st.pbpBestStreak],
   ];
   if (st.pbpBestComeback >= COMEBACK_MIN) rows.push(['Odrobiona strata', `${st.pbpBestComeback} pkt`]);
-  if (st.pbpServeRate != null) rows.push(['Punkty przy swoim serwisie', `${st.pbpServeRate}%`]);
-  if (st.pbpRecvRate != null) rows.push([team ? 'Punkty przy serwisie rywali' : 'Punkty przy serwisie rywala', `${st.pbpRecvRate}%`]);
+  if (st.pbpServeRate != null) rows.push(['Punkty przy swoim serwisie', statRatio(st.pbpServeWon, st.pbpServePlayed)]);
+  if (st.pbpRecvRate != null) rows.push([team ? 'Punkty przy serwisie rywali' : 'Punkty przy serwisie rywala', statRatio(st.pbpRecvWon, st.pbpRecvPlayed)]);
   // v438: tylko gdy były; w profilu mają własną grupę ze średnimi
-  if (!ownShuttles) shuttleStatRows(st).forEach(r => rows.push(r));
+  if (!ownShuttles) shuttleStatRows(st, averages).forEach(r => rows.push(r));
   if (st.pbpAvgPointSec) rows.push(['Średni czas punktu', `${st.pbpAvgPointSec} s`]);
   return rows;
 }
@@ -9393,11 +9416,11 @@ function renderSetPbpRows(m, set) {
   if (!a || !b) return '';
   return `<div class="info-stats set-detail__bars">
     ${renderInfoStatRow('Najdłuższa seria punktów', a.streak, b.streak)}
-    ${a.servePlayed || b.servePlayed ? renderInfoStatRow('Punkty przy swoim serwisie', a.serveWon, b.serveWon) : ''}
+    ${a.servePlayed || b.servePlayed ? renderInfoStatRow('Punkty przy swoim serwisie', statRatio(a.serveWon, a.servePlayed), statRatio(b.serveWon, b.servePlayed), null, 'set-detail') : ''}
     ${renderInfoStatRow('Największa przewaga', a.lead, b.lead)}
     ${Math.max(a.comeback, b.comeback) >= COMEBACK_MIN ? renderInfoStatRow('Odrobiona strata', a.comeback ? `${a.comeback} pkt` : '—', b.comeback ? `${b.comeback} pkt` : '—', null, 'match-side') : ''}
-    ${a.setPoints || b.setPoints ? renderInfoStatRow('Lotki setowe', a.setPoints, b.setPoints) : ''}
-    ${a.setPointsSaved || b.setPointsSaved ? renderInfoStatRow('Obronione lotki setowe', a.setPointsSaved, b.setPointsSaved) : ''}
+    ${a.setPoints || b.setPoints ? renderInfoStatRow('Wykorzystane lotki setowe', statRatio(a.setPointsUsed, a.setPoints), statRatio(b.setPointsUsed, b.setPoints), null, 'set-detail') : ''}
+    ${a.setPointsSaved || b.setPointsSaved ? renderInfoStatRow('Obronione lotki setowe', statRatio(a.setPointsSaved, a.oppSetPoints), statRatio(b.setPointsSaved, b.oppSetPoints), null, 'set-detail') : ''}
   </div>
   ${a.playSec ? `<div class="info-match-rows"><div class="info-match-row"><span>Średni czas punktu</span><strong class="info-match-row__val">${Math.round(a.playSec / a.points)} s</strong></div></div>` : ''}`;
 }
@@ -9429,6 +9452,12 @@ function createParticipantStatsShell() {
     pbpRecvWon: 0,
     pbpSetPoints: 0,
     pbpSetPointsSaved: 0,
+    pbpSetPointsUsed: 0,
+    pbpOppSetPoints: 0,
+    pbpSetsWithShuttle: 0,
+    pbpFirstShuttle: 0,
+    pbpBestSaved: 0,
+    pbpMatchPointsUsed: 0,
     pbpMatches: 0,
     pbpMatchEnds: 0,
     pbpMatchPoints: 0,
@@ -12534,7 +12563,7 @@ function renderStatsMonthSummary(s) {
     if (!p) return '';
     return `<div class="month-card__person">${renderAvatarHtml(p.displayName, getPlayerAvatarUrl(p.id), 'avatar-sm')}<span><small>${label}</small>${escAttr(p.displayName)} <em>· ${n}×</em></span></div>`;
   };
-  const tile = (value, label, accent = false) => `<div class="month-card__tile${accent ? ' month-card__tile--accent' : ''}"><strong>${value}</strong><span>${label}</span></div>`;
+  const tile = (value, label, accent = false, swap = false) => `<div class="month-card__tile${accent ? ' month-card__tile--accent' : ''}"${swap ? ' data-stat-swap role="button" tabindex="0"' : ''}><strong>${value}</strong><span>${label}</span></div>`;
   return `
     <div class="sub-screen month-screen">
       <div class="back-bar"><button class="back-btn" data-action="stats-back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>Statystyki</button></div>
@@ -12548,7 +12577,7 @@ function renderStatsMonthSummary(s) {
         ${yearly ? renderYearRanks(s) : ''}
         <div class="month-card__grid">
           ${tile(s.played, plCountLabel(s.played, { one: 'mecz', few: 'mecze', many: 'meczów' }))}
-          ${tile(`${pct}%`, 'wygranych', pct >= 50)}
+          ${tile(statRatioText(statRatio(s.won, s.played)), `wygranych meczów ${STAT_SWAP_ICON}`, pct >= 50, true)}
           ${tile(`${s.setsW}:${s.setsL}`, 'sety')}
           ${tile(s.points, 'zdobyte punkty')}
           ${tile(s.streak, 'najlepsza seria', s.streak >= 3)}
@@ -12624,7 +12653,7 @@ function renderPairCard(partnerId) {
         <span class="rival-card__num">${lost}</span>
       </span>
       <span class="rival-card__label">wygrane i przegrane</span>
-      <span class="rival-card__sub">${st.matchWinRate != null ? `Skuteczność ${st.matchWinRate}%` : ''}${draws ? ` · ${draws} ${plCountLabel(draws, { one: 'remis', few: 'remisy', many: 'remisów' })}` : ''} · sety ${st.setsWon}:${st.setsPlayed - st.setsWon}</span>
+      <span class="rival-card__sub">${st.matchWinRate != null ? `Wygrane ${statRatioText(statRatio(st.matchesWon, st.matchesPlayed))}` : ''}${draws ? ` · ${draws} ${plCountLabel(draws, { one: 'remis', few: 'remisy', many: 'remisów' })}` : ''} · sety ${st.setsWon}:${st.setsPlayed - st.setsWon}</span>
       <span class="rival-card__recent" aria-label="Ostatnie wyniki">${renderDuoResults(me, list)}</span>
       ${team ? '<span class="rival-card__more">Profil drużyny <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>' : ''}
     </${tag}>`;
@@ -13436,24 +13465,37 @@ function buildMatchTimelineSegments(m) {
 const STAT_HELP_TEXTS = {
   'Najdłuższa seria punktów': 'Najwięcej punktów zdobytych z rzędu w jednym secie.',
   'Odrobiona strata': 'Największa strata punktów w secie, który mimo to udało się wygrać.',
-  'Punkty przy swoim serwisie': 'Jaki procent wymian wygrano, gdy serwowała ta strona.',
-  'Punkty przy serwisie rywala': 'Jaki procent wymian wygrano, gdy serwował rywal.',
-  'Punkty przy serwisie rywali': 'Jaki procent wymian wygrano, gdy serwowali rywale.',
-  'Lotki setowe': 'Ile razy brakowało jednego punktu do wygrania seta. Każda kolejna wymiana przy takim wyniku to następna lotka setowa.',
-  'Lotki setowe na set': 'Średnio w secie liczonym na żywo.',
-  'Lotki setowe na mecz': 'Średnio w meczu liczonym na żywo.',
-  'Lotki meczowe': 'Ile razy brakowało jednego punktu do wygrania całego meczu. Liczone w ostatnim secie meczów, które miały co najmniej dwa sety.',
-  'Lotki meczowe na mecz': 'Średnio w meczu z co najmniej dwoma setami, w którym ostatni set był liczony na żywo.',
-  'Obronione lotki setowe': 'Ile razy rywalowi brakowało jednego punktu do seta, a ten punkt zdobyła ta strona.',
+  'Punkty przy swoim serwisie': 'Ile wymian wygrano ze wszystkich, w których serwowała ta strona.',
+  'Punkty przy serwisie rywala': 'Ile wymian wygrano ze wszystkich, w których serwował rywal.',
+  'Punkty przy serwisie rywali': 'Ile wymian wygrano ze wszystkich, w których serwowali rywale.',
+  'Wykorzystane lotki setowe': 'Lotka setowa: brakuje jednego punktu do wygrania seta. Pierwsza liczba to wygrane sety, druga to wszystkie takie szanse.',
+  'Set za pierwszą lotką setową': 'Ile setów wygrano już przy pierwszej szansie, ze wszystkich, w których była jakaś lotka setowa.',
+  'Lotki setowe na set': 'Ile lotek setowych przypada średnio na jeden set liczony na żywo.',
+  'Obronione lotki setowe': 'Ile razy zdobyto punkt, gdy rywalowi brakowało jednego do seta, ze wszystkich jego lotek setowych.',
+  'Najwięcej obronionych w secie': 'Najwięcej lotek setowych rywala obronionych w jednym secie.',
+  'Wykorzystane lotki meczowe': 'Lotka meczowa: brakuje jednego punktu do wygrania meczu. Pierwsza liczba to wygrane mecze, druga to wszystkie takie szanse. Liczone w ostatnim secie meczów, które miały co najmniej dwa sety.',
   'Średni czas punktu': 'Ile średnio trwa jedna wymiana razem z chwilą do następnego serwisu.',
-  'Skuteczność meczów': 'Jaki procent meczów wygrano. Np. 6 z 10 to 60%.',
-  'Skuteczność setów': 'Jaki procent setów wygrano. Np. 9 z 15 to 60%.',
+  'Skuteczność meczów': 'Ile meczów wygrano ze wszystkich rozegranych.',
+  'Skuteczność setów': 'Ile setów wygrano ze wszystkich rozegranych.',
   'Tempo (pkt/min)': 'Ile punktów pada średnio w minucie gry, bez przerw. Więcej = szybsza gra.',
   'Sety na przewagi': 'Sety, w których był remis tuż przed końcem (np. 14:14) i trzeba było wygrać dwoma punktami.',
   'Wygrane na przewagi': 'Sety wygrane po grze na przewagi, np. 17:15.',
   'Sety wygrane z pierwszym serwisem': 'Wygrane sety, w których ta strona serwowała jako pierwsza.',
   'Sety wygrane bez pierwszego serwisu': 'Wygrane sety, w których pierwszy serwował rywal.',
   'Przewaga': 'Różnica punktów w tym secie.',
+};
+
+/** v513: te same statystyki, gdy pokazują procent. */
+const STAT_HELP_SHARE = {
+  'Punkty przy swoim serwisie': 'Jaki procent wymian wygrano, gdy serwowała ta strona.',
+  'Punkty przy serwisie rywala': 'Jaki procent wymian wygrano, gdy serwował rywal.',
+  'Punkty przy serwisie rywali': 'Jaki procent wymian wygrano, gdy serwowali rywale.',
+  'Wykorzystane lotki setowe': 'Lotka setowa: brakuje jednego punktu do wygrania seta. Tu widać, jaki procent takich szans skończył się wygranym setem.',
+  'Set za pierwszą lotką setową': 'Jaki procent setów z lotką setową wygrano już przy pierwszej szansie.',
+  'Obronione lotki setowe': 'Jaki procent lotek setowych rywala obroniono, czyli zdobyto wtedy punkt.',
+  'Wykorzystane lotki meczowe': 'Lotka meczowa: brakuje jednego punktu do wygrania meczu. Tu widać, jaki procent takich szans skończył się wygranym meczem. Liczone w ostatnim secie meczów, które miały co najmniej dwa sety.',
+  'Skuteczność meczów': 'Jaki procent rozegranych meczów wygrano.',
+  'Skuteczność setów': 'Jaki procent rozegranych setów wygrano.',
 };
 
 function statHelpSlug(label) {
@@ -14920,7 +14962,7 @@ function renderMatchCard(m, { compact = false, hideDate = false } = {}) {
 }
 
 function parseInfoStatPair(valA, valB) {
-  if (/%$/.test(String(valA).trim()) || /%$/.test(String(valB).trim())) return { hasFill: false, pctA: 0, pctB: 0, pct: true };
+  if (valA instanceof StatRatio || valB instanceof StatRatio || /%$/.test(String(valA).trim()) || /%$/.test(String(valB).trim())) return { hasFill: false, pctA: 0, pctB: 0, pct: true };
   const numA = parseFloat(String(valA).replace(',', '.'));
   const numB = parseFloat(String(valB).replace(',', '.'));
   const validA = !Number.isNaN(numA);
@@ -14938,11 +14980,12 @@ function renderInfoStatRow(label, valA, valB, help = null, scope = null) {
   const helpObj = help || (scope ? getStatHelp(label, scope) : null);
   const { pctA, pctB, hasFill, pct } = parseInfoStatPair(valA, valB);
   const helpHtml = helpObj ? renderStatHelp(helpObj.id, helpObj.text, helpObj.title) : '';
+  const isRatio = valA instanceof StatRatio || valB instanceof StatRatio;
   return `
-    <div class="info-stat">
+    <div class="info-stat"${isRatio ? ' data-stat-swap role="button" tabindex="0" title="Zmień: proporcja albo procent"' : ''}>
       <div class="info-stat__head">
         <span class="info-stat__val">${fmtStat(valA)}</span>
-        <span class="info-stat__label"><span class="info-stat__label-text">${label}</span>${helpHtml}</span>
+        <span class="info-stat__label"><span class="info-stat__label-text">${label}</span>${isRatio ? STAT_SWAP_ICON : ''}${helpHtml}</span>
         <span class="info-stat__val info-stat__val--right">${fmtStat(valB)}</span>
       </div>
       ${pct ? '' : `<div class="info-stat__bar${hasFill ? '' : ' info-stat__bar--empty'}" aria-hidden="true">`}
@@ -16448,8 +16491,8 @@ function softUpdatePlayerDetail(playerId) {
     'Wygrane mecze': stats.matchesWon,
     'Rozegrane sety': stats.setsPlayed,
     'Wygrane sety': stats.setsWon,
-    'Skuteczność meczów': stats.matchWinRate != null ? `${stats.matchWinRate}%` : undefined,
-    'Skuteczność setów': stats.setWinRate != null ? `${stats.setWinRate}%` : undefined,
+    'Skuteczność meczów': stats.matchWinRate != null ? statRatio(stats.matchesWon, stats.matchesPlayed) : undefined,
+    'Skuteczność setów': stats.setWinRate != null ? statRatio(stats.setsWon, stats.setsPlayed) : undefined,
     'Punkty łącznie': stats.totalPoints,
     'Punkty w singlu': stats.totalPoints,
     'Punkty w deblu': stats.totalPoints,
@@ -16471,7 +16514,8 @@ function softUpdatePlayerDetail(playerId) {
     const label = row.querySelector('.player-stat-row__label-text')?.textContent
       || row.querySelector('.player-stat-row__label')?.textContent;
     const valEl = row.querySelector('.player-stat-row__value');
-    if (label && valEl && statMap[label] !== undefined) valEl.textContent = statMap[label];
+    if (label && valEl && statMap[label] instanceof StatRatio) valEl.innerHTML = fmtStat(statMap[label]);
+    else if (label && valEl && statMap[label] !== undefined) valEl.textContent = statMap[label];
   });
   const nameEl = document.querySelector('.player-detail__name');
   if (nameEl) nameEl.textContent = player.displayName;
@@ -18934,8 +18978,8 @@ function renderParticipantStatsRows(stats, { formatView = 'combined', team = fal
     },
   ];
   const effectiveness = [];
-  if (stats.matchWinRate != null) effectiveness.push(['Skuteczność meczów', `${stats.matchWinRate}%`]);
-  if (stats.setWinRate != null) effectiveness.push(['Skuteczność setów', `${stats.setWinRate}%`]);
+  if (stats.matchWinRate != null) effectiveness.push(['Skuteczność meczów', statRatio(stats.matchesWon, stats.matchesPlayed)]);
+  if (stats.setWinRate != null) effectiveness.push(['Skuteczność setów', statRatio(stats.setsWon, stats.setsPlayed)]);
   if (effectiveness.length) sections.push({ title: 'Skuteczność', rows: effectiveness });
 
   const margins = [];
@@ -19103,10 +19147,10 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, separate = false }
 
   const effectiveness = [];
   if (a.matchWinRate != null || b.matchWinRate != null) {
-    effectiveness.push(['Skuteczność meczów', `${a.matchWinRate ?? 0}%`, `${b.matchWinRate ?? 0}%`]);
+    effectiveness.push(['Skuteczność meczów', statRatio(a.matchesWon, a.matchesPlayed), statRatio(b.matchesWon, b.matchesPlayed)]);
   }
   if (a.setWinRate != null || b.setWinRate != null) {
-    effectiveness.push(['Skuteczność setów', `${a.setWinRate ?? 0}%`, `${b.setWinRate ?? 0}%`]);
+    effectiveness.push(['Skuteczność setów', statRatio(a.setsWon, a.setsPlayed), statRatio(b.setsWon, b.setsPlayed)]);
   }
 
   const sections = [
@@ -19143,8 +19187,8 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, separate = false }
     },
   );
   if (a.pbpSets > 0 || b.pbpSets > 0) {
-    const rowsA = pbpStatRows(a, rivals);
-    const rowsB = pbpStatRows(b, rivals);
+    const rowsA = pbpStatRows(a, rivals, { averages: true });
+    const rowsB = pbpStatRows(b, rivals, { averages: true });
     const labels = [...new Set([...rowsA, ...rowsB].map(r => r[0]))].filter(l => l !== 'Średni czas punktu');
     const val = (rows, l) => rows.find(r => r[0] === l)?.[1] ?? missingStatValue(l);
     sections.push({
@@ -20194,13 +20238,15 @@ function renderPlayers() {
 
 /** v438: ułamki po polsku i zawsze tak samo — 8,5 i 15, a nie 8.5 i 15.0. */
 function fmtStat(v) {
+  if (v instanceof StatRatio) return statRatioText(v);
   return /^\d+\.\d+$/.test(String(v)) ? String(Number(v)).replace('.', ',') : v;
 }
 
 function renderPlayerStatRow(label, value, scope = 'participant') {
   const help = getStatHelp(label, scope);
   const helpHtml = help ? renderStatHelp(help.id, help.text, help.title) : '';
-  return `<div class="player-stat-row"><span class="player-stat-row__label"><span class="player-stat-row__label-text">${label}</span>${helpHtml}</span><strong class="player-stat-row__value">${fmtStat(value)}</strong></div>`;
+  const isRatio = value instanceof StatRatio;
+  return `<div class="player-stat-row"${isRatio ? ' data-stat-swap role="button" tabindex="0" title="Zmień: proporcja albo procent"' : ''}><span class="player-stat-row__label"><span class="player-stat-row__label-text">${label}</span>${helpHtml}</span>${isRatio ? `<span class="player-stat-row__end">${STAT_SWAP_ICON}<strong class="player-stat-row__value">${fmtStat(value)}</strong></span>` : `<strong class="player-stat-row__value">${fmtStat(value)}</strong>`}</div>`;
 }
 
 function saveTeamProfile(teamId) {
@@ -29690,7 +29736,7 @@ async function onContentClick(e) {
   if (e.target.closest('[data-action="toggle-stat-help"]')) {
     const btn = e.target.closest('[data-action="toggle-stat-help"]');
     hideTimelineSegmentTip();
-    appAlert(btn.dataset.helpText || '', 'info', btn.dataset.helpTitle || 'Wyjaśnienie');
+    appAlert((statShare && STAT_HELP_SHARE[btn.dataset.helpTitle]) || btn.dataset.helpText || '', 'info', btn.dataset.helpTitle || 'Wyjaśnienie');
     return;
   }
 

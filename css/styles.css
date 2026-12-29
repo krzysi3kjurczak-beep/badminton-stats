@@ -11313,7 +11313,6 @@ html.screen #app .set-live .match-board__clock-ctl .clock-ctl:not(.clock-ctl--pa
 /* v487: kod QR musi być czysty, więc znak wodny trybu testowego znika na czas jego pokazywania */
 html:has(#screen-qr, .tv-qr__code) #test-watermark { display: none; }
 /* ===== v488: lotka setowa = żółta obwódka pola punktów na każdym urządzeniu; napis z numerem w ramce tylko tam, gdzie się gra z ręki ===== */
-.set-play__shuttle-nr { display: inline-grid; place-items: center; min-width: 1.5em; height: 1.4em; margin-left: .45em; padding: 0 .3em; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: .4em; font-size: .92em; font-weight: 700; line-height: 1; }
 .set-live .set-play__score-row:has(.set-play__shuttle-tag--on) .set-play__input { border-color: #fbbf24 !important; box-shadow: 0 0 0 2px #fbbf24; }
 html:not(.land):not(.screen) .set-live .set-play__score-row { flex-wrap: wrap; row-gap: 0; }
 html:not(.land):not(.screen) .set-live .set-play__score-row > .set-play__shuttle-tag { flex: 0 0 100%; justify-content: center; margin: 0 0 8px; padding: 0; border: 0; background: none; }
@@ -11798,7 +11797,7 @@ html:not(.screen) .set-live .serve-big__icon { width: 74%; height: 74%; object-f
 html:not(.land):not(.screen) #app .set-live .set-play__side { padding: 14px 10px 16px; }
 html:not(.land):not(.screen) #app .set-live .match-card__avatar-slot { --avatar-size: 56px; }
 html:not(.land):not(.screen) #app .set-live .set-play__side :is(.avatar-sm, .avatar-frame) { --avatar-size: 56px; width: 56px; height: 56px; }
-html:not(.land):not(.screen) #app .set-live .set-play__side-head { min-height: 0; margin: 0 0 12px; }
+html:not(.land):not(.screen) #app .set-live .set-play__side-head { min-height: 0; margin: 0 0 22px; }
 html:not(.land):not(.screen) #app .set-live .set-play__side .set-play__side-name.set-play__side-name { display: flex; align-items: center; justify-content: center; min-height: 2.6rem; max-height: none; font-size: 1.08rem; font-weight: 700; line-height: 1.2; text-align: center; text-wrap: balance; }
 html:not(.land):not(.screen) #app .set-live .set-play__score-row { position: relative; display: grid; grid-template: auto / auto auto; align-items: center; justify-content: center; gap: 0 10px; width: 100%; margin: 0; }
 html:not(.land):not(.screen) #app .set-live .set-play__field { grid-area: 1 / 1; }
@@ -11807,8 +11806,9 @@ html:not(.land):not(.screen) #app .set-live .set-play__pm { grid-area: 1 / 2; ga
 html:not(.land):not(.screen) #app .set-live .set-play__pt-btn.set-play__pt-btn--sm { width: 44px; height: 44px; }
 html:not(.land):not(.screen) #app .set-live .set-play__minus { width: 28px; height: 28px; }
 html:not(.land):not(.screen) #app .set-live .serve-big { grid-area: 1 / 1; position: absolute; z-index: 2; left: -12px; bottom: -8px; width: 32px; height: 32px; }
-/* „Lotka setowa” na górnej krawędzi obwódki, tak jak w poziomie */
-html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag { grid-area: 1 / 1; position: absolute; z-index: 2; left: -10px; top: 0; transform: translateY(-50%); flex: none; display: flex; align-items: center; height: auto; margin: 0; padding: 2px 6px; border: 0; border-radius: 99px; background: #fbbf24; color: #1a1206; font-size: .68rem; line-height: 1.25; white-space: nowrap; }
+/* „Lotka setowa” to nagłówek okna z punktami, tak jak w poziomie */
+html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag { grid-area: 1 / 1 / 2 / 2; position: absolute; z-index: 1; left: -2px; right: -2px; top: 1px; transform: translateY(-100%); box-sizing: border-box; display: flex; align-items: center; justify-content: center; height: 18px; margin: 0; padding: 1px 0 0; border: 0; border-radius: 9px 9px 0 0; background: #fbbf24; color: #1a1206; font-size: .68rem; font-weight: 700; line-height: 1; letter-spacing: -.03em; white-space: nowrap; }
+html:not(.land):not(.screen) #app .set-live .set-play__score-row:has(.set-play__shuttle-tag--on) .set-play__input { border-top-left-radius: 0; border-top-right-radius: 0; }
 html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag:empty { display: none; }
 html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag > span { height: auto; padding: 0; border: 0; background: none; }
 /* telefon poziomo: nazwa w dwóch linijkach i większa, lotka na lewym dolnym rogu punktów */
@@ -11911,3 +11911,13 @@ html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__
 #app .set-play__pt-btn { display: grid; place-items: center; padding: 0; }
 #app .set-play__pt-btn svg { display: block; width: 46%; height: 46%; }
 html.land:not(.screen) .court-swap--set::before { inset: -8px 0; } /* bez zachodzenia na plus obok */
+/* v513: proporcja albo procent, dotknięcie wiersza przełącza */
+[data-stat-swap] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.stat-swap { flex: none; color: var(--accent); }
+.stat-ratio { white-space: nowrap; }
+.player-stat-row__end { display: inline-flex; align-items: center; gap: 7px; }
+.month-card__tile .stat-swap { vertical-align: -1px; }
+html.screen .set-detail-glass :is(.stat-swap, .stat-help) { display: none; }
+#app .month-card__tile .stat-ratio { font: inherit; color: inherit; letter-spacing: inherit; margin: 0; }
+html:not(.screen) .info-stat__val .stat-ratio { font-size: .92em; letter-spacing: -.01em; }
+@media (max-width: 372px) { html:not(.screen) .info-stat__val .stat-ratio { font-size: .8em; } }
