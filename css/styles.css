@@ -11690,5 +11690,9 @@ html.land:not(.screen) .court-swap--set { top: 20%; }
 .court-swap--screen svg { width: 78%; height: 78%; }
 .court-swap--screen:focus-visible { outline: 4px solid #fff; outline-offset: 2px; border-radius: 50%; }
 #app:has(.new-match-layer, .match-info-layer, .serve-picker-layer) .court-swap--screen { display: none; }
+body:has(> :is(#screen-serve, #screen-gone, #score-pick, .score-pick)) .court-swap--screen { display: none; } /* v507: nie zasłaniają okien nad meczem */
 html.screen .set-detail-glass .set-detail__meta--first { position: relative; top: -7cqh; } /* nad strzałkami, które stoją zawsze na 61% wysokości */
 html.land:not(.screen) .court-swap--detail { left: 58%; top: auto; bottom: -46px; }
+/* v507: kropka statusu w przerwie i rozgrzewce na ekranie zewnętrznym jest tak duża jak zielona w secie */
+html.screen .match-hero__status .live-dot { flex: none; width: clamp(14px, calc(3vmin / var(--z, 1)), 24px); height: clamp(14px, calc(3vmin / var(--z, 1)), 24px); }
+html.screen .match-hero__status .live-badge { gap: .5em; }
