@@ -11681,4 +11681,4 @@ html.screen--swap .set-detail-face > .set-detail-face__side--b { order: -1; } ht
 html.screen--swap .set-detail-face > .set-detail-face__score { display: flex; flex-direction: row-reverse; justify-content: center; }
 html.screen--swapping .set-detail-face { animation: screen-swap .4s ease-out; }
 html.screen .set-detail-glass .screen-swap--detail { position: absolute; z-index: 3; top: 12px; left: 12px; width: 44px; height: 44px; margin: 0; }
-html.screen--swap .set-row { flex-direction: row-reverse; }
+html.screen--swap .set-row > .set-row__score-side--b { order: -1; } html.screen--swap .set-row > .set-row__score-side--a { order: 1; }
