@@ -14,7 +14,7 @@
   const BREAK_MAX_MS = 90 * 60 * 1000; // v472: opaska zostaje włączona przez cały mecz, także w długiej przerwie
   const NOTE_MS = 2000;
   let noteTimer = 0;
-  const UNDO_LAST_MS = 5000; // tyle opaską można cofnąć punkt kończący seta; dopiero potem gwizdek na wszystkich urządzeniach
+  const UNDO_LAST_MS = 3000; // tyle opaską można cofnąć punkt kończący seta; dopiero potem gwizdek na wszystkich urządzeniach
   let ending = null; // { key, at, mine }
   /* v490: punkt cofa tylko ta opaska, która go dodała, i tylko dopóki to jest ostatni punkt; to samo z pomyłkowym startem seta. */
   const myPoints = new Set(); let myStart = '';

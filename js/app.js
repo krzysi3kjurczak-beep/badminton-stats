@@ -8294,14 +8294,22 @@ function isServeDuelActive(m) {
 function isServeDuelStarter(m) {
   if (!m?.serveDuel) return false;
   if (canRefereeScore(m)) return true;
-  if (window.BadmintonScreen?.canControl(m) && servePickerMatchId === m.id) return true;
+  // v509: losuje i wybiera każde urządzenie, które prowadzi mecz (także ekran); admin z boku tylko, gdy sam zaczął
+  if (window.BadmintonScreen?.active()) return BadmintonScreen.canControl(m);
+  if (canScoreMatch(m) && (isMatchParticipant(m) || isMatchCreator(m))) return true;
   const starterId = m.serveDuel.startedByPlayerId;
-  if (starterId == null) return false;
-  return userSession.playerId === starterId;
+  return starterId != null && userSession.playerId === starterId;
 }
+
+/** v509: „Kto serwuje?” schowane na tym urządzeniu (dotknięcie obok okna u kogoś, kto seta nie zaczynał). */
+let servePickerHidden = '';
+let servePickerOwn = ''; // wybór serwisu, który zaczęło to urządzenie
+const serveDuelKey = m => `${m.id}/${m.serveDuel?.startedAt || ''}`;
+const isOwnServeDuel = m => servePickerOwn === serveDuelKey(m) || (m.serveDuel?.startedByPlayerId != null && m.serveDuel.startedByPlayerId === userSession.playerId) || canRefereeScore(m);
 
 function canShowServePicker(m) {
   if (!isServeDuelActive(m) || !isServeDuelStarter(m)) return false;
+  if (!servePickerPhase && servePickerHidden === serveDuelKey(m)) return false;
   return servePickerMatchId === m.id || !!servePickerPhase;
 }
 
@@ -9627,6 +9635,9 @@ function renderBreakBadge(small = false) {
   return `<span class="live-badge live-badge--break${small ? ' live-badge--sm' : ''}"><span class="live-dot live-dot--break"></span> Przerwa</span>`;
 }
 
+/** v509: zatrzymany set to „Pauza”; „Przerwa” jest tylko między setami. */
+const renderPauseBadge = (small = false) => renderBreakBadge(small).replace('Przerwa', 'Pauza');
+
 function renderFinishedBadge(small = false) {
   return `<span class="match-status-badge match-status-badge--finished${small ? ' match-status-badge--sm' : ''}">Zakończony</span>`;
 }
@@ -9644,7 +9655,7 @@ function renderMatchStatusBadge(m, small = false) {
   if (phase === 'serve_duel') return renderWarmupBadge(small); // v322: wybór serwisu = jeszcze przed setem
   if (phase === 'live') {
     if (m.liveSet?.status === 'paused') {
-      return `<span class="live-badge live-badge--break${small ? ' live-badge--sm' : ''}"><span class="live-dot live-dot--break"></span> Pauza w secie</span>`;
+      return renderPauseBadge(small);
     }
     return renderLiveBadge(small, { matchLevel: true });
   }
@@ -9762,6 +9773,7 @@ function canOpenRosterRotation(m) {
   if (!m || reopenMatchEdit || !isDoublesMatch(m)) return false;
   if (m.rosterRotationNextMatchId) return false;
   if (Number(openMatchId) !== Number(m.id)) return false;
+  if (window.BadmintonScreen?.canGoOn(m)) return true; // v509: mecz skończony na ekranie, a ekipa gra dalej
   if (!isMatchActive(m)) return false;
   if (!canEndMatch(m)) return false;
   if (!canUseRosterRotation(m)) return false;
@@ -9866,7 +9878,7 @@ function openRosterRotationForMatch(m) {
     return false;
   }
   // v331: tylko otwiera okno — mecz kończy się i łączy w serię dopiero po „Rozpocznij mecz”.
-  if (!requireLiveMatchControl(m) || !canEndMatch(m)) {
+  if ((!window.BadmintonScreen?.canGoOn(m) && !requireLiveMatchControl(m)) || !canEndMatch(m)) {
     showToast('Nie można zmienić składów', 'warn');
     return false;
   }
@@ -14963,6 +14975,7 @@ function startServeDuel(m) {
   }
   ensureServeDuel(m, userSession.playerId ?? null);
   servePickerMatchId = m.id;
+  servePickerOwn = serveDuelKey(m);
   sessionStorage.setItem(SERVE_PICKER_KEY, String(m.id));
   requestWakeLock();
   ensureLivePhaseTimer(m);
@@ -15011,6 +15024,7 @@ function renumberMatchSets(m) {
 }
 
 function clearServePickerTransition() {
+  if (serveDrawNow?.own && !serveDrawRunning) serveDrawNow = null;
   clearTimeout(servePickerConfirmTimer);
   clearTimeout(serveExpandFinalizeTimer);
   servePickerConfirmTimer = null;
@@ -15397,9 +15411,74 @@ document.addEventListener('click', e => {
   sfx('point');
 }, true);
 
+/**
+ * v509: losować można na kilku urządzeniach naraz, ale liczy się pierwszy klik. Każde losowanie ma czas i numer,
+ * więc gdy dwa się miną, wszystkie urządzenia wybierają to samo (wcześniejsze). Pozostałe tylko je pokazują,
+ * a set otwiera to, które losowało. Gdyby zniknęło, po chwili guziki wracają.
+ */
+let serveDrawNow = null; // { matchId, at, id, own, done, timer }
+function claimServeDraw(m) {
+  clearTimeout(serveDrawNow?.timer);
+  return serveDrawNow = { matchId: m.id, key: serveDuelKey(m), at: Date.now(), id: Math.random().toString(36).slice(2, 10), own: true };
+}
+const serveMirror = m => !!m?.serveDuel && !!serveDrawNow && !serveDrawNow.own && serveDrawNow.key === serveDuelKey(m);
+function dropServeMirror(repaint) {
+  if (!serveDrawNow || serveDrawNow.own) return;
+  clearTimeout(serveDrawNow.timer);
+  const id = serveDrawNow.matchId;
+  serveDrawNow = null;
+  if (!servePickerPhase) servePickerChosenSide = null;
+  if (repaint && openMatchId === id && !servePickerPhase && document.querySelector('.serve-picker-layer')) render();
+}
+/** Losowanie z innego urządzenia (js/live.js). */
+function receiveServeDraw(matchId, d) {
+  const m = matches.find(x => Number(x.id) === Number(matchId));
+  if (!m?.serveDuel || !canShowServePicker(m) || servePickerPhase === 'expand') return;
+  const at = Number(d.at) || 0, id = String(d.id || ''), cur = serveDrawNow?.key === serveDuelKey(m) ? serveDrawNow : null;
+  if (cur && (cur.at < at || (cur.at === at && cur.id <= id))) return; // nasze albo już pokazywane było pierwsze
+  clearTimeout(serveDrawNow?.timer);
+  serveDrawRunning = false;
+  clearServePickerTransition();
+  const mine = serveDrawNow = { matchId: m.id, key: serveDuelKey(m), at, id, own: false, timer: 0 };
+  const alive = () => serveDrawNow === mine && !!m.serveDuel;
+  mine.timer = setTimeout(() => { if (serveDrawNow === mine) dropServeMirror(true); }, 11000);
+  const layer = document.querySelector('.serve-picker-layer');
+  if (!layer) return;
+  const choices = [...layer.querySelectorAll('.serve-picker__choice')];
+  layer.querySelector('.serve-picker__draw')?.setAttribute('disabled', '');
+  layer.classList.remove('serve-picker-layer--confirm');
+  layer.querySelector('.serve-expand-shell')?.classList.remove('serve-expand-shell--confirm');
+  layer.querySelectorAll('.serve-picker__shuttle-confirm').forEach(x => x.remove());
+  choices.forEach(b => { b.classList.remove('serve-picker__choice--selected', 'serve-picker__choice--confirm', 'serve-picker__choice--drawing'); b.setAttribute('disabled', ''); });
+  runServeDraw(choices, d.start, d.steps, alive, () => {
+    if (!alive()) return;
+    servePickerChosenSide = d.side;
+    mine.done = true;
+    patchServePickerConfirm(d.side);
+  }, current => sfx('ratchet', { alt: current === 'B' }));
+}
+/** Okno wyboru serwisu pojawia się i znika razem z tym, co dzieje się na innych urządzeniach. */
+setInterval(() => {
+  if (typeof matches === 'undefined' || openMatchId == null) return;
+  const m = matches.find(x => x.id === openMatchId), layer = document.querySelector('.serve-picker-layer');
+  if (!m || servePickerPhase || serveDrawRunning || isLiveSettling()) return;
+  if (layer && !isServeDuelActive(m)) {
+    dropServeMirror();
+    servePickerMatchId = null;
+    try { sessionStorage.removeItem(SERVE_PICKER_KEY); } catch (_) {}
+    layer.remove();
+    if (hasActiveLiveSet(m)) { setPlayOpen = true; setDetailN = null; editSetN = null; }
+    render();
+  } else if (!layer && isServeDuelActive(m) && isMatchActive(m) && isServeDuelStarter(m) && servePickerHidden !== serveDuelKey(m) && !hasActiveLiveSet(m)
+      && !document.querySelector('#app-confirm, #app-alert, #app-tour, .roster-rotation-layer, .serve-expand-shell')) {
+    servePickerMatchId = m.id;
+    render();
+  }
+}, 300);
+
 function confirmServeSide(m, side, drawn = false) {
-  if (!m?.serveDuel || servePickerPhase) return;
-  if (!drawn) window.BadmintonLive?.sendDraw(m, { side, start: side, steps: 0 });
+  if (!m?.serveDuel || servePickerPhase || serveMirror(m)) return;
+  if (!drawn) { const c = claimServeDraw(m); window.BadmintonLive?.sendDraw(m, { side, start: side, steps: 0, at: c.at, id: c.id }); }
   servePickerChosenSide = side;
   earlyPoints.length = 0;
   servePickerPhase = 'confirm';
@@ -15422,7 +15501,7 @@ function confirmServeSide(m, side, drawn = false) {
 
 /** v322: losowanie strony serwującej — krótkie „przeskakiwanie” podświetlenia, potem zwykłe potwierdzenie. */
 function drawServeSide(m) {
-  if (!m?.serveDuel || servePickerPhase || serveDrawRunning) return;
+  if (!m?.serveDuel || servePickerPhase || serveDrawRunning || serveMirror(m)) return;
   const side = Math.random() < 0.5 ? 'A' : 'B';
   const layer = document.querySelector('.serve-picker-layer');
   const choices = layer ? [...layer.querySelectorAll('.serve-picker__choice')] : [];
@@ -15441,9 +15520,11 @@ function drawServeSide(m) {
   let steps = 20 + Math.floor(Math.random() * 9); // 20–29 przeskoków ≈ 2,3–3 s
   // strona przy ostatnim przeskoku = start, jeśli liczba przeskoków nieparzysta
   if ((steps % 2 === 1) !== (start === side)) steps++;
-  window.BadmintonLive?.sendDraw(m, { side, start, steps }); // v490: pozostałe telefony pokazują to samo losowanie
-  runServeDraw(choices, start, steps, () => true, () => {
+  const claim = claimServeDraw(m);
+  window.BadmintonLive?.sendDraw(m, { side, start, steps, at: claim.at, id: claim.id }); // v490: pozostałe telefony pokazują to samo losowanie
+  runServeDraw(choices, start, steps, () => serveDrawNow === claim, () => {
     serveDrawRunning = false;
+    if (serveDrawNow !== claim || !m.serveDuel) return;
     confirmServeSide(m, side, true);
   }, current => sfx('ratchet', { alt: current === 'B' })); // v428: ząbek zegarka dokładnie z przeskokiem podświetlenia
 }
@@ -15456,7 +15537,7 @@ function runServeDraw(choices, start, steps, alive, done, onStep) {
   };
   let i = 0;
   const tick = () => {
-    if (!alive()) return;
+    if (!alive()) { choices.forEach(btn => btn.classList.remove('serve-picker__choice--drawing')); return; }
     const current = i % 2 === 0 ? start : (start === 'A' ? 'B' : 'A');
     choices.forEach(btn => btn.classList.toggle('serve-picker__choice--drawing', btn.dataset.side === current));
     onStep?.(current);
@@ -15567,9 +15648,16 @@ function getScorePickOptions(other, target) {
 
 let scorePick = null;
 
-function openScorePick(m, ctx, side) {
+function openScorePick(m, ctx, side, editN = null) {
   const target = getMatchSetPoints(m);
   let a = null, b = null;
+  if (ctx === 'edit') { // v509: „Edytuj wynik” na ekranie zewnętrznym
+    const row = m.sets?.find(x => x.n === editN && x.status !== 'live');
+    if (!row) return;
+    scorePick = { matchId: m.id, ctx, a: row.scoreA, b: row.scoreB, active: 'A', target, setN: editN };
+    renderScorePick();
+    return;
+  }
   if (ctx === 'live') {
     a = m.liveSet?.scoreA ?? null; b = m.liveSet?.scoreB ?? null;
     if (!isValidFinalSetScore(a, b, target)) { a = null; b = null; }
@@ -15611,7 +15699,7 @@ function renderScorePick() {
       <p class="score-pick__hint"></p>
       <div class="score-pick__grid">${Array.from({ length: cap + 1 }, (_, v) => `<button type="button" class="score-pick__num" data-action="score-pick-num" data-v="${v}">${v}</button>`).join('')}</div>
       <div class="score-pick__foot">
-        <button type="button" class="score-pick__clear" data-action="score-pick-clear" aria-label="Wyczyść wybór">${BROOM_ICON}<span>Wyczyść</span></button>
+        <button type="button" class="score-pick__clear" data-action="score-pick-clear" aria-label="Wyczyść punkty">${BROOM_ICON}<span>Wyczyść punkty</span></button>
         <button type="button" class="btn btn--primary score-pick__ok" data-action="score-pick-ok">Zatwierdź</button>
       </div>
       ${s.ctx === 'live' && !isMatchRefereeMode(m) && canEditMatch(m) ? `<p class="score-pick__void">Set niepełny? Anuluj go, żeby nie psuł statystyk. <button type="button" data-action="score-pick-cancel-set">Anuluj set</button></p>` : ''}
@@ -15647,6 +15735,10 @@ function confirmScorePick() {
   const m = s && matches.find(x => x.id === s.matchId);
   if (!m || !isValidFinalSetScore(s.a, s.b, s.target)) return;
   closeScorePick();
+  if (s.ctx === 'edit') {
+    if (requireMatchEdit(m)) { editSetN = s.setN; saveArchiveSet(m, { scoreA: s.a, scoreB: s.b }); }
+    return;
+  }
   if (s.ctx === 'live') {
     if (!m.liveSet || !requireMatchScore(m)) return;
     m.liveSet.scoreA = s.a; m.liveSet.scoreB = s.b;
@@ -16603,7 +16695,7 @@ function renderMatchActionsHtml(m) {
     return `
               <div class="match-actions">
                 ${refereeOnly(m) && active && !hasOngoingSet && !window.BadmintonScreen?.active() ? '<p class="match-actions__ref">Kolejny set zacznie sędzia</p>' : ''}
-                ${canPlaySet ? window.BadmintonScreen?.startsOnPhone(m) ? BadmintonScreen.startNote() : `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${window.BadmintonScreen?.bandTag() || ''}<span>${playSetLabel}</span></button>` : ''}
+                ${canPlaySet ? `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${window.BadmintonScreen?.bandTag() || ''}<span>${playSetLabel}</span></button>` : ''}
                 ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled match-actions__main" type="button" disabled>${playSetLabel}</button>` : ''}
                 ${pair('btn--end-match')}
                 ${editing ? `<button class="set-play__cancel" data-action="cancel-match-edit" type="button" aria-label="Anuluj zmiany">${CANCEL_SET_ICON} Anuluj zmiany</button>` : ''}
@@ -16612,7 +16704,7 @@ function renderMatchActionsHtml(m) {
   if ((active || editing) && refereeCtl && !editable) {
     return `
               <div class="match-actions match-actions--referee">
-                ${canPlaySet ? window.BadmintonScreen?.startsOnPhone(m) ? BadmintonScreen.startNote() : `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${window.BadmintonScreen?.bandTag() || ''}<span>${playSetLabel}</span></button>` : ''}
+                ${canPlaySet ? `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${window.BadmintonScreen?.bandTag() || ''}<span>${playSetLabel}</span></button>` : ''}
                 ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled match-actions__main" type="button" disabled>${playSetLabel}</button>` : ''}
                 ${pair('btn--end-match')}
               </div>`;
@@ -17421,11 +17513,11 @@ function updateSetPlayDOM(m, opts = {}) {
     const badge = clockWrap.querySelector('.live-badge');
     const wantBreak = ls.status === 'paused';
     const wantLive = ls.status === 'running';
-    const badgeHtml = wantBreak ? renderBreakBadge(true) : wantLive ? renderLiveBadge(true) : '';
+    const badgeHtml = wantBreak ? renderPauseBadge(true) : wantLive ? renderLiveBadge(true) : '';
     if ((wantLive || wantBreak) && !badge) {
       clockWrap.insertAdjacentHTML('afterbegin', badgeHtml);
     } else if (badge && badgeHtml) {
-      const hasBreak = badge.classList.contains('break-badge') || badge.textContent?.includes('Przerwa');
+      const hasBreak = badge.classList.contains('break-badge') || badge.classList.contains('live-badge--break');
       if (wantBreak !== hasBreak) badge.outerHTML = badgeHtml;
     } else if (badge && !badgeHtml) {
       badge.remove();
@@ -17452,9 +17544,9 @@ function renderServePickerChoice(m, side) {
   const ids = side === 'A' ? m.teamA : m.teamB;
   const name = formatTeam(ids, meta, m);
   const selected = servePickerChosenSide === side;
-  const confirming = servePickerPhase === 'confirm' && selected;
+  const confirming = (servePickerPhase === 'confirm' || (serveMirror(m) && serveDrawNow.done)) && selected;
   return `
-    <button class="serve-picker__choice${selected ? ' serve-picker__choice--selected' : ''}${confirming ? ' serve-picker__choice--confirm' : ''}" data-action="pick-server" data-side="${side}" type="button"${servePickerPhase ? ' disabled' : ''}>
+    <button class="serve-picker__choice${selected ? ' serve-picker__choice--selected' : ''}${confirming ? ' serve-picker__choice--confirm' : ''}" data-action="pick-server" data-side="${side}" type="button"${servePickerPhase || serveMirror(m) ? ' disabled' : ''}>
       ${confirming ? `<span class="serve-picker__shuttle-confirm">${renderShuttleIcon(22, 'shuttle-icon serve-picker__shuttle-confirm-icon')}</span>` : `<span class="serve-picker__shuttle-hover" aria-hidden="true">${renderShuttleIcon(20, 'shuttle-icon serve-picker__shuttle-hover-icon')}</span>`}
       ${renderSideAvatars(m, side, 'avatar-sm')}
       <span class="serve-picker__name">${name}</span>
@@ -17482,7 +17574,7 @@ function renderServePickerOverlay(m) {
             ${renderServePickerChoice(m, 'A')}
             ${renderServePickerChoice(m, 'B')}
           </div>
-          <button class="btn btn--primary serve-picker__draw" data-action="draw-server" type="button"${servePickerPhase || serveDrawRunning ? ' disabled' : ''}>${DICE_ICON} Losuj</button>
+          <button class="btn btn--primary serve-picker__draw" data-action="draw-server" type="button"${servePickerPhase || serveDrawRunning || serveMirror(m) ? ' disabled' : ''}>${DICE_ICON} Losuj</button>
         </div>
         ${setStage}
       </div>
@@ -17492,7 +17584,7 @@ function renderServePickerOverlay(m) {
 function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, referee = false, showRefereeTag = true } = {}) {
   const ls = m.liveSet || ensureLiveSet(m);
   const setBadge = ls.status === 'running' ? renderLiveBadge(true)
-    : ls.status === 'paused' ? renderBreakBadge(true) : renderLiveBadge(true);
+    : ls.status === 'paused' ? renderPauseBadge(true) : renderLiveBadge(true);
   const refereeMode = referee || isMatchRefereeMode(m);
   // v454: tablica wyników w poziomie (w pionie .set-live nic nie zmienia). Wszystko w .set-live skaluje się do wielkości okna (cqw/cqh), żeby było widać z kortu.
   const doubles = m.teamA.length > 1 || m.teamB.length > 1;
@@ -17521,7 +17613,7 @@ function renderSetPlayOverlayBody(m, { readonly = false, showTitle = true, refer
           <button class="set-play__tool" data-action="live-undo-point" type="button" aria-label="Cofnij punkt">${LIVE_UNDO_ICON}<span>Cofnij<b class="set-play__tool-more"> punkt</b></span></button>
           ${window.BadmintonPilot?.button(m) || ''}
           ${window.BadmintonScreen?.castButton(m, 'set-play__cast') || ''}
-          <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść</span></button>
+          <button class="set-play__tool" data-action="live-clear-score" type="button">${BROOM_ICON}<span>Wyczyść<b class="set-play__tool-more"> punkty</b></span></button>
           ${canEditMatch(m) && !isMatchRefereeMode(m) && !isMatchArchive(m) ? `<button class="set-play__tool set-play__tool--cancel" data-action="cancel-live-set" type="button">${CLOSE_ICON}<span>Anuluj set</span></button>` : ''}
         </div>`}
       </div></div>`;
@@ -17637,7 +17729,6 @@ function renderSetDetailOverlay(m, setN) {
                 ${serveStack('B')}
                 <div class="${namesClsB}">${nameB}</div>
               </div>
-              ${courtSwapButton(m, 'detail')}
             </div>
           </div>
           <div class="match-info-glass__body set-detail-glass__body">
@@ -17668,7 +17759,7 @@ function renderSetDetailOverlay(m, setN) {
         </div>` : ''}
         ${canEditSetScores(m) ? `
         <div class="set-detail__actions">
-          <button class="set-detail__edit" data-action="open-set-edit" data-set-n="${set.n}" type="button">${EDIT_ICON}<span>Edytuj wynik</span></button>
+          <button class="set-detail__edit" data-action="${window.BadmintonScreen?.active() ? 'screen-edit-set' : 'open-set-edit'}" data-set-n="${set.n}" type="button">${EDIT_ICON}<span>Edytuj wynik</span></button>
           <button class="set-detail__delete" data-action="delete-set" data-set-n="${set.n}" type="button">${TRASH_ICON}<span>Usuń set</span></button>
         </div>` : ''}
           </div>
@@ -17677,9 +17768,8 @@ function renderSetDetailOverlay(m, setN) {
     </div>`;
 }
 
-function saveArchiveSet(m) {
-  const scoreA = parseInt(document.getElementById('archive-score-a')?.value, 10);
-  const scoreB = parseInt(document.getElementById('archive-score-b')?.value, 10);
+function saveArchiveSet(m, scores = getArchiveSetInputScores()) {
+  const { scoreA, scoreB } = scores;
   if (isNaN(scoreA) || isNaN(scoreB) || scoreA < 0 || scoreB < 0) {
     appAlert('Podaj poprawny wynik seta');
     return;
@@ -24428,6 +24518,21 @@ document.addEventListener('click', e => {
     render();
     showToast(`Kort do ${hhmm(at)}`, 'success');
   } else if (act === 'court-alarm-ok') ackCourtAlarm();
+  else if (act === 'court-cancel-set') {
+    const m = matches.find(x => x.id === openMatchId);
+    if (m?.liveSet && requireMatchEdit(m)) void deleteSetFromMatch(m, m.liveSet.n);
+  } else if (act === 'court-end-match') {
+    const id = openMatchId, m = matches.find(x => x.id === id);
+    if (!m || !isMatchActive(m) || !requireLiveMatchControl(m)) return;
+    const live = hasActiveLiveSet(m);
+    void showTapConfirm({ title: 'Zakończyć mecz?', note: live ? 'Trwający set nie będzie zapisany.' : '', confirmLabel: 'Zakończ', danger: live }).then(ok => {
+      let now = ok && matches.find(x => x.id === id);
+      if (!now || !isMatchActive(now)) return;
+      ackCourtAlarm();
+      if (hasActiveLiveSet(now)) { removeSetFromMatch(now, now.liveSet.n, true); now = matches.find(x => x.id === id); }
+      if (now && hasFinishedSets(now) && finalizeMatch(now)) render();
+    });
+  }
 });
 
 /* ---------- dzwonienie ---------- */
@@ -24449,7 +24554,18 @@ function stopCourtAlarm() {
   window.BadmintonSounds?.stop(courtRing.sound);
   courtRing = null;
   document.getElementById('court-alarm')?.remove();
+  document.documentElement.classList.remove('screen--alarm');
 }
+
+/** v509: budzik na ekranie: „Anuluj set” tylko w trakcie seta, „Zakończ mecz” gdy jest co zapisać. */
+function syncCourtAlarmButtons() {
+  const box = document.querySelector('.court-alarm--screen'), m = box && matches.find(x => x.id === openMatchId);
+  if (!box) return;
+  const show = (act, on) => { const b = box.querySelector(`[data-action="${act}"]`); if (b && b.hidden === on) b.hidden = !on; };
+  show('court-cancel-set', !!m && hasActiveLiveSet(m));
+  show('court-end-match', !!m && isMatchActive(m) && hasFinishedSets(m));
+}
+setInterval(syncCourtAlarmButtons, 400);
 
 /** v456: OK na jednym urządzeniu wycisza budzik na wszystkich (`courtAlarm.ack`). */
 function ackCourtAlarm() {
@@ -24476,12 +24592,22 @@ function ringCourtAlarm({ m, at }, kind) {
   box.id = 'court-alarm';
   box.className = `court-alarm${end ? ' court-alarm--end' : ''}`;
   box.setAttribute('role', 'alert');
-  box.innerHTML = `
+  const onScreen = !!window.BadmintonScreen?.active() && !BadmintonScreen.fan();
+  if (onScreen) { box.classList.add('court-alarm--screen'); document.documentElement.classList.add('screen--alarm'); }
+  if (onScreen) box.innerHTML = `
+    <span class="court-alarm__icon">${CLOCK_ICON}</span>
+    <span class="court-alarm__text"><strong>${end ? 'Koniec czasu' : `Za ${min} min koniec`}</strong><small>Kort do ${hhmm(at)}</small></span>
+    <button type="button" class="court-alarm__x" data-action="court-alarm-ok" aria-label="Zamknij">${CLOSE_ICON}</button>
+    ${canEditMatch(m) ? `<span class="court-alarm__row">
+      <button type="button" class="court-alarm__btn" data-action="court-cancel-set">${CLOSE_ICON}<span>Anuluj set</span></button>
+      <button type="button" class="court-alarm__btn" data-action="court-end-match">${FINISH_FLAG_ICON}<span>Zakończ mecz</span></button></span>` : ''}`;
+  else box.innerHTML = `
     <span class="court-alarm__icon">${CLOCK_ICON}</span>
     <span class="court-alarm__text"><strong>${end ? 'Koniec czasu na korcie' : `Za ${min} min koniec czasu`}</strong><small>Kort macie do ${hhmm(at)}</small></span>
     ${canEditMatch(m) ? [[30, '+30 min'], [60, '+1 godz.']].map(([n, l]) => `<button type="button" class="court-alarm__btn" data-action="court-extend" data-min="${n}" data-match-id="${m.id}" aria-label="Przedłuż: ${l}">${l}</button>`).join('') : ''}
     <button type="button" class="court-alarm__btn court-alarm__btn--main" data-action="court-alarm-ok">OK</button>`;
   document.body.appendChild(box);
+  syncCourtAlarmButtons();
   const gap = ((window.BadmintonSounds?.length(sound) || 4) + 1.2) * 1000;
   for (let i = 0; i < (end ? COURT_RINGS : 1); i++) timers.push(setTimeout(() => { if (!window.BadmintonScreen?.mutesPhone()) sfx(sound); }, i * gap)); // gra tylko drugi ekran, jeśli jest połączony
   timers.push(setTimeout(stopCourtAlarm, end ? Math.max(20000, COURT_RINGS * gap + 5000) : 15000));
@@ -27483,7 +27609,9 @@ function handleGlobalModalClick(e) {
     const m = matches.find(x => x.id === openMatchId);
     if (m && requireLiveMatchControl(m) && isServeDuelStarter(m)) {
       e.preventDefault();
-      cancelServePicker(m);
+      if (serveMirror(m)) return;
+      if (isOwnServeDuel(m)) cancelServePicker(m);
+      else if (!window.BadmintonScreen?.active()) { servePickerHidden = serveDuelKey(m); servePickerMatchId = null; render(); } // u innych wybór trwa dalej
     }
   }
 }

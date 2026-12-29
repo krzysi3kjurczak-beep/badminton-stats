@@ -35,7 +35,7 @@ declare
 begin
   v_src := (p_source->>'id')::bigint;
   if v_src is null or p_match is null or coalesce(p_token, '') = '' then
-    raise exception 'bad_request';
+    raise exception 'bad_request_2'; -- „_2”: ekran wie, że może zacząć grę także po zakończonym meczu (v509)
   end if;
   if length(p_source::text) > 60000 or length(p_match::text) > 20000 or length(coalesce(p_teams, '{}'::jsonb)::text) > 4000 then
     raise exception 'too_big';
@@ -55,7 +55,14 @@ begin
   if (v_old->>'rosterRotationNextMatchId') is not null then
     return jsonb_build_object('match_id', (v_old->>'rosterRotationNextMatchId')::bigint, 'taken', true);
   end if;
-  if v_old->>'status' is distinct from 'active' then raise exception 'match_finished'; end if;
+  -- v509: mecz właśnie skończony (do 12 godzin): następna gra tej samej ekipy, a zapisany wynik zostaje bez zmian
+  if v_old->>'status' is distinct from 'active' then
+    if v_old->>'status' is distinct from 'finished'
+       or coalesce((v_old->>'finishedAt')::numeric, (v_old->>'updatedAt')::numeric, 0) < (extract(epoch from v_now) - 12 * 3600) * 1000 then
+      raise exception 'match_finished';
+    end if;
+    p_source := v_old || jsonb_build_object('updatedAt', greatest((extract(epoch from v_now) * 1000)::bigint, coalesce((v_old->>'updatedAt')::numeric, 0)::bigint + 1));
+  end if;
   if (v_old->>'refereePlayerId') is not null then raise exception 'referee_taken'; end if;
   if jsonb_array_length(v_old->'teamA') <> 2 then raise exception 'not_doubles'; end if;
 

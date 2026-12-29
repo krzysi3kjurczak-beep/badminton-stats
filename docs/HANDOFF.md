@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v508 (28.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v508`; `index.html` → `APP_CACHE_VER = '508'` |
-| **Skrypty** | `js/app.js?v=508`, `js/cloud.js?v=508`, `js/push.js?v=508`, `css/styles.css?v=508`, `css/desk.css?v=508`, `js/desk.js?v=508`, `js/logo.js?v=508` |
+| **Ostatni push** | v509 (29.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v509`; `index.html` → `APP_CACHE_VER = '509'` |
+| **Skrypty** | `js/app.js?v=509`, `js/cloud.js?v=509`, `js/push.js?v=509`, `css/styles.css?v=509`, `css/desk.css?v=509`, `js/desk.js?v=509`, `js/logo.js?v=509` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -937,6 +937,7 @@ matchSeriesExpanded: Set<seriesId>
 | v506 | Zmiana stron tylko tam, gdzie drużyny są obok siebie: w telefonie w secie i po secie, na ekranie zewnętrznym wszędzie. Lista jedna pod drugą na stronie meczu (i kafelki setów pod nią) zostaje w stałej kolejności, bez strzałek. |
 | v507 | Ekran zewnętrzny: strzałki zmiany stron nie zasłaniają okien „Zacznij set 1” i „Kto serwuje”; kropka statusu w przerwie i rozgrzewce tak duża jak w secie. |
 | v508 | Opaska przy zablokowanym telefonie: cichy dźwięk był poniżej progu „słyszalności” Chrome (−72,25 dB), więc Android zamrażał stronę po ok. minucie. Teraz ok. −56 dB przy 40 Hz; kanał na żywo i odświeżanie działają też w tle, gdy gra opaska (`BadmintonPilot.awake`). Kto już używał opaski na tym telefonie, ma ją połączoną od razu po utworzeniu meczu (`autoLink`); muzyka wtedy milknie. Plan po grze 29.12: `docs/PLAN-29-12.md`. |
+| v509 | Ekran zewnętrzny po grze 29.12: set 1 i losowanie serwisu na ekranie i na każdym telefonie prowadzącym (`isServeDuelStarter`, `claimServeDraw`/`receiveServeDraw`: liczy się wcześniejszy klik, reszta pokazuje to samo losowanie, `servePickerHidden`); okna „na telefonie” usunięte; set bez zdjęć, duże nazwy; „Pauza” w secie (`renderPauseBadge`), „Przerwa” tylko między setami; opaska: cofnięcie ostatniego punktu 3 s; podsumowanie seta bez strzałek, na ekranie „Edytuj wynik” (`openScorePick(m,'edit')`); punkty przy kresce; mały budzik (`court-alarm--screen`) z „Anuluj set”/„Zakończ mecz”; pełne tło zmiany składów; większe okno punktów ze stronami jak na korcie; po meczu debla „Zmień składy” (`canGoOn`; bez konta wymaga nowego `supabase/screen_next_match.sql`, baza odpowiada wtedy `bad_request_2`) |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |

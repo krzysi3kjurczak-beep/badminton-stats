@@ -216,7 +216,7 @@
     if (typeof matches === 'undefined') return;
     const m = matches.find(x => x.id === openMatchId);
     const want = !!m && m.status === 'active' && isServeDuelActive(m) && !hasActiveLiveSet(m) && !canShowServePicker(m) && !isServeDuelStarter(m)
-      && !isServePickerTransitioning() && (!window.BadmintonScreen?.active() || BadmintonScreen.fan()) && hidden !== duelKey(m) && !document.querySelector('#app-confirm, #app-alert, #app-tour, .roster-rotation-layer');
+      && !isServePickerTransitioning() && hidden !== duelKey(m) && !document.querySelector('#app-confirm, #app-alert, #app-tour, .roster-rotation-layer');
     if (!want) { closeWatch(); return; }
     if (watch?.key === duelKey(m)) return;
     closeWatch(true);
@@ -231,7 +231,9 @@
     watch = { key: duelKey(m), id: m.id, el };
   }
   function showDraw(id, d) {
-    if (!watch || Number(watch.id) !== Number(id) || !['A', 'B'].includes(d?.side) || !['A', 'B'].includes(d.start) || !Number.isInteger(d.steps) || d.steps < 0 || d.steps > 40) return;
+    if (!['A', 'B'].includes(d?.side) || !['A', 'B'].includes(d.start) || !Number.isInteger(d.steps) || d.steps < 0 || d.steps > 40) return;
+    receiveServeDraw(id, d); // v509: urządzenie, które też mogło losować
+    if (!watch || Number(watch.id) !== Number(id)) return;
     const mine = watch, all = [...watch.el.querySelectorAll('.serve-picker__choice')];
     runServeDraw(all, d.start, d.steps, () => watch === mine, () => all.forEach(b => {
       if (b.dataset.side !== d.side) return;

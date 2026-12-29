@@ -9,7 +9,7 @@
   const KEY = 'badminton-screen';
   const OUT_KEY = 'badminton-screen-out'; // na telefonie: ostatnio udostępniony ekran (gdy tamten mecz usunięto)
   const FOLLOW_MS = 12 * 60 * 60 * 1000;
-  let session = null, touchedAt = 0, liveN = null, lastMatchId = null, ownAt = 0, heardState = null, starting = false, nextOk = null, wantPick = null;
+  let session = null, touchedAt = 0, liveN = null, lastMatchId = null, ownAt = 0, heardState = null, starting = false, nextOk = null, nextAfter = false, wantPick = null;
   try { session = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (_) {}
 
   const active = () => !!session;
@@ -116,43 +116,10 @@
   function followRotation() {
     keepGuests();
     const src = matches.find(x => x.id === rosterRotationSourceMatchId);
-    if (!src || src.status !== 'active' || src.rosterRotationNextMatchId || hasActiveLiveSet(src)) {
+    if (!src || (src.status !== 'active' && !canGoOn(src)) || src.rosterRotationNextMatchId || hasActiveLiveSet(src)) {
       closeRosterRotationForm();
       showToast('Gra zmieniła się na innym urządzeniu', 'info');
     }
-  }
-
-  const PHONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.6"/><path d="M10.7 18.4h2.6"/></svg>';
-  /** v471: pierwszy set zaczyna się na telefonie (tam wybiera się serwis). Następna gra po „Zmień składy” na ekranie zaczyna się dalej tutaj. */
-  const startsOnPhone = m => !!session && !!m && !(m.sets || []).length && !hasActiveLiveSet(m) && !isServeDuelActive(m) && !isSeriesFollowUp(m);
-  const startNote = () => '<p class="screen-start match-actions__main" role="status"></p>'; // v488: trzyma miejsce guzika; napis jest w dużym oknie
-  /**
-   * v488: jedno duże okno od „Zacznij set 1 na telefonie” do wyboru serwisu. Zmienia się tylko tekst, więc nic nie miga,
-   * a gdy set rusza, okno rozpływa się nad powiększającym się setem.
-   */
-  function paintServeWait(m) {
-    const picking = !fan() && !!m && m.status === 'active' && isServeDuelActive(m) && !hasActiveLiveSet(m) && !canShowServePicker(m) && !isServePickerTransitioning();
-    const waiting = !fan() && !picking && !!m && m.status === 'active' && startsOnPhone(m) && !canShowServePicker(m) && !isServePickerTransitioning();
-    let el = document.getElementById('screen-serve');
-    if (!picking && !waiting) {
-      if (el && !el.classList.contains('screen-serve--out')) { el.classList.add('screen-serve--out'); setTimeout(() => el.remove(), 450); }
-      return;
-    }
-    if (el?.classList.contains('screen-serve--out')) { el.remove(); el = null; }
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'screen-serve';
-      el.className = 'screen-serve';
-      el.setAttribute('role', 'status');
-      el.innerHTML = `<div class="screen-serve__panel">${PHONE}<strong></strong><p></p></div>`;
-      document.body.appendChild(el);
-    }
-    const title = picking ? 'Wybierz na telefonie, kto serwuje' : 'Zacznij set 1 na telefonie';
-    const warm = waiting ? document.querySelector('.match-page .warmup-badge, .match-page [data-warmup-time]')?.textContent.trim() : '';
-    const sub = warm || (picking ? 'Set otworzy się tutaj sam.' : 'Reszta pokaże się tutaj sama.');
-    const [t, p] = [el.querySelector('strong'), el.querySelector('p')];
-    if (t.textContent !== title) { t.textContent = title; t.classList.remove('screen-serve__swap'); void t.offsetWidth; t.classList.add('screen-serve__swap'); }
-    if (p.textContent !== sub) p.textContent = sub;
   }
 
   /** v488: set, który właśnie ruszył, powiększa się od środka zamiast wskakiwać. */
@@ -193,22 +160,22 @@
     const st = ended && !who ? document.querySelector('.match-page .match-hero__status') : null;
     if (st && document.querySelector('.match-detail__winner') && st.dataset.draw !== 'Remis') st.dataset.draw = 'Remis';
     if (!m || m.status === 'active' || !aside) { box?.remove(); return; }
-    if (box && aside.contains(box)) return;
+    const go = canGoOn(m);
+    if (box && aside.contains(box) && box.dataset.go === String(go)) return;
     box?.remove();
-    aside.insertAdjacentHTML('beforeend', `<div class="screen-end" id="screen-end">
+    aside.insertAdjacentHTML('beforeend', `<div class="screen-end" id="screen-end" data-go="${go}">
         <button class="btn screen-end__info" data-action="toggle-match-info" type="button">${STATS}<span>Szczegóły meczu</span></button>
-        <button class="btn btn--primary" data-action="screen-close" type="button">${CLOSE}<span>Zamknij mecz</span></button></div>`);
+        ${go ? `<button class="btn btn--rotation" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">Zmień składy</button>`
+          : `<button class="btn btn--primary" data-action="screen-close" type="button">${CLOSE}<span>Zamknij mecz</span></button>`}</div>`);
   }
 
   function sync() {
     if (!session || authBootstrapPending) return;
-    if (starting || rosterRotationOpen) paintServeWait(null);
     if (starting || rosterRotationOpen) { if (rosterRotationOpen && !starting) followRotation(); return; }
     dropGuests();
     if (!fan()) void checkNext();
     const m = target();
     paintGone(m);
-    paintServeWait(m);
     paintEnd(m);
     if (!m) return;
     if (isServePickerTransitioning() || document.querySelector('#score-pick, #app-confirm, .pick-dialog')) return;
@@ -253,13 +220,16 @@
   /* ---------- następna gra w serii debla prosto z ekranu ---------- */
   const loggedIn = () => userSession.loggedIn && hasAuthAccount();
   const needsServer = () => !!session && !loggedIn();
+  /** v509: po meczu debla „Zmień składy” prosto z ekranu wyniku. Bez konta dopiero, gdy baza na to pozwala (screen_next_match z 29.12). */
+  const canGoOn = m => !!session && !fan() && !!m && m.status === 'finished' && !isMatchArchive(m) && Number(m.id) === Number(session.matchId) && !!session.token
+    && m.refereeToken === session.token && isDoublesMatch(m) && !m.rosterRotationNextMatchId && Date.now() - (m.finishedAt || m.updatedAt || 0) < FOLLOW_MS && (loggedIn() || nextAfter);
   const canStartNext = () => !!session && (loggedIn() || nextOk === true);
   /** Czy baza ma już funkcję dla ekranu (bez niej guzik „Zmień składy” się nie pokazuje). */
   async function checkNext() {
     if (!needsServer() || nextOk !== null) return;
     nextOk = false;
     try { await BadmintonCloud.screenNextMatch({ p_source: null, p_match: null, p_teams: null, p_token: '', p_guests: [] }); nextOk = true; } catch (err) {
-      if (/bad_request/.test(err?.message || '')) nextOk = true;
+      if (/bad_request/.test(err?.message || '')) { nextOk = true; nextAfter = /bad_request_2/.test(err.message); }
       else if (!/PGRST202|42883|404|not find|does not exist/i.test(`${err?.code} ${err?.message}`)) setTimeout(() => { nextOk = null; }, 20000);
     }
     if (nextOk && openMatchId != null) render();
@@ -501,7 +471,7 @@
   /** v505: strzałki zmiany stron: jeden element na środku ekranu, więc w secie, w przerwie i po secie są w tym samym miejscu. */
   function paintSwap() {
     const m = matches.find(x => x.id === openMatchId);
-    const show = !!session && !fan() && !!m && isMatchActive(m) && canScoreMatch(m) && !!document.querySelector('.set-live, .set-detail-face, .match-hero__teams');
+    const show = !!session && !fan() && !!m && isMatchActive(m) && canScoreMatch(m) && !!document.querySelector('.set-live, .match-hero__teams') && !document.querySelector('.set-detail-glass');
     let el = document.getElementById('screen-swap');
     if (!show) { el?.remove(); return; }
     if (el) return;
@@ -536,7 +506,7 @@
 
   // Na tym ekranie działają tylko guziki meczu i seta; reszta aplikacji jest niedostępna.
   const ALLOWED = ['play-set', 'resume-set-play', 'end-match', 'pick-server', 'draw-server', 'cancel-serve-picker-backdrop',
-    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'court-swap', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation'];
+    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'court-swap', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation', 'screen-edit-set'];
   // kibic: oglądanie setów i statystyk; reszta (punkty, koniec, składy) i tak się u niego nie pokazuje
   const ALLOWED_FAN = ['open-set', 'resume-set-play', 'close-set-play', 'toggle-match-info', 'close-match-info', 'screen-off', 'screen-close', 'screen-leave', 'screen-browse'];
   const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv, #fan-who, #fan-send';
@@ -560,7 +530,6 @@
   function closeViews() {
     document.getElementById('screen-gone')?.remove();
     document.documentElement.classList.remove('screen--set', 'screen--gone');
-    paintServeWait(null);
     paintEnd(null);
     dismissAppConfirm(false);
     stopCourtAlarm();
@@ -745,6 +714,10 @@
     } else if (act === 'screen-close') {
       showTapConfirm({ title: 'Zamknąć ten mecz?' }).then(ok => { if (ok) exit(); });
     }
+    if (act === 'screen-edit-set') {
+      const m = matches.find(x => x.id === openMatchId);
+      if (m && canEditSetScores(m)) openScorePick(m, 'edit', 'A', Number(e.target.closest('[data-set-n]').dataset.setN));
+    }
     if (act === 'screen-leave') exit();
     if (act === 'screen-browse') { browsing = true; setPlayOpen = false; setDetailN = null; render(); }
     else if (fan() && e.target.closest?.('[data-action="resume-set-play"]')) browsing = false;
@@ -756,5 +729,5 @@
 
   /** Ekran, który nie pokazuje trwającego meczu, przyjmie nowy (czeka na stronie startowej albo stoi na wyniku). */
   const free = () => !fan() && !!document.getElementById('screen-tv') || (!!session && !fan() && matches.find(x => Number(x.id) === Number(session.matchId))?.status !== 'active');
-  window.BadmintonScreen = { icon: CAST, fan, connectFan, asksHere, bandTag, touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, startsOnPhone, startNote, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { icon: CAST, fan, connectFan, asksHere, bandTag, touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, canGoOn, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();

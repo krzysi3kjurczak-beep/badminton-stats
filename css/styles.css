@@ -11683,7 +11683,6 @@ html.court-swapped .set-detail-face > .set-detail-face__score { display: flex; f
 .set-play__live-score, .match-hero__teams, .set-detail-face { position: relative; }
 .court-swap--set { left: 50%; top: 64%; }
 html.land:not(.screen) .court-swap--set { top: 20%; }
-.court-swap--detail { left: 50%; top: calc(var(--sd) + 26px); }
 /* ekran zewnętrzny: duże strzałki na kresce, zawsze w tym samym punkcie */
 .court-swap--screen { --cs: clamp(48px, calc(9.5vmin / var(--z, 1)), 130px); position: fixed; z-index: 206; left: 50%; top: 61%; width: var(--cs); height: var(--cs); margin: calc(var(--cs) / -2) 0 0 calc(var(--cs) / -2); }
 .court-swap--screen::after { inset: 4%; background: radial-gradient(#10171f 62%, rgba(16, 23, 31, 0) 72%); }
@@ -11692,7 +11691,70 @@ html.land:not(.screen) .court-swap--set { top: 20%; }
 #app:has(.new-match-layer, .match-info-layer, .serve-picker-layer) .court-swap--screen { display: none; }
 body:has(> :is(#screen-serve, #screen-gone, #score-pick, .score-pick)) .court-swap--screen { display: none; } /* v507: nie zasłaniają okien nad meczem */
 html.screen .set-detail-glass .set-detail__meta--first { position: relative; top: -7cqh; } /* nad strzałkami, które stoją zawsze na 61% wysokości */
-html.land:not(.screen) .court-swap--detail { left: 58%; top: auto; bottom: -46px; }
 /* v507: kropka statusu w przerwie i rozgrzewce na ekranie zewnętrznym jest tak duża jak zielona w secie */
 html.screen .match-hero__status .live-dot { flex: none; width: clamp(14px, calc(3vmin / var(--z, 1)), 24px); height: clamp(14px, calc(3vmin / var(--z, 1)), 24px); }
 html.screen .match-hero__status .live-badge { gap: .5em; }
+
+/* v509: ekran zewnętrzny */
+/* set: bez zdjęć, za to duże nazwy i punkty */
+html.screen #app .set-live .set-play__avatar-row { display: none; }
+@container setlive (min-aspect-ratio: 1 / 1) and (min-height: 431px) {
+  html.screen #app .set-live__in.set-live__in { --sc: min(35cqh, 18.5cqw); }
+  html.screen #app .set-live .set-play__side-name.set-play__side-name { font-weight: 700; text-align: center; font-size: min(15cqh, 8cqw); }
+  html.screen #app .set-live--doubles .set-play__side-name.set-play__side-name { font-size: min(12cqh, 6cqw); }
+  html.screen #app .set-live--long .set-play__side-name.set-play__side-name { font-size: min(10cqh, 5.2cqw); }
+}
+@container setlive (min-aspect-ratio: 1 / 1) and (max-height: 430px) {
+  html.screen #app .set-live .set-play__side-name.set-play__side-name { grid-area: 1 / 1 / 3 / 2; align-self: center; font-weight: 700; line-height: 1.1; -webkit-line-clamp: 4; line-clamp: 4; font-size: min(11cqh, 4.4cqw); }
+}
+@container setlive (max-aspect-ratio: 999 / 1000) {
+  html.screen #app .set-live__in.set-live__in { --sc: min(20cqh, 32cqw); }
+  html.screen #app .set-live .set-play__side-name.set-play__side-name { font-weight: 700; font-size: min(7cqh, 9cqw); }
+  html.screen #app .set-live--doubles .set-play__side-name.set-play__side-name { font-size: min(5.6cqh, 7.4cqw); }
+  html.screen #app .set-live .set-play__side-head { padding-bottom: 10cqh; }
+  html.screen #app .set-live .set-play__score-row { position: relative; }
+  html.screen #app .set-live .serve-big { display: grid; position: absolute; --sh: min(8cqh, 13cqw); right: auto; left: 50%; top: auto; bottom: calc(100% + 1.4cqh); margin: 0 0 0 calc(var(--sh) / -2); }
+}
+/* mecz: punkty przy kresce, zdjęcia i nazwy na zewnątrz */
+@media (orientation: landscape) {
+  html.screen .match-hero__row.match-board__side { justify-content: space-between; padding-left: 3%; padding-right: 5%; }
+  html.screen .match-hero__who { flex: 1 1 0; }
+  html.screen:not(.court-swapped) .match-hero__teams > .match-board__side--b, html.screen.court-swapped .match-hero__teams > .match-board__side--a { flex-direction: row-reverse; padding-left: 5%; padding-right: 3%; }
+}
+/* poprawka wyniku po secie */
+html.screen .set-detail-glass .set-detail-glass__body { position: static; }
+html.screen #app .set-detail__actions { display: flex !important; position: absolute; z-index: 2; left: 12px; top: 10px; margin: 0; padding: 0; border: 0; }
+html.screen #app .set-detail__edit { min-height: 44px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--text-primary); font-size: clamp(.86rem, 2.4cqh, 1.3rem); }
+@media (max-width: 560px) { html.screen #app .set-detail__edit { padding: 0 11px; } }
+html.screen .set-detail__delete { display: none; }
+@media (min-width: 900px) and (min-height: 700px) { html.screen .serve-expand-shell--compact { zoom: 1.9; } }
+@media (min-width: 1700px) and (min-height: 900px) { html.screen .serve-expand-shell--compact { zoom: 2.6; } }
+/* budzik obok zegara */
+.court-alarm--screen { left: auto; right: calc(16px + env(safe-area-inset-right, 0px)); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; box-sizing: border-box; padding: 8px 8px 8px 12px; }
+html.screen .court-alarm--screen { zoom: 1; top: calc(74px + env(safe-area-inset-top, 0px)); width: min(340px, calc(25vw / var(--z, 1))); }
+.court-alarm--screen .court-alarm__icon svg { width: 26px; height: 26px; }
+.court-alarm--screen .court-alarm__text { flex: none; min-width: 0; }
+.court-alarm--screen .court-alarm__text strong { font-size: 1rem; }
+.court-alarm__x { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; }
+.court-alarm__row { grid-column: 1 / -1; display: flex; gap: 8px; }
+.court-alarm--screen .court-alarm__btn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 42px; padding: 4px 6px; font-size: .82rem; }
+.court-alarm--screen .court-alarm__btn[hidden], .court-alarm__row:not(:has(.court-alarm__btn:not([hidden]))) { display: none; }
+.court-alarm--screen .court-alarm__btn svg { flex: none; width: 17px; height: 17px; }
+html.screen--alarm #app .set-live .set-play__tools .set-play__tool--cancel { visibility: hidden !important; opacity: 0; }
+@media (min-width: 1700px) and (min-height: 900px) { html.screen .court-alarm--screen { zoom: 1.5; top: 60px; } }
+@media (orientation: portrait) {
+  html.screen .court-alarm--screen { right: 0; left: 0; margin: 0 auto; top: calc(66px + env(safe-area-inset-top, 0px)); width: min(400px, calc(100vw / var(--z, 1) - 32px)); }
+  html.screen--set .court-alarm--screen { top: calc(6px + env(safe-area-inset-top, 0px)); width: min(400px, calc(100vw / var(--z, 1) - 130px)); }
+}
+@media (orientation: landscape) and (max-height: 500px) { html.screen .court-alarm--screen { top: calc(5px + env(safe-area-inset-top, 0px)); padding: 2px 4px 5px 10px; gap: 2px 8px; } .court-alarm--screen .court-alarm__text strong { font-size: .9rem; } .court-alarm--screen .court-alarm__btn { min-height: 38px; padding: 2px 4px; font-size: .78rem; } .court-alarm--screen .court-alarm__btn svg { display: none; } }
+/* zmiana składów na pełnym tle */
+html.screen .roster-rotation-layer { background: var(--bg-base); backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.screen .roster-rotation-layer .overlay-layer__backdrop { display: none; }
+/* wpisywanie punktów: większe, strony tak jak na korcie */
+html.court-swapped .score-pick__tile[data-side="B"] { order: -1; }
+html.court-swapped .score-pick__tile[data-side="A"] { order: 1; }
+@media (min-height: 560px) { html.screen .score-pick__num { height: 54px; font-size: 1.25rem; } }
+@media (min-width: 900px) and (min-height: 560px) { html.screen .score-pick__sheet { zoom: 1.4; max-width: 860px; max-height: calc(calc(100dvh / var(--z, 1)) / 1.4 - 12px); } }
+@media (min-width: 1700px) and (min-height: 900px) { html.screen .score-pick__sheet { zoom: 2; max-height: calc(calc(100dvh / var(--z, 1)) / 2 - 12px); } }
+.set-play__tool b { font-weight: inherit; }
+@container setsum (min-aspect-ratio: 1 / 1) and (max-height: 430px) { html.screen .set-detail-glass .set-detail-face .set-detail-face__score.match-board__score--xl { font-size: min(32cqh, 15cqw); } }
