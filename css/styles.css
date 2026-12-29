@@ -11652,21 +11652,13 @@ html.screen .match-hero__warm strong { font-size: clamp(1.2rem, calc(6vmin / var
 @keyframes place-lock { 0% { transform: rotate(0) scale(1); } 60% { transform: rotate(180deg) scale(1.25); } 100% { transform: rotate(180deg) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .place-field--hit :is(.place-field__icon, svg) { animation: none !important; } }
 /* v499: wymuszona zmiana serwisu */
-.set-play__side--forced::after { content: ''; position: absolute; z-index: 3; inset: -1px; border: 3px solid #a78bfa; border-radius: inherit; box-shadow: 0 0 22px rgba(167, 139, 250, .65), inset 0 0 22px rgba(167, 139, 250, .3); pointer-events: none; animation: serve-forced 1.3s ease-out forwards; }
+.set-play__side--forced::after { content: ''; position: absolute; z-index: 3; inset: -1px; border: 3px solid var(--accent); border-radius: inherit; box-shadow: 0 0 22px rgba(61, 214, 140, .65), inset 0 0 22px rgba(61, 214, 140, .3); pointer-events: none; animation: serve-forced 1.3s ease-out forwards; }
 @keyframes serve-forced { 0% { opacity: 0; } 12%, 55% { opacity: 1; } 100% { opacity: 0; } }
 .set-play__side { user-select: none; -webkit-user-select: none; touch-action: manipulation; }
 .admin-test--serve { flex-wrap: wrap; }
 .admin-test--serve .ui-switch--on { border-color: var(--admin); background: var(--admin-bg); } .admin-test--serve .ui-switch--on .ui-switch__knob { background: var(--admin); }
-.admin-test__how { flex: 1 0 100%; display: grid; gap: 6px; margin: 0; padding: 10px 0 0 16px; border-top: 1px solid var(--admin-border); color: var(--text-secondary); font-size: .8rem; line-height: 1.4; }
-.admin-test__how b { color: var(--text-primary); font-weight: 600; }
-.admin-test__info { flex: none; display: grid; place-items: center; width: 38px; height: 38px; margin: -6px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer; }
-.admin-test__info[aria-expanded="true"] { background: var(--admin-bg); color: var(--admin); }
 .admin-test--serve { gap: 10px 5px; padding: 12px; }
 .admin-test--serve .admin-test__text strong { font-size: .86rem; letter-spacing: -.01em; }
-/* v501: przytrzymanie kafelka wypełnia go na fioletowo (2,5 s, jak FORCE_SERVE_HOLD_MS) */
-.set-play__side--holdable { touch-action: none; -webkit-touch-callout: none; }
-.set-play__side--holdable img { -webkit-user-drag: none; -webkit-touch-callout: none; }
-.set-play__side--holding::before { content: ''; position: absolute; z-index: 2; inset: 0; border-radius: inherit; background: linear-gradient(rgba(167, 139, 250, .38), rgba(167, 139, 250, .38)) bottom / 100% 0 no-repeat; box-shadow: inset 0 0 0 2px rgba(167, 139, 250, .8); pointer-events: none; animation: serve-hold 2.3s linear .2s both; }
 @keyframes serve-hold { 0% { opacity: 0; background-size: 100% 0; } 6% { opacity: 1; } 100% { opacity: 1; background-size: 100% 100%; } }
 /* v504: pod formularzami (skład, nowy mecz, plan) nie prześwituje ekran, na którym zostały otwarte — wcześniej jego guziki wystawały nad dolnym menu */
 html:not(.land):not(.screen) .new-match-layer { background: var(--bg-base); }
@@ -11883,3 +11875,20 @@ html:not(.land):not(.screen) #app .set-live--doubles .set-play__side .set-play__
 .team-exists .btn { flex: none; width: auto; min-height: 44px; margin: 0; padding: 0 18px; }
 .new-team-form__save:disabled { opacity: .4; }
 .new-team-form__players { margin: 8px 0 16px; }
+/* v513: przytrzymanie lotki: wypełnia się na zielono (1,2 s, jak SERVE_HOLD_MS), potem dymek */
+.set-live .set-play__side--server .serve-big { position: relative; cursor: pointer; touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.set-live .set-play__side--server .serve-big::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; } /* większe pole dotyku */
+.serve-big img { pointer-events: none; -webkit-user-drag: none; }
+.serve-big::after { content: ''; position: absolute; z-index: 0; left: 0; right: 0; bottom: 0; height: 0; background: var(--accent); }
+.serve-big--holding { overflow: hidden; }
+.serve-big--holding::after { height: 100%; transition: height 1.2s linear; }
+.serve-big .serve-big__icon { position: relative; z-index: 1; }
+.serve-change { position: fixed; z-index: 100002; box-sizing: border-box; width: max-content; max-width: min(290px, calc(100vw / var(--z, 1) - 20px)); padding: 14px 16px; border: 1px solid var(--accent); border-radius: 18px; background: #17231f; color: var(--text-primary); text-align: center; box-shadow: 0 12px 36px rgba(0, 0, 0, .55); animation: fadeIn .16s ease; }
+.serve-change::after { content: ''; position: absolute; left: var(--tip-x, 50%); bottom: -7px; width: 12px; height: 12px; margin-left: -6px; background: inherit; border: solid var(--accent); border-width: 0 1px 1px 0; transform: rotate(45deg); }
+.serve-change strong, .serve-change small { display: block; }
+.serve-change strong { font-size: 1.05rem; }
+.serve-change small { margin-top: 3px; color: var(--text-secondary); font-size: .84rem; }
+.serve-change__row { display: flex; gap: 10px; margin-top: 12px; }
+.serve-change__yes { flex: 1; min-height: 46px; border: 0; border-radius: 12px; background: var(--accent); color: #08130d; font: inherit; font-weight: 700; cursor: pointer; }
+.serve-change__no { display: grid; place-items: center; width: 52px; min-height: 46px; padding: 0; border: 1px solid var(--border-strong); border-radius: 12px; background: none; color: var(--text-primary); cursor: pointer; }
+@media (min-width: 900px) and (min-height: 560px) { html.screen .serve-change { font-size: 1.3rem; max-width: 420px; padding: 20px 22px; } html.screen .serve-change strong { font-size: 1.5rem; } html.screen .serve-change small { font-size: 1.05rem; } html.screen .serve-change__row button { min-height: 62px; } html.screen .serve-change__no { width: 70px; } }

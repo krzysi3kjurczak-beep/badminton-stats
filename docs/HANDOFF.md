@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v512 (29.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v512`; `index.html` → `APP_CACHE_VER = '512'` |
-| **Skrypty** | `js/app.js?v=512`, `js/cloud.js?v=512`, `js/push.js?v=512`, `css/styles.css?v=512`, `css/desk.css?v=512`, `js/desk.js?v=512`, `js/logo.js?v=512` |
+| **Ostatni push** | v513 (29.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v513`; `index.html` → `APP_CACHE_VER = '513'` |
+| **Skrypty** | `js/app.js?v=513`, `js/cloud.js?v=513`, `js/push.js?v=513`, `css/styles.css?v=513`, `css/desk.css?v=513`, `js/desk.js?v=513`, `js/logo.js?v=513` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -941,6 +941,7 @@ matchSeriesExpanded: Set<seriesId>
 | v510 | Punkty liczy każdy zalogowany z listy „na hali” (`isHallHelper`: `presentIds`, nie gra, nie sędziuje): plusy, minusy, serwis, pauza, start seta; bez kończenia meczu, składów i anulowania seta. Taka osoba nie wpada w tryb kibica, nawet gdy wcześniej kliknęła „Kibicuj”. Rozgrzewka turkusowa `#2dd9e0` |
 | v511 | „Koniec gry” do bliskich wszystkich grających wysyła serwer 10 min po meczu albo serii: `supabase/personal_push.sql` (`personal_tick` co minutę w pg_cron, kolejka `push_outbox`, wysyłka funkcją `plan-reminders` z `{outbox:true}`, `personal_sent_log` przeciw powtórkom); zasady i klucze jak `getPersonalDoneState`, telefon po 15 min tylko w zapasie. Przełącznik „Wysyłanie automatyczne” (`personalNotify.auto`). Karta w profilu zwinięta po każdym wejściu (`personalPanelOpen`). Po 5 min pytanie w centrum powiadomień (`getPersonalAsk`, nic nie zapisuje) |
 | v512 | Szukanie drużyn (`teamSearch`, `getFoundTeams`): pole na imię albo nazwę (bez polskich znaków też działa) i rząd zawodników; jedna osoba = jej drużyny, dwie = wspólna. Od 7 drużyn; po wyjściu z zakładki czyści się, po powrocie z drużyny zostaje; goście na końcu rzędu. Nowa drużyna: od razu informacja „Taka drużyna już jest” z „Otwórz” (`renderNewTeamExisting`), bez blokady „jest w grze”, zajęta automatyczna nazwa dostaje numer (`freeAutoTeamName`), osoby obok siebie (`renderNewTeamPlayers`), zdjęcie pierwszej osoby od razu u góry, bez „(opcjonalnie)” |
+| v513 | Zmiana serwującego dla każdego, kto liczy punkty (telefon i ekran zewnętrzny): przytrzymanie lotki 1,2 s (`SERVE_HOLD_MS`, `.serve-big--holding`), dymek „Zmienić serwującego?” (`.serve-change`), potem `forceServe`. Przełącznik i przytrzymanie kafelka z panelu admina usunięte |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
