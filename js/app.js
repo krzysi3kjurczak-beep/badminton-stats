@@ -391,8 +391,15 @@ document.addEventListener('click', e => {
 });
 setInterval(() => { if (typeof matches !== 'undefined' && openMatchId != null) syncCourtSwap(); }, 300);
 
+/** v510: ktoś z listy „na hali”, kto akurat nie gra: liczy punkty i zaczyna sety, ale nie kończy meczu ani nie zmienia składów. */
+function isHallHelper(m) {
+  const pid = userSession.playerId;
+  return !!m && pid != null && isMatchActive(m) && !isMatchArchive(m) && hasAuthAccount() && !isMatchParticipant(m) && !isMatchRefereeMode(m)
+    && !window.BadmintonScreen?.active() && (m.presentIds || []).some(id => Number(id) === Number(pid));
+}
+
 function canScoreMatch(m) {
-  return (canEditMatch(m) && !refereeOnly(m)) || canRefereeScore(m);
+  return ((canEditMatch(m) || isHallHelper(m)) && !refereeOnly(m)) || canRefereeScore(m);
 }
 
 function requireMatchScore(m) {
@@ -429,7 +436,7 @@ function requireMatchEdit(m) {
 }
 
 function canControlLiveMatch(m) {
-  return canEditMatch(m) || canRefereeControlMatch(m);
+  return canEditMatch(m) || canRefereeControlMatch(m) || isHallHelper(m);
 }
 
 function requireLiveMatchControl(m) {
@@ -8296,7 +8303,7 @@ function isServeDuelStarter(m) {
   if (canRefereeScore(m)) return true;
   // v509: losuje i wybiera każde urządzenie, które prowadzi mecz (także ekran); admin z boku tylko, gdy sam zaczął
   if (window.BadmintonScreen?.active()) return BadmintonScreen.canControl(m);
-  if (canScoreMatch(m) && (isMatchParticipant(m) || isMatchCreator(m))) return true;
+  if (canScoreMatch(m) && (isMatchParticipant(m) || isMatchCreator(m) || isHallHelper(m))) return true;
   const starterId = m.serveDuel.startedByPlayerId;
   return starterId != null && userSession.playerId === starterId;
 }
@@ -16665,7 +16672,7 @@ function renderMatchResumeBtn(m) {
 function canStartNextSetFromDetail(m, set) {
   if (!m || !set || set.status === 'live') return false;
   if (!isMatchActive(m) || isMatchArchive(m) || isMatchEditMode(m) || reopenMatchEdit) return false;
-  if (!(canEditMatch(m) || canRefereeControlMatch(m)) || refereeOnly(m)) return false;
+  if (!canControlLiveMatch(m) || refereeOnly(m)) return false;
   if (hasActiveLiveSet(m) || isServeDuelActive(m)) return false;
   const lastN = Math.max(0, ...(m.sets || []).filter(s => s.status !== 'live').map(s => s.n));
   return set.n === lastN;
@@ -16680,7 +16687,7 @@ function renderMatchActionsHtml(m) {
   const archive = isMatchArchive(m);
   const duelActive = isServeDuelActive(m);
   const hasOngoingSet = hasActiveLiveSet(m);
-  const canPlaySet = !refereeOnly(m) && (editable || refereeCtl) && (active || editing) && !hasOngoingSet && !duelActive;
+  const canPlaySet = !refereeOnly(m) && (editable || refereeCtl || isHallHelper(m)) && (active || editing) && !hasOngoingSet && !duelActive;
   const duelBlocksPlay = !refereeOnly(m) && (editable || refereeCtl) && (active || editing) && !hasOngoingSet && duelActive;
   const canEnd = (editable || refereeCtl) && canEndMatch(m);
   const nextSetN = Math.max(0, ...(m.sets || []).map(s => s.n || 0)) + 1;
@@ -16712,6 +16719,12 @@ function renderMatchActionsHtml(m) {
                 ${canPlaySet ? `<button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button">${window.BadmintonScreen?.bandTag() || ''}<span>${playSetLabel}</span></button>` : ''}
                 ${duelBlocksPlay ? `<button class="btn btn--primary btn--full btn--disabled match-actions__main" type="button" disabled>${playSetLabel}</button>` : ''}
                 ${pair('btn--end-match')}
+              </div>`;
+  }
+  if (active && !editable && canPlaySet && isHallHelper(m)) {
+    return `
+              <div class="match-actions">
+                <button class="btn btn--primary btn--full match-actions__main" data-action="play-set" type="button"><span>${playSetLabel}</span></button>
               </div>`;
   }
   if (active && !editable && duelActive) {
@@ -29460,7 +29473,7 @@ async function onContentClick(e) {
     const matchId = openMatchId;
     if (matchId == null) return;
     const m = matches.find(x => x.id === matchId);
-    if (!m || !requireLiveMatchControl(m) || !canEndMatch(m)) return;
+    if (!m || isHallHelper(m) && !canEditMatch(m) || !requireLiveMatchControl(m) || !canEndMatch(m)) return;
     // v482: trwający set. Wcześniej pierwsze kliknięcie zamykało go po cichu z bieżącym wynikiem, jeszcze przed potwierdzeniem
     if (hasActiveLiveSet(m) && !isMatchArchive(m) && !reopenMatchEdit) {
       showAppConfirm({

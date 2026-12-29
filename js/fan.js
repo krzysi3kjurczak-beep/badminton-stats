@@ -27,7 +27,7 @@
   const linkOnly = () => !userSession.loggedIn && read(sessionStorage, LINK_KEY) === '1' && !!getWatchSession();
   const release = () => write(sessionStorage, LINK_KEY, null);
   function isFan(m) {
-    if (!m || isMatchArchive(m) || isMatchParticipant(m) || isMatchRefereeMode(m)) return false;
+    if (!m || isMatchArchive(m) || isMatchParticipant(m) || isMatchRefereeMode(m) || isHallHelper(m)) return false; // v510: kto jest na hali, może liczyć punkty
     if (window.BadmintonScreen?.active()) return BadmintonScreen.fan();
     if (isSpectatorMode()) return true;
     const mine = state && matches.find(x => Number(x.id) === state.id);
@@ -332,7 +332,7 @@
   const closeTip = () => document.getElementById('fan-tip')?.remove();
   function tip() {
     const m = current(), el = document.getElementById('fan-tip');
-    const want = !!m && userSession.loggedIn && getSessionRole() === 'player' && isMatchLiveActive(m) && !isMatchEditMode(m) && !isMatchParticipant(m) && !isMatchRefereeMode(m) && !hasFreshRefereeRequest(m)
+    const want = !!m && userSession.loggedIn && getSessionRole() === 'player' && isMatchLiveActive(m) && !isMatchEditMode(m) && !isMatchParticipant(m) && !isMatchRefereeMode(m) && !isHallHelper(m) && !hasFreshRefereeRequest(m)
       && !isFan(m) && !setPlayOpen && currentTab === 'matches' && !window.BadmintonScreen?.active();
     if (!want) { closeTip(); return; }
     if (el) { el.hidden = busy(); return; }
@@ -348,7 +348,7 @@
       <button type="button" class="pilot-tip__btn pilot-tip__btn--main" data-fan="enter">Kibicuj</button><button type="button" class="pilot-tip__btn" data-fan="later">Nie teraz</button>`;
     document.body.appendChild(t);
   }
-  const button = m => userSession.loggedIn && isMatchLiveActive(m) && !isMatchEditMode(m) && !isMatchParticipant(m) && !isMatchRefereeMode(m) && !isFan(m)
+  const button = m => userSession.loggedIn && isMatchLiveActive(m) && !isMatchEditMode(m) && !isMatchParticipant(m) && !isMatchRefereeMode(m) && !isHallHelper(m) && !isFan(m)
     ? `<button class="match-invite-row__btn match-invite-row__btn--fan" data-fan="enter" type="button">${ICON.replace(/width="22" height="22"/, 'width="18" height="18"')}Kibicuj</button>` : '';
 
   /* ---------- v495: TV kibica: lista meczów na żywo, potem ekran meczu bez guzików zmieniających wynik ---------- */

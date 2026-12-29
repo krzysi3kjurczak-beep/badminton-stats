@@ -372,7 +372,7 @@ input, textarea, select, [contenteditable="true"],
 .notif-center__item-icon--referee_request,
 .notif-center__item-icon--referee_approved,
 .notif-center__item-icon--referee_rejected {
-  color: #8ec5f0;
+  color: #2dd9e0;
 }
 
 .notif-center__item-body {
@@ -1568,7 +1568,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-board__clock-sub--warmup {
-  color: #8ec5f0;
+  color: #2dd9e0;
 }
 
 .match-board__clock-sub--break {
@@ -1730,7 +1730,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-card__result--live .live-dot--warmup {
-  background: #8ec5f0;
+  background: #2dd9e0;
 }
 
 .live-dot {
@@ -1750,11 +1750,11 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .live-badge--warmup {
-  color: #8ec5f0;
+  color: #2dd9e0;
 }
 
 .live-dot--warmup {
-  background: #8ec5f0;
+  background: #2dd9e0;
   animation: livePulse 1.4s ease infinite;
 }
 
@@ -3343,7 +3343,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-card__result--warmup {
-  color: #8ec5f0;
+  color: #2dd9e0;
 }
 
 .match-status-badge {
@@ -3706,7 +3706,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .live-badge.live-badge--warmup {
-  color: #8ec5f0;
+  color: #2dd9e0;
 }
 
 .match-detail__live {
@@ -3722,7 +3722,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-detail__live .live-badge--warmup {
-  color: #8ec5f0;
+  color: #2dd9e0;
 }
 
 .set-play__clock-wrap .live-badge--break {
@@ -3734,7 +3734,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-card__result--live .live-badge--warmup {
-  color: #8ec5f0;
+  color: #2dd9e0;
 }
 
 .match-detail__archive-tag {
@@ -4688,7 +4688,7 @@ input, textarea, select, [contenteditable="true"],
 
 .match-timeline__tip-label--warmup,
 .match-timeline__tip-time--warmup {
-  color: #8ec5f0;
+  color: #2dd9e0;
 }
 
 .match-timeline__tip-label--serve,
@@ -4707,7 +4707,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-timeline__seg--warmup {
-  background: #8ec5f0;
+  background: #2dd9e0;
 }
 
 .match-timeline__seg--serve {
@@ -4774,7 +4774,7 @@ input, textarea, select, [contenteditable="true"],
   flex-shrink: 0;
 }
 
-.match-timeline__swatch--warmup { background: #8ec5f0; }
+.match-timeline__swatch--warmup { background: #2dd9e0; }
 
 .match-timeline__legend-item--check {
   cursor: pointer;
@@ -8351,7 +8351,7 @@ input, textarea, select, [contenteditable="true"],
 .match-hero[data-phase="live"] { --hero-phase: rgba(61, 214, 140, 0.6); }
 .match-hero[data-phase="break"],
 .match-hero[data-phase="paused"] { --hero-phase: rgba(255, 146, 72, 0.6); }
-.match-hero[data-phase="warmup"] { --hero-phase: rgba(142, 197, 240, 0.55); }
+.match-hero[data-phase="warmup"] { --hero-phase: rgba(45, 217, 224, 0.55); }
 .match-hero[data-phase="finished"] { --hero-phase: rgba(160, 172, 186, 0.3); }
 
 .match-hero__status {
@@ -11604,10 +11604,10 @@ html.land:not(.screen) #app .set-live .set-play__score-row:has(.set-play__shuttl
 @keyframes fan-pop { from { opacity: 0; transform: scale(.4); } }
 @media (prefers-reduced-motion: reduce) { .fan-bar__row, .fan-bar__row button { animation: none; } }
 /* v496: rozgrzewka u kibica jest pierwszym widokiem meczu, a nie okienkiem nad nim */
-.match-hero--fanwarm .match-hero__clock .match-board__clock-time { color: #8ec5f0 !important; }
+.match-hero--fanwarm .match-hero__clock .match-board__clock-time { color: #2dd9e0 !important; }
 .match-hero--fanwarm :is(.match-hero__sets, .match-hero__pts, .match-hero__status) { display: none !important; }
 .match-hero__warm { display: grid; justify-items: center; gap: 2px; padding: 4px 0; text-align: center; }
-.match-hero__warm strong { color: #8ec5f0; font-size: 1.15rem; } .match-hero__warm small { color: var(--text-secondary); font-size: .85rem; }
+.match-hero__warm strong { color: #2dd9e0; font-size: 1.15rem; } .match-hero__warm small { color: var(--text-secondary); font-size: .85rem; }
 html.screen .match-hero--fanwarm .match-hero__teams { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 12px; }
 html.screen .match-hero--fanwarm .match-hero__teams::before { display: none; }
 html.screen .match-hero__warm { align-content: center; gap: 1.4vmin; padding: 0 1.5vmin; }
