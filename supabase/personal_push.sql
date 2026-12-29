@@ -96,7 +96,10 @@ begin
     where n->>'type' in ('personal_done', 'personal_more') and (n->>'fromPlayerId')::bigint = v_pid and n->'meta'->>'date' = v_date;
 
     select coalesce(jsonb_agg(m), '[]'::jsonb) into v_newer from jsonb_array_elements(v_mine) m
-    where m->>'status' = 'finished' and coalesce((m->>'createdAt')::numeric, 0) > v_sent_at;
+    where m->>'status' = 'finished' and coalesce((m->>'createdAt')::numeric, 0) > v_sent_at
+      -- v514: mecz bez zwycięzcy (w każdym secie zmiana zawodnika) nie wchodzi do wyników
+      and not (coalesce(jsonb_array_length(nullif(m->'sets', 'null'::jsonb)), 0) > 0
+               and not exists (select 1 from jsonb_array_elements(nullif(m->'sets', 'null'::jsonb)) s where jsonb_typeof(s->'subs') is distinct from 'array'));
 
     -- bliscy, którzy istnieją, nie wyciszyli i nie grali we wszystkich tych meczach
     select coalesce(jsonb_agg(distinct (t.v)::bigint), '[]'::jsonb) into v_tos

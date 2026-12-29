@@ -158,7 +158,8 @@
     const who = ended ? document.querySelector('.match-page .match-hero__row--win') : null;
     if (who && who.dataset.win !== winnerLabelText(m)) who.dataset.win = winnerLabelText(m);
     const st = ended && !who ? document.querySelector('.match-page .match-hero__status') : null;
-    if (st && document.querySelector('.match-detail__winner') && st.dataset.draw !== 'Remis') st.dataset.draw = 'Remis';
+    const even = m && isNoWinnerMatch(m) ? 'Bez zwycięzcy' : 'Remis';
+    if (st && document.querySelector('.match-detail__winner') && st.dataset.draw !== even) st.dataset.draw = even;
     if (!m || m.status === 'active' || !aside) { box?.remove(); return; }
     const go = canGoOn(m);
     if (box && aside.contains(box) && box.dataset.go === String(go)) return;
@@ -178,7 +179,7 @@
     paintGone(m);
     paintEnd(m);
     if (!m) return;
-    if (isServePickerTransitioning() || document.querySelector('#score-pick, #app-confirm, .pick-dialog')) return;
+    if (isServePickerTransitioning() || document.querySelector('#score-pick, #app-confirm, .pick-dialog, .sub-dialog')) return;
     if (Number(openMatchId) !== Number(m.id) || currentTab !== 'matches' || profileOpen || rolePickerOpen) {
       profileOpen = false; rolePickerOpen = false; notifCenterOpen = false;
       openMatch(m.id);
@@ -509,7 +510,7 @@
     'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'score-minus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'court-swap', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation', 'screen-edit-set'];
   // kibic: oglądanie setów i statystyk; reszta (punkty, koniec, składy) i tak się u niego nie pokazuje
   const ALLOWED_FAN = ['open-set', 'resume-set-play', 'close-set-play', 'toggle-match-info', 'close-match-info', 'screen-off', 'screen-close', 'screen-leave', 'screen-browse'];
-  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, .serve-change, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv, #fan-who, #fan-send';
+  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, .serve-change, .sub-dialog, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv, #fan-who, #fan-send';
   function allowed(t) {
     if (!t?.closest) return true;
     if (t.closest(ALLOWED_BOX)) return true;

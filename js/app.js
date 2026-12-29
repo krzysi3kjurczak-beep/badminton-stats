@@ -918,6 +918,7 @@ function matchPassesPlayerFilters(m, playerId, f) {
   if (f.result !== 'all') {
     const em = ensureMatchResultFields(m);
     if (em.status !== 'finished') return false;
+    if (isNoWinnerMatch(m)) return false;
     if (f.result === 'draw') return em.result === 'draw';
     if (em.result === 'draw') return false;
     const won = !!getWinningTeamIds(em)?.some(id => Number(id) === Number(playerId));
@@ -4335,7 +4336,7 @@ function getPersonalDoneState(m, me = getCurrentPlayer()) {
     .reduce((t, n) => Math.max(t, n.createdAt || 0), 0);
   // v425: bliska osoba, która grała z nami część meczów dnia, dostaje info o pozostałych (wcześniej przycisk znikał na cały dzień)
   const inMatch = (x, id) => getMatchPlayerIds(x).some(p => planPlayerIdEq(p, id));
-  const newer = (lastSent ? day.filter(x => (x.createdAt || 0) > lastSent) : day).filter(x => x.status === 'finished');
+  const newer = (lastSent ? day.filter(x => (x.createdAt || 0) > lastSent) : day).filter(x => x.status === 'finished' && !isNoWinnerMatch(x));
   const tos = getPersonalRecipients(cfg).filter(id => !isPersonalMuted(id, me.id) && newer.some(x => !inMatch(x, id))).map(getPlayer);
   if (!tos.length) return null;
   const fresh = newer.filter(x => !tos.some(p => inMatch(x, p.id)));
@@ -5018,7 +5019,7 @@ async function sharePersonalAppLink() {
 }
 
 function notifyMatchFinished(m) {
-  if (!m || m.status !== 'finished') return;
+  if (!m || m.status !== 'finished' || isNoWinnerMatch(m)) return; // v514: bez zwycięzcy nie ma o czym pisać
   notifyPersonalMatchFinished(m);
   const winners = getWinningTeamIds(m);
   const meta = { scoreLine: `${m.scoreA}:${m.scoreB}` };
@@ -5106,7 +5107,7 @@ function isPlayerRankLeader(playerId, pool) {
 function computeSideAchievements(pool, sideOf, { playerId = null } = {}) {
   const got = new Set();
   const finished = pool
-    .filter(m => m.status === 'finished' && sideOf(m))
+    .filter(m => m.status === 'finished' && sideOf(m) && !isNoWinnerMatch(m))
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   if (!finished.length) return got;
   got.add('first_match');
@@ -5134,7 +5135,7 @@ function computeSideAchievements(pool, sideOf, { playerId = null } = {}) {
       }
     }
     if (m.createdAt) weeks.add(achievementWeekIndex(m.createdAt));
-    const sets = (m.sets || []).filter(x => x.status === 'finished').sort((a, b) => (a.n || 0) - (b.n || 0));
+    const sets = (m.sets || []).filter(x => x.status === 'finished' && !setSubs(x)).sort((a, b) => (a.n || 0) - (b.n || 0));
     let lost = 0;
     sets.forEach((x, i) => {
       const mine = side === 'A' ? x.scoreA : x.scoreB;
@@ -8647,8 +8648,60 @@ function isSetComplete(scoreA, scoreB, target = DEFAULT_SET_POINTS) {
   return max >= target && margin >= 2;
 }
 
+/*
+ * v514: zmiana zawodnika w deblu (kontuzja). Set pamięta `subs: [{ side, out, in, a, b }]` (a:b = wynik w chwili zmiany), a skład meczu zostaje.
+ * Taki set liczy się każdemu z grających (punkty tylko z czasu na korcie), ale nie parom i nie rozstrzyga meczu.
+ */
+function setSubs(s) {
+  return Array.isArray(s?.subs) && s.subs.length ? s.subs : null;
+}
+
+/** Kto stoi na korcie po tej stronie (w trwającym secie razem ze zmianami). */
+function courtIds(m, side, subs = m?.liveSet?.subs) {
+  let ids = [...((side === 'A' ? m.teamA : m.teamB) || [])];
+  (Array.isArray(subs) ? subs : []).forEach(x => { if (x.side === side) ids = ids.map(id => Number(id) === Number(x.out) ? x.in : id); });
+  return ids;
+}
+
+const sideSubbed = (m, side) => !!setSubs(m?.liveSet)?.some(x => x.side === side);
+
+/** Mecz zakończony bez zwycięzcy: w każdym rozegranym secie była zmiana zawodnika. */
+function isNoWinnerMatch(m) {
+  const sets = m?.status === 'finished' ? (m.sets || []).filter(s => s.status !== 'live') : [];
+  return !!sets.length && sets.every(setSubs);
+}
+
+/** Ostatni set miał zmianę: ten mecz już się nie toczy dalej, następny jest z nowym składem. */
+function endsAfterSub(m) {
+  const sets = (m?.sets || []).filter(s => s.status !== 'live').sort((x, y) => x.n - y.n);
+  return !!setSubs(sets[sets.length - 1]);
+}
+
+function noWinnerReason(m) {
+  const n = (m.sets || []).filter(s => s.status !== 'live').length;
+  return n > 1 ? 'W każdym secie była zmiana zawodnika, więc nie wiadomo, która para wygrała.' : 'W jedynym secie była zmiana zawodnika, więc nie wiadomo, która para wygrała.';
+}
+
+/** Punkty strony zdobyte, gdy ten zawodnik był na korcie; null = nie grał w tym secie. */
+function playerSetPoints(m, s, playerId) {
+  const pid = Number(playerId), endA = s.scoreA || 0, endB = s.scoreB || 0;
+  for (const side of ['A', 'B']) {
+    let on = ((side === 'A' ? m.teamA : m.teamB) || []).some(id => Number(id) === pid), was = on, own = 0, opp = 0, a0 = 0, b0 = 0;
+    const add = (a, b) => { const da = Math.max(0, a - a0), db = Math.max(0, b - b0); own += side === 'A' ? da : db; opp += side === 'A' ? db : da; };
+    (setSubs(s) || []).forEach(x => {
+      if (x.side !== side) return;
+      const a = Math.min(x.a || 0, endA), b = Math.min(x.b || 0, endB);
+      if (on && Number(x.out) === pid) { add(a, b); on = false; }
+      else if (!on && Number(x.in) === pid) { a0 = a; b0 = b; on = true; was = true; }
+    });
+    if (on) add(endA, endB);
+    if (was) return { side, own, opp };
+  }
+  return null;
+}
+
 function recalcMatchScores(m) {
-  const sets = (m.sets || []).filter(s => s.status !== 'live');
+  const sets = (m.sets || []).filter(s => s.status !== 'live' && !setSubs(s));
   m.scoreA = sets.filter(s => s.scoreA > s.scoreB).length;
   m.scoreB = sets.filter(s => s.scoreB > s.scoreA).length;
 }
@@ -9262,7 +9315,7 @@ function hasPointLog(m) {
 /** Zbiorczo dla strony meczu — do panelu statystyk meczu. */
 function computeMatchPbpSide(m, side) {
   const raw = createParticipantStatsShell();
-  accumulatePbpForSide(raw, m, side);
+  accumulatePbpForSide(raw, m, side, { all: true });
   return finalizeParticipantStats(raw);
 }
 
@@ -9272,7 +9325,7 @@ function computeMatchPbpSide(m, side) {
  */
 function getMatchShuttles(m, side) {
   if (m.status !== 'finished') return null;
-  const done = (m.sets || []).filter(s => s.status === 'finished').sort((x, y) => x.n - y.n);
+  const done = (m.sets || []).filter(s => s.status === 'finished' && !setSubs(s)).sort((x, y) => x.n - y.n);
   if (done.length < 2) return null;
   const r = analyzeSetLog(m, done.pop(), side);
   if (!r) return null;
@@ -9282,16 +9335,17 @@ function getMatchShuttles(m, side) {
   return mine + 1 > opp ? { n: r.setPoints, used: r.setPointsUsed } : { n: 0, used: 0 };
 }
 
-function accumulatePbpForSide(raw, m, side) {
+function accumulatePbpForSide(raw, m, side, { all = false } = {}) {
   const setsBefore = raw.pbpSets;
-  accumulatePbpSets(raw, m, side);
+  accumulatePbpSets(raw, m, side, all);
   if (raw.pbpSets > setsBefore) raw.pbpMatches += 1;
   const ms = getMatchShuttles(m, side);
   if (ms != null) { raw.pbpMatchEnds += 1; raw.pbpMatchPoints += ms.n; raw.pbpMatchPointsUsed += ms.used; }
 }
 
-function accumulatePbpSets(raw, m, side) {
+function accumulatePbpSets(raw, m, side, all = false) {
   (m.sets || []).forEach(s => {
+    if (!all && setSubs(s)) return; // v514: przebiegu seta ze zmianą nie da się przypisać parze
     const r = analyzeSetLog(m, s, side);
     if (!r) return;
     raw.pbpSets += 1;
@@ -9517,16 +9571,20 @@ function createParticipantStatsBuckets() {
   };
 }
 
-function accumulateMatchForSide(raw, m, side, { participantId, isTeam = false } = {}) {
-  const sets = (m.sets || []).filter(s => s.status === 'finished');
-  accumulatePbpForSide(raw, m, side);
-  if (m.status === 'finished') raw.matchesPlayed++;
+function accumulateMatchForSide(raw, m, side, { participantId, isTeam = false, fullOnly = isTeam, subOnly = false } = {}) {
+  // v514: set ze zmianą zawodnika liczy się tylko poszczególnym osobom (subOnly = zmiennik, który nie ma tego meczu)
+  const sets = (m.sets || []).filter(s => s.status === 'finished' && (setSubs(s) ? !fullOnly : !subOnly));
+  if (!subOnly) accumulatePbpForSide(raw, m, side);
+  const counts = m.status === 'finished' && !subOnly && !isNoWinnerMatch(m);
+  if (counts) raw.matchesPlayed++;
   sets.forEach(s => {
+    const mine = setSubs(s) && participantId != null ? playerSetPoints(m, s, participantId) : null;
+    if (setSubs(s) && (!mine || mine.side !== side)) return;
     raw.setsPlayed++;
     const pts = side === 'A' ? s.scoreA : s.scoreB;
     const opp = side === 'A' ? s.scoreB : s.scoreA;
-    raw.totalPoints += pts;
-    raw.pointsAgainst += opp;
+    raw.totalPoints += mine ? mine.own : pts;
+    raw.pointsAgainst += mine ? mine.opp : opp;
     if (pts > opp) {
       raw.setsWon++;
       const diff = pts - opp;
@@ -9540,7 +9598,7 @@ function accumulateMatchForSide(raw, m, side, { participantId, isTeam = false } 
     if (server === side && pts > opp) raw.serveWins++;
     else if (server && server !== side && pts > opp) raw.serveWinsNoShuttle++;
   });
-  if (m.status === 'finished') {
+  if (counts) {
     if (ensureMatchResultFields(m).result === 'draw') raw.matchesDrawn++;
     if (isTeam) {
       const winSide = m.scoreA > m.scoreB ? 'A' : m.scoreB > m.scoreA ? 'B' : null;
@@ -9930,6 +9988,12 @@ function rosterRotationDraftFromMatch(m) {
   };
   void autoName;
   draft.presentIds = getSeriesPresentIds(m);
+  if (endsAfterSub(m)) { // v514: kto zszedł, nie wchodzi do propozycji (można go dodać z listy)
+    const last = (m.sets || []).filter(s => s.status !== 'live').sort((x, y) => x.n - y.n).pop();
+    const now = [...courtIds(m, 'A', last.subs), ...courtIds(m, 'B', last.subs)].map(Number);
+    const gone = last.subs.map(x => Number(x.out)).filter(id => !now.includes(id));
+    draft.presentIds = [...new Set([...draft.presentIds.map(Number), ...now])].filter(id => !gone.includes(id));
+  }
   proposeRotationLineup(draft); // v456: od razu gotowa propozycja
   return draft;
 }
@@ -11005,6 +11069,10 @@ function getPlayerName(id, m = null) {
 }
 
 function formatTeam(ids, meta, m = null) {
+  if (setSubs(m?.liveSet)) { // v514: w trwającym secie widać, kto naprawdę gra
+    const side = ids === m.teamA ? 'A' : ids === m.teamB ? 'B' : null;
+    if (side && sideSubbed(m, side)) { ids = courtIds(m, side); meta = null; }
+  }
   // nazwa złożona z imion mogła zostać ucięta do 27 znaków: pokazujemy całe imiona
   if (meta?.name?.trim() && !isAutoTeamName(meta.name, ids)) return meta.name.trim();
   return ids.map(id => getPlayerName(id, m)).join(' & ');
@@ -11810,14 +11878,14 @@ function renderTeamEntityAvatar(team, sizeClass = 'avatar-sm', opts = {}) {
 function renderSideAvatars(m, side, sizeClass = 'avatar-sm', opts = {}) {
   const border = opts.border ?? (side === 'A' ? 'side-a' : 'side-b');
   const linkPlayers = !!opts.linkPlayers;
-  const ids = side === 'A' ? m.teamA : m.teamB;
+  const ids = courtIds(m, side);
   if (ids.length === 1) {
     const id = ids[0];
     const inner = renderAvatarHtml(getPlayerName(id, m), getPlayerAvatarUrl(id), sizeClass, { shape: AVATAR_SHAPE_CIRCLE, border });
     const avatarInner = linkPlayers ? renderMatchPlayerLink(id, inner) : inner;
     return `<div class="match-card__avatars"><span class="match-card__avatar-slot">${avatarInner}</span></div>`;
   }
-  const meta = getTeamMeta(m, side);
+  const meta = sideSubbed(m, side) ? null : getTeamMeta(m, side);
   if (meta?.avatarUrl) {
     const label = meta.name || formatTeam(ids, meta, m);
     return renderTeamDedicatedAvatar(label, meta.avatarUrl, sizeClass, { border });
@@ -12259,7 +12327,12 @@ function computePlayerStats(playerId, pool = matches) {
   const raw = createParticipantStatsBuckets();
   pool.forEach(m => {
     const side = playerSideInMatch(playerId, m);
-    if (!side) return;
+    if (!side) {
+      const sub = (m.sets || []).find(s => s.status === 'finished' && setSubs(s)?.some(x => Number(x.in) === Number(playerId)));
+      const from = sub && playerSetPoints(m, sub, playerId);
+      if (from) for (const bucket of [raw.combined, raw.doubles]) accumulateMatchForSide(bucket, m, from.side, { participantId: playerId, subOnly: true });
+      return;
+    }
     accumulateParticipantStatsForPlayer(raw, m, side, playerId);
   });
   return finalizeParticipantStatsBuckets(raw);
@@ -12291,7 +12364,7 @@ function accumulateGlobalForMatch(bucket, m) {
   bucket.matches++;
   if (m.status === 'active') bucket.activeMatches++;
   if (m.status === 'finished') bucket.finishedMatches++;
-  if (m.result === 'draw') bucket.draws++;
+  if (m.result === 'draw' && !isNoWinnerMatch(m)) bucket.draws++;
   const sets = (m.sets || []).filter(s => s.status !== 'live');
   bucket.totalSets += sets.length;
   sets.forEach(s => {
@@ -12348,16 +12421,16 @@ function computeH2HStats(idA, idB, pool = getStatsSeasonMatches()) {
     combined: { a: createParticipantStatsShell(), b: createParticipantStatsShell() },
   };
   pool.forEach(m => {
-    if (!playersOpposedInMatch(idA, idB, m)) return;
+    if (!playersOpposedInMatch(idA, idB, m) || isNoWinnerMatch(m)) return;
     raw.matches.push(m);
     const sideA = playerSideInMatch(idA, m);
     const sideB = sideA === 'A' ? 'B' : 'A';
     const isD = isDoublesMatch(m);
-    accumulateMatchForSide(raw.combined.a, m, sideA, { participantId: idA });
-    accumulateMatchForSide(raw.combined.b, m, sideB, { participantId: idB });
+    accumulateMatchForSide(raw.combined.a, m, sideA, { participantId: idA, fullOnly: true });
+    accumulateMatchForSide(raw.combined.b, m, sideB, { participantId: idB, fullOnly: true });
     const fmt = isD ? raw.doubles : raw.singles;
-    accumulateMatchForSide(fmt.a, m, sideA, { participantId: idA });
-    accumulateMatchForSide(fmt.b, m, sideB, { participantId: idB });
+    accumulateMatchForSide(fmt.a, m, sideA, { participantId: idA, fullOnly: true });
+    accumulateMatchForSide(fmt.b, m, sideB, { participantId: idB, fullOnly: true });
   });
   ['singles', 'doubles', 'combined'].forEach(key => {
     raw[key].a = finalizeParticipantStats(raw[key].a);
@@ -14160,6 +14233,131 @@ function forceServe(m, side) {
   setInterval(() => { if (ask && (!setPlayOpen || keyOf(matches.find(x => x.id === openMatchId)) !== ask.key)) closeAsk(); }, 250); // padł punkt albo ktoś już zmienił
 })();
 
+/* v514: zmiana zawodnika w deblu: przytrzymanie nazwy strony (wypełniają się litery), dymek z pytaniem, potem kto schodzi i kto wchodzi. */
+function canSubstitute(m) {
+  return !!m && isDoublesMatch(m) && isMatchActive(m) && !isMatchArchive(m) && hasActiveLiveSet(m) && !isLiveSetEnding(m) && canScoreMatch(m) && !isHallHelper(m);
+}
+
+/** Osoby z hali, które teraz nie są na korcie (także ktoś, kto wcześniej zszedł). */
+function getSubCandidates(m) {
+  const on = [...courtIds(m, 'A'), ...courtIds(m, 'B')].map(Number);
+  const all = [...(m.presentIds || []), ...(setSubs(m.liveSet) || []).map(x => x.out)].map(Number);
+  return [...new Set(all)].filter(id => !on.includes(id) && getPlayer(id));
+}
+
+function substitutePlayer(m, side, outId, inId) {
+  if (!canSubstitute(m) || !requireMatchScore(m)) return false;
+  const ls = m.liveSet, a = ls.scoreA || 0, b = ls.scoreB || 0;
+  if (!courtIds(m, side).some(id => Number(id) === outId) || !getSubCandidates(m).includes(inId)) return false;
+  const subs = [...(setSubs(ls) || [])], prev = subs[subs.length - 1];
+  // pomyłka cofnięta, zanim padł punkt: set zostaje zwykły
+  if (prev && prev.side === side && Number(prev.in) === outId && Number(prev.out) === inId && prev.a === a && prev.b === b) subs.pop();
+  else subs.push({ side, out: outId, in: inId, a, b });
+  if (subs.length) ls.subs = subs; else delete ls.subs;
+  touchMatchUpdated(m);
+  saveState({ immediatePush: true });
+  window.BadmintonPilot?.sync();
+  window.BadmintonSounds?.vibrate(20);
+  render();
+  showToast(`${getPlayerName(inId, m)} wchodzi za: ${getPlayerName(outId, m)}`, 'success');
+  return true;
+}
+
+(() => {
+  let hold = null, ask = null, pick = null; // pick: { el, id, n, side, out, in }
+  const live = () => matches.find(x => x.id === openMatchId);
+  const stop = () => {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    hold.el.classList.remove('nm--holding');
+    hold = null;
+  };
+  const closeAsk = () => { if (ask) { clearTimeout(ask.timer); ask.el.remove(); ask = null; } };
+  const closePick = () => { pick?.el.remove(); pick = null; };
+  function openAsk(m, side, nameEl) {
+    closeAsk();
+    const none = !getSubCandidates(m).length, el = document.createElement('div');
+    el.className = 'serve-change serve-change--sub';
+    el.setAttribute('role', 'dialog');
+    const title = none ? 'Brak dostępnych zawodników' : 'Wymienić zawodnika?';
+    el.setAttribute('aria-label', title);
+    el.innerHTML = `<strong>${title}</strong><small>${none ? 'Nikt inny nie jest teraz na hali' : escAttr(formatTeam(side === 'A' ? m.teamA : m.teamB, getTeamMeta(m, side), m))}</small>
+      <span class="serve-change__row"><button type="button" class="serve-change__yes${none ? ' serve-change__yes--danger' : ''}" data-action="${none ? 'sub-cancel-set' : 'sub-yes'}">${none ? 'Anuluj set' : 'Tak'}</button><button type="button" class="serve-change__no" data-action="sub-no" aria-label="Zamknij">${CLOSE_ICON}</button></span>`;
+    document.body.appendChild(el);
+    const r = uiRect(nameEl), w = el.offsetWidth, h = el.offsetHeight, left = Math.max(10, Math.min(uiVw() - w - 10, r.left + r.width / 2 - w / 2));
+    const under = r.top - h - 14 < 8; // nazwa wysoko na ekranie: dymek pod nią
+    el.classList.toggle('serve-change--under', under);
+    el.style.left = `${left}px`;
+    el.style.top = `${under ? r.bottom + 12 : r.top - h - 14}px`;
+    el.style.setProperty('--tip-x', `${r.left + r.width / 2 - left}px`);
+    ask = { el, side, n: m.liveSet.n, timer: setTimeout(closeAsk, 8000) };
+  }
+  function paintPick() {
+    const m = live();
+    if (!pick || !m) return;
+    const tile = (id, act, on) => `<button type="button" class="pick-tile${on ? ' pick-tile--active' : ''}" data-action="${act}" data-player-id="${id}" aria-pressed="${on ? 'true' : 'false'}">${renderAvatarHtml(getPlayerName(id, m), getPlayerAvatarUrl(id), 'avatar-sm')}<span class="pick-tile__name">${escAttr(getPlayerName(id, m))}</span></button>`;
+    pick.el.innerHTML = `
+      <div class="sub-dialog__backdrop" data-action="sub-close"></div>
+      <div class="sub-dialog__sheet" role="dialog" aria-label="Zmiana zawodnika">
+        <div class="sub-dialog__head"><strong>Zmiana zawodnika</strong><button type="button" class="sub-dialog__x" data-action="sub-close" aria-label="Zamknij">${CLOSE_ICON}</button></div>
+        <p class="section-label">Schodzi</p>
+        <div class="sub-dialog__tiles">${courtIds(m, pick.side).map(id => tile(id, 'sub-out', Number(id) === pick.out)).join('')}</div>
+        <p class="section-label">Wchodzi</p>
+        <div class="sub-dialog__tiles">${getSubCandidates(m).map(id => tile(id, 'sub-in', id === pick.in)).join('')}</div>
+        <p class="sub-dialog__note">Ten set policzy się każdemu z grających, ale nie parom, i nie rozstrzygnie meczu.</p>
+        <button type="button" class="btn btn--primary btn--full" data-action="sub-ok"${pick.out && pick.in ? '' : ' disabled'}>Zmień</button>
+      </div>`;
+  }
+  function openPick(m, side) {
+    closePick();
+    const el = document.createElement('div'), free = getSubCandidates(m);
+    el.className = 'sub-dialog';
+    document.body.appendChild(el);
+    pick = { el, id: m.id, n: m.liveSet.n, side, out: null, in: free.length === 1 ? free[0] : null };
+    paintPick();
+  }
+  document.addEventListener('pointerdown', e => {
+    const had = !!hold;
+    stop();
+    if (ask && !e.target.closest?.('.serve-change')) closeAsk();
+    const box = e.target.closest?.('.set-live .set-play__side-name'), el = box?.querySelector('.nm');
+    if (had || !el || e.button > 0 || !e.isPrimary || !canSubstitute(live())) return;
+    const side = box.closest('[data-serve-side]')?.dataset.serveSide;
+    if (!side) return;
+    el.classList.add('nm--holding');
+    hold = { el, id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+      stop();
+      const m = live();
+      if (!el.isConnected || !canSubstitute(m)) return;
+      window.BadmintonSounds?.vibrate(20);
+      openAsk(m, side, el);
+    }, SERVE_HOLD_MS) };
+  });
+  document.addEventListener('pointermove', e => {
+    if (hold && e.pointerId === hold.id && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 28) stop();
+  });
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => { if (hold && e.pointerId === hold.id) stop(); }, true);
+  window.addEventListener('blur', stop);
+  for (const t of ['contextmenu', 'dragstart']) document.addEventListener(t, e => { if (e.target.closest?.('.set-live .set-play__side-name')) e.preventDefault(); }, true);
+  document.addEventListener('click', e => {
+    const btn = e.target.closest?.('[data-action^="sub-"]'), act = btn?.dataset.action, m = live();
+    if (!act) return;
+    if (act === 'sub-no') closeAsk();
+    else if (act === 'sub-yes' && ask) { const { side } = ask; closeAsk(); if (canSubstitute(m)) openPick(m, side); }
+    else if (act === 'sub-cancel-set' && ask) { closeAsk(); if (m?.liveSet && requireMatchScore(m)) removeSetFromMatch(m, m.liveSet.n, true); }
+    else if (act === 'sub-close') closePick();
+    else if (act === 'sub-out' && pick) { pick.out = Number(btn.dataset.playerId); paintPick(); }
+    else if (act === 'sub-in' && pick) { pick.in = Number(btn.dataset.playerId); paintPick(); }
+    else if (act === 'sub-ok' && pick?.out && pick.in) { const p = pick; closePick(); if (m) substitutePlayer(m, p.side, p.out, p.in); }
+  });
+  setInterval(() => { // set skończył się albo zmienił gdzie indziej
+    if (!ask && !pick) return;
+    const m = live(), ok = setPlayOpen && canSubstitute(m);
+    if (ask && (!ok || m.liveSet.n !== ask.n)) closeAsk();
+    if (pick && (!ok || m.id !== pick.id || m.liveSet.n !== pick.n || (pick.out && !courtIds(m, pick.side).some(id => Number(id) === pick.out)))) closePick();
+  }, 300);
+})();
+
 const SERVE_MARK = () => `<span class="set-play__serve-mark">${renderShuttleIcon(22, 'shuttle-icon set-play__shuttle')}</span>`;
 
 /** Przenosi lotkę do strony serwującej bez rysowania widoku od nowa. */
@@ -14183,9 +14381,29 @@ const MINUS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 
 /** Nazwa z samych imion (nie własna): tylko ją łamiemy przed „&”. */
 const isAutoSideName = (m, side) => {
+  if (sideSubbed(m, side)) return true;
   const own = getTeamMeta(m, side)?.name?.trim();
   return !own || isAutoTeamName(own, side === 'A' ? m.teamA : m.teamB);
 };
+
+/** Zawartość nazwy strony w secie na żywo (imiona pary w dwóch linijkach). */
+const sideNameHtml = (m, side) => {
+  const name = formatTeam(side === 'A' ? m.teamA : m.teamB, getTeamMeta(m, side), m);
+  return isAutoSideName(m, side) ? name.replace(/ (&amp;|&) /, ' <br class="nm-br">$1 ') : name;
+};
+
+/** Zmiana zawodnika na innym urządzeniu: nowe imiona i zdjęcia bez rysowania seta od nowa. */
+function syncSideLineups(m) {
+  document.querySelectorAll('.set-live .set-play__side[data-lineup]').forEach(el => {
+    const side = el.dataset.serveSide, key = courtIds(m, side).join('-');
+    if (el.dataset.lineup === key) return;
+    el.dataset.lineup = key;
+    const nm = el.querySelector('.set-play__side-name .nm'), av = el.querySelector('.match-card__avatars');
+    if (nm) nm.innerHTML = sideNameHtml(m, side);
+    if (av) av.outerHTML = renderSideAvatars(m, side);
+    scheduleMatchFaceFit();
+  });
+}
 
 function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = false } = {}) {
   const meta = getTeamMeta(m, side);
@@ -14203,7 +14421,7 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
   // v509: tak samo w telefonie (pod punktami), więc na zdjęciu już jej nie ma
   const big = value === undefined ? `<span class="serve-big" aria-hidden="true">${renderShuttleIcon(64, 'serve-big__icon')}</span>` : '';
   return `
-    <div class="set-play__side set-play__side--${side.toLowerCase()}${isServer ? ' set-play__side--server' : ''}" data-serve-side="${side}">
+    <div class="set-play__side set-play__side--${side.toLowerCase()}${isServer ? ' set-play__side--server' : ''}" data-serve-side="${side}"${value === undefined ? ` data-lineup="${courtIds(m, side).join('-')}"` : ''}>
       <div class="set-play__side-head">
         <div class="set-play__avatar-row">
           <div class="set-play__avatar-wrap">
@@ -14211,7 +14429,7 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
             ${shuttle}
           </div>
         </div>
-        <span class="set-play__side-name"><span class="nm">${value === undefined && isAutoSideName(m, side) ? name.replace(/ (&amp;|&) /, ' <br class="nm-br">$1 ') : name}</span></span>
+        <span class="set-play__side-name"><span class="nm">${value === undefined ? sideNameHtml(m, side) : name}</span></span>
       </div>
       <div class="set-play__score-row">
         ${value !== undefined ? '' : renderSetShuttleTag(m, side)}
@@ -14269,6 +14487,7 @@ function getWinningTeamIds(m) {
 }
 
 function getWinnerLabel(m) {
+  if (isNoWinnerMatch(m)) return 'Bez zwycięzcy';
   if (m.result === 'draw') return 'Remis';
   const team = getWinningTeamIds(m);
   if (!team) return '—';
@@ -14427,6 +14646,9 @@ function renderMatchResult(m) {
   if (isMatchActive(m) && isMatchArchive(m)) {
     return `<div class="match-card__result match-card__result--archive">Archiwum</div>`;
   }
+  if (isNoWinnerMatch(m)) {
+    return `<div class="match-card__result match-card__result--draw"><span class="match-card__result-label">Zmiana zawodnika</span><span class="match-card__result-name">Bez zwycięzcy</span></div>`;
+  }
   if (m.result === 'draw') {
     return `<div class="match-card__result match-card__result--draw"><span class="match-card__result-label">Wynik meczu</span><span class="match-card__result-name">Remis</span></div>`;
   }
@@ -14491,6 +14713,8 @@ function shouldShowSetDuration(m, set) {
   return getSetDisplayDuration(m, set) !== null;
 }
 
+const SUB_ICON = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-label="zmiana zawodnika"><path d="M4 9h15l-4-4"/><path d="M20 15H5l4 4"/></svg>';
+
 function renderSetRow(m, set) {
   const isLive = isSetRowLive(m, set);
   const scoreA = isLive && m.liveSet ? m.liveSet.scoreA : set.scoreA;
@@ -14519,7 +14743,7 @@ function renderSetRow(m, set) {
         <span class="set-row__pts ${clsA}">${scoreA}</span>
       </div>
       <div class="set-row__center">
-        <span class="set-row__n">Set ${set.n}</span>
+        <span class="set-row__n">Set ${set.n}${setSubs(isLive ? m.liveSet : set) ? `<i class="set-row__sub" title="Zmiana zawodnika">${SUB_ICON}</i>` : ''}</span>
         ${subLine}
       </div>
       <div class="set-row__score-side set-row__score-side--b">
@@ -15110,6 +15334,13 @@ function renderMatchInfoPanel(m) {
 }
 
 function renderWinnerBlock(m) {
+  if (isNoWinnerMatch(m)) {
+    return `
+      <div class="match-detail__winner match-detail__winner--none">
+        <strong class="match-detail__winner-name">Bez zwycięzcy</strong>
+        <span class="match-detail__winner-why">${noWinnerReason(m)}</span>
+      </div>`;
+  }
   if (m.result === 'draw') {
     return `
       <div class="match-detail__winner">
@@ -15765,6 +15996,7 @@ function commitLiveSet(m, auto = false, opts = {}) {
     status: 'finished',
     firstServer: ls.firstServer || undefined,
   };
+  if (setSubs(ls)) setData.subs = ls.subs;
   if (ls.n === 1 && (ls.serveSec || 0) > 0) setData.serveSec = ls.serveSec;
   const prevRow = m.sets.find(s => s.n === ls.n);
   if (prevRow && typeof prevRow.pts === 'string' && !prevRow.pbpBad) {
@@ -16169,6 +16401,7 @@ async function clearLiveSetScore(m) {
   if (!live?.liveSet) return;
   hideLiveUndoChip();
   live.liveSet.scoreA = 0; live.liveSet.scoreB = 0; delete live.liveSet.srv;
+  if (setSubs(live.liveSet)) live.liveSet.subs = live.liveSet.subs.map(x => ({ ...x, a: 0, b: 0 }));
   const row = live.sets?.find(s => s.n === live.liveSet.n);
   if (row) { row.scoreA = 0; row.scoreB = 0; delete row.pts; delete row.ptt; delete row.pt0; delete row.pbpBad; delete row.srvAt; }
   touchMatchUpdated(live);
@@ -16904,6 +17137,7 @@ function canStartNextSetFromDetail(m, set) {
   if (!isMatchActive(m) || isMatchArchive(m) || isMatchEditMode(m) || reopenMatchEdit) return false;
   if (!canControlLiveMatch(m) || refereeOnly(m)) return false;
   if (hasActiveLiveSet(m) || isServeDuelActive(m)) return false;
+  if (endsAfterSub(m)) return false;
   const lastN = Math.max(0, ...(m.sets || []).filter(s => s.status !== 'live').map(s => s.n));
   return set.n === lastN;
 }
@@ -16917,7 +17151,7 @@ function renderMatchActionsHtml(m) {
   const archive = isMatchArchive(m);
   const duelActive = isServeDuelActive(m);
   const hasOngoingSet = hasActiveLiveSet(m);
-  const canPlaySet = !refereeOnly(m) && (editable || refereeCtl || isHallHelper(m)) && (active || editing) && !hasOngoingSet && !duelActive;
+  const canPlaySet = !refereeOnly(m) && (editable || refereeCtl || isHallHelper(m)) && (active || editing) && !hasOngoingSet && !duelActive && (editing || archive || !endsAfterSub(m));
   const duelBlocksPlay = !refereeOnly(m) && (editable || refereeCtl) && (active || editing) && !hasOngoingSet && duelActive;
   const canEnd = (editable || refereeCtl) && canEndMatch(m);
   const nextSetN = Math.max(0, ...(m.sets || []).map(s => s.n || 0)) + 1;
@@ -17228,7 +17462,7 @@ function matchPassesFilters(m) {
   if (!matchPassesPlaceFilter(m, f.placeIds)) return false;
   if (f.drawsOnly) {
     const em = ensureMatchResultFields(m);
-    return em.status === 'finished' && em.result === 'draw';
+    return em.status === 'finished' && em.result === 'draw' && !isNoWinnerMatch(em);
   }
   if (f.winnerIds.length && m.status !== 'active') {
     const em = ensureMatchResultFields(m);
@@ -17463,7 +17697,7 @@ function filterEntityHistoryMatches(matchList, filters, lockedParticipantIds = [
     if (extra.length && !filterPlayerIdsOverlap(extra, matchIds)) return false;
     if (f.drawsOnly) {
       const em = ensureMatchResultFields(m);
-      return em.status === 'finished' && em.result === 'draw';
+      return em.status === 'finished' && em.result === 'draw' && !isNoWinnerMatch(em);
     }
     if (f.winnerIds.length && m.status !== 'active') {
       const em = ensureMatchResultFields(m);
@@ -17752,6 +17986,7 @@ function updateSetPlayDOM(m, opts = {}) {
   const ls = m.liveSet;
   if (!ls) return;
   syncCourtSwap();
+  syncSideLineups(m);
   updateLiveScoresDOM(m);
   updateServeMark(m);
   document.querySelectorAll('.set-play__minus').forEach(b => { b.disabled = !(b.dataset.side === 'A' ? ls.scoreA : ls.scoreB); });
@@ -17941,6 +18176,15 @@ function renderArchiveSetOverlay(m) {
     </div>`;
 }
 
+/** v514: kto kogo zmienił i co to znaczy dla wyniku. */
+function renderSetSubsNote(m, set) {
+  const subs = setSubs(set);
+  if (!subs) return '';
+  return `<div class="set-subs"><span class="set-subs__title">Zmiana zawodnika</span>${subs.map(x => `<span class="set-subs__row">${escAttr(getPlayerName(x.out, m))} ${SUB_ARROW} <b>${escAttr(getPlayerName(x.in, m))}</b> <small>przy ${x.a || 0}:${x.b || 0}</small></span>`).join('')}
+    <small class="set-subs__why">Set liczy się każdemu zawodnikowi, ale nie parom, i nie rozstrzyga meczu.${isMatchActive(m) ? ' Dalej gracie w nowym składzie.' : ''}</small></div>`;
+}
+const SUB_ARROW = '<svg class="set-subs__arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="zmienia"><path d="M4 12h15M13 6l6 6-6 6"/></svg>';
+
 function renderSetDetailOverlay(m, setN) {
   m = persistScrubbedMatch(m);
   const set = m.sets.find(s => s.n === setN);
@@ -17985,6 +18229,12 @@ function renderSetDetailOverlay(m, setN) {
         <div class="set-detail__meta set-detail__meta--first">
           <span class="set-detail__meta-label">Czas seta</span>
           <span class="set-detail__meta-time">${formatSportClock(durSec)}</span>
+        </div>` : ''}
+        ${renderSetSubsNote(m, set)}
+        ${!canStartNextSetFromDetail(m, set) && setSubs(set) && isMatchActive(m) && endsAfterSub(m) && !hasActiveLiveSet(m) && canControlLiveMatch(m) && canOpenRosterRotation(m) ? `
+        <div class="set-detail__next-row set-detail__next-row--two set-detail__next-row--sub">
+          <button class="btn btn--secondary set-detail__back" data-action="close-set-play" type="button">Wróć do meczu</button>
+          <button class="btn btn--primary set-detail__next-set" data-action="open-roster-rotation" type="button"><span>Zmień składy</span></button>
         </div>` : ''}
         ${canStartNextSetFromDetail(m, set) ? (() => {
           const rot = isDoublesMatch(m) ? renderRosterRotationBtn(m) : '';
@@ -18059,6 +18309,7 @@ function saveArchiveSet(m, scores = getArchiveSetInputScores()) {
 
 /** Kolejny set (bez losowania: zaczyna zwycięzca poprzedniego) — z guzika w telefonie albo z opaski. */
 function startNextSet(m) {
+  if (endsAfterSub(m) && !isMatchArchive(m)) { showToast('Po zmianie zawodnika zacznij nowy mecz: „Zmień składy”', 'info'); return; }
   beginLiveSet(m);
   assignNextSetServer(m);
   if (openMatchId === m.id && editSetN == null) {
@@ -18547,7 +18798,8 @@ function notifySeriesFinished(seriesId) {
   const last = [...members].sort(compareMatchesNewestFirst)[0];
   const pids = [...new Set(members.flatMap(x => getMatchPlayerIds(x).map(Number)))];
   getNotifiablePlayerIds(pids).forEach(pid => {
-    const mine = members.filter(x => playerSideInMatch(pid, x));
+    const mine = members.filter(x => playerSideInMatch(pid, x) && !isNoWinnerMatch(x));
+    if (!mine.length) return;
     let won = 0, lost = 0, setsW = 0, setsL = 0;
     mine.forEach(x => {
       const side = playerSideInMatch(pid, x);
@@ -18742,7 +18994,7 @@ function computeSeasonRecords(pool) {
   let bestRun = null;
   chrono.forEach(m => {
     (m.sets || []).filter(s => s.status === 'finished').sort((a, b) => a.n - b.n).forEach(s => {
-      if (s.scoreA === s.scoreB) return;
+      if (s.scoreA === s.scoreB || setSubs(s)) return;
       const winIds = s.scoreA > s.scoreB ? m.teamA : m.teamB;
       const loseIds = s.scoreA > s.scoreB ? m.teamB : m.teamA;
       (loseIds || []).forEach(id => run.set(id, []));
@@ -26432,7 +26684,7 @@ function canShowShotSuggest() {
 /** Bieżąca seria zwycięstw zawodnika kończąca się na meczu m (0, jeśli m przegrany). */
 function playerWinStreakAt(pid, m) {
   const list = countedMatches()
-    .filter(x => x.status === 'finished' && playerSideInMatch(pid, x) && (x.createdAt || 0) <= (m.createdAt || 0))
+    .filter(x => x.status === 'finished' && !isNoWinnerMatch(x) && playerSideInMatch(pid, x) && (x.createdAt || 0) <= (m.createdAt || 0))
     .sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
   let streak = 0;
   list.forEach(x => {
