@@ -158,7 +158,7 @@
     const who = ended ? document.querySelector('.match-page .match-hero__row--win') : null;
     if (who && who.dataset.win !== winnerLabelText(m)) who.dataset.win = winnerLabelText(m);
     const st = ended && !who ? document.querySelector('.match-page .match-hero__status') : null;
-    const even = m && isNoWinnerMatch(m) ? 'Bez zwycięzcy' : 'Remis';
+    const even = m && isNoWinnerMatch(m) ? 'Bez zwycięzcy: była zmiana zawodnika' : 'Remis';
     if (st && document.querySelector('.match-detail__winner') && st.dataset.draw !== even) st.dataset.draw = even;
     if (!m || m.status === 'active' || !aside) { box?.remove(); return; }
     const go = canGoOn(m);
@@ -442,6 +442,23 @@
   const KINDS = { tv: 'telewizorze', phone: 'drugim telefonie', tablet: 'tablecie', laptop: 'komputerze' };
   const placeName = d => Object.hasOwn(KINDS, d) ? KINDS[d] : 'ekranie';
   const connected = () => screens.length > 0;
+  /** v515: „Mecz jest na ekranie” dopiero, gdy ekran naprawdę się zgłosi; ta sama chwila co zielona ikonka. */
+  function whenOn(before = 0, dev = '', ms = 12000) {
+    const from = Date.now();
+    retryAt = 0;
+    return new Promise(done => {
+      const look = () => {
+        keepLink();
+        const ok = screens.length > before || (before > 0 && screens.some(x => x.dev === dev) && Date.now() - from > 1500);
+        if (!ok && Date.now() - from < ms) return;
+        clearInterval(t);
+        paintCast();
+        done(ok);
+      };
+      const t = setInterval(look, 120);
+      look();
+    });
+  }
   const mutesPhone = () => !session && screens.some(x => x.sound);
   function paintCast() {
     const open = matches.find(x => x.id === openMatchId);
@@ -571,6 +588,8 @@
     if (!userSession.loggedIn) { setSessionRole('spectator'); setWatchSession({ matchId: id, name: null, joinedAt: Date.now() }); }
     document.documentElement.classList.add('screen');
     void BadmintonCloud.catchUp?.({ again: true }); // mecz mógł powstać przed chwilą
+    retryAt = 0;
+    keepLink(); // v515: od razu mówi telefonowi, że jest
     sync();
   }
 
@@ -730,5 +749,5 @@
 
   /** Ekran, który nie pokazuje trwającego meczu, przyjmie nowy (czeka na stronie startowej albo stoi na wyniku). */
   const free = () => !fan() && !!document.getElementById('screen-tv') || (!!session && !fan() && matches.find(x => Number(x.id) === Number(session.matchId))?.status !== 'active');
-  window.BadmintonScreen = { icon: CAST, fan, connectFan, asksHere, bandTag, touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, canGoOn, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
+  window.BadmintonScreen = { icon: CAST, whenOn, count: () => screens.length, fan, connectFan, asksHere, bandTag, touchDev, recentDev, free, kind, placeName, boot, connect, allowed, canFull, goFull, qrSvg, screenKey, canShare, setTools, canGoOn, active, canControl, touched, pushPayload, pushed, castButton, carry, mutesPhone, awake, canStartNext, needsServer, startNext, startingNext: () => starting, keepGuests: () => { if (rosterRotationOpen) keepGuests(); }, matchId: () => session ? session.matchId : null, resend: () => { if (session) touchedAt = ownAt; } };
 })();

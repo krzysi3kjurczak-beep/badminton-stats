@@ -246,8 +246,8 @@
   }
   async function present(m, target) {
     showToast('Łączę z ekranem…', 'info');
-    const to = await send(m, target);
-    if (to) showToast(`Mecz jest na ${BadmintonScreen.placeName(to.d)}`, 'success');
+    const before = BadmintonScreen.count(), to = await send(m, target);
+    if (to && await BadmintonScreen.whenOn(before, target)) showToast(`Mecz jest na ${BadmintonScreen.placeName(to.d)}`, 'success');
     else showToast('Ekran nie odpowiada. Odśwież na nim stronę i zeskanuj nowy kod.', 'error');
   }
   async function openPhone(m) {

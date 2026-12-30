@@ -11315,12 +11315,12 @@ html:has(#screen-qr, .tv-qr__code) #test-watermark { display: none; }
 /* ===== v488: lotka setowa = żółta obwódka pola punktów na każdym urządzeniu; napis z numerem w ramce tylko tam, gdzie się gra z ręki ===== */
 .set-live .set-play__score-row:has(.set-play__shuttle-tag--on) .set-play__input { border-color: #fbbf24 !important; box-shadow: 0 0 0 2px #fbbf24; }
 html:not(.land):not(.screen) .set-live .set-play__score-row { flex-wrap: wrap; row-gap: 0; }
-html:not(.land):not(.screen) .set-live .set-play__score-row > .set-play__shuttle-tag { flex: 0 0 100%; justify-content: center; margin: 0 0 8px; padding: 0; border: 0; background: none; }
-html:not(.land):not(.screen) .set-live .set-play__score-row > .set-play__shuttle-tag > span { display: inline-flex; align-items: center; height: 24px; box-sizing: border-box; padding: 0 11px; border: 1px solid rgba(251, 191, 36, .6); border-radius: 999px; background: #2b2616; }
+html:not(.land):not(.screen) .set-live .set-play__field > .set-play__shuttle-tag { flex: 0 0 100%; justify-content: center; margin: 0 0 8px; padding: 0; border: 0; background: none; }
+html:not(.land):not(.screen) .set-live .set-play__field > .set-play__shuttle-tag > span { display: inline-flex; align-items: center; height: 24px; box-sizing: border-box; padding: 0 11px; border: 1px solid rgba(251, 191, 36, .6); border-radius: 999px; background: #2b2616; }
 /* telefon poziomo: napis siedzi na górnej krawędzi obwódki, na środku pola punktów */
 html.land:not(.screen) #app .set-live .set-play__score-row { position: relative; }
-html.land:not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag { z-index: 2; top: 0; left: calc(var(--sc) * .71); right: auto; transform: translate(-50%, -50%); display: flex; align-items: center; height: auto; padding: .28em .8em; border-radius: 99px; background: #fbbf24; color: #1a1206; font-size: clamp(.74rem, 3.4cqh, 1.1rem); line-height: 1.25; }
-html.land:not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag:empty { display: none; }
+html.land:not(.screen) #app .set-live .set-play__field > .set-play__shuttle-tag { z-index: 2; top: 0; left: calc(var(--sc) * .71); right: auto; transform: translate(-50%, -50%); display: flex; align-items: center; height: auto; padding: .28em .8em; border-radius: 99px; background: #fbbf24; color: #1a1206; font-size: clamp(.74rem, 3.4cqh, 1.1rem); line-height: 1.25; }
+html.land:not(.screen) #app .set-live .set-play__field > .set-play__shuttle-tag:empty { display: none; }
 html.screen #app .set-live .set-play__shuttle-tag { display: none; }
 html.screen #app .set-live .set-play__score-row:has(.set-play__shuttle-tag--on) .set-play__input { box-shadow: 0 0 0 clamp(4px, 1cqh, 9px) #fbbf24; }
 html.screen #app .set-live .set-play__caret { width: clamp(20px, 3.6cqmin, 36px); height: clamp(20px, 3.6cqmin, 36px); }
@@ -11587,7 +11587,7 @@ html:not(.screen):is(.land, :has(.land)) .fan-bar__side { width: 44px; height: 4
 html:not(.screen):is(.land, :has(.land)) .fan-bar__row { width: auto; padding: 1px 6px; } html:not(.screen):is(.land, :has(.land)) .fan-bar__row button { flex: none; width: 48px; height: 42px; font-size: 1.6rem !important; }
 html.fan-on:not(.screen):is(.land, :has(.land)) .set-play-glass:has(.set-live) { padding-bottom: 60px !important; }
 /* v495: telefon poziomo: „Lotka setowa” to górny pasek pola punktów, nad cyframi, a nie na nich */
-html.land:not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag--on { box-sizing: border-box; top: 1px; width: calc(var(--sc) * 1.42 + 4px); justify-content: center; padding: .3em 0 .25em; border-radius: 12px 12px 0 0; transform: translate(-50%, -100%); font-size: clamp(.6rem, calc(var(--sc) * .135), 1.2rem); }
+html.land:not(.screen) #app .set-live .set-play__field > .set-play__shuttle-tag--on { box-sizing: border-box; top: 1px; width: calc(var(--sc) * 1.42 + 4px); justify-content: center; padding: .3em 0 .25em; border-radius: 12px 12px 0 0; transform: translate(-50%, -100%); font-size: clamp(.6rem, calc(var(--sc) * .135), 1.2rem); }
 html.land:not(.screen) #app .set-live .set-play__score-row:has(.set-play__shuttle-tag--on) .set-play__input { border-top-left-radius: 0; border-top-right-radius: 0; }
 
 /* v496: miejsce testowe jest fioletowe wszędzie, także już wybrane */
@@ -11808,10 +11808,10 @@ html:not(.land):not(.screen) #app .set-live .set-play__pt-btn.set-play__pt-btn--
 html:not(.land):not(.screen) #app .set-live .set-play__minus { width: 25px; height: 25px; }
 html:not(.land):not(.screen) #app .set-live .serve-big { grid-area: 2 / 1; width: 40px; height: 40px; }
 /* „Lotka setowa” to nagłówek okna z punktami, tak jak w poziomie */
-html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag { grid-area: 1 / 1 / 2 / 2; position: absolute; z-index: 1; left: -2px; right: -2px; top: 1px; transform: translateY(-100%); box-sizing: border-box; display: flex; align-items: center; justify-content: center; height: 18px; margin: 0; padding: 1px 0 0; border: 0; border-radius: 9px 9px 0 0; background: #fbbf24; color: #1a1206; font-size: .68rem; font-weight: 700; line-height: 1; letter-spacing: -.03em; white-space: nowrap; }
+html:not(.land):not(.screen) #app .set-live .set-play__field > .set-play__shuttle-tag { grid-area: 1 / 1 / 2 / 2; position: absolute; z-index: 1; left: -2px; right: -2px; top: 1px; transform: translateY(-100%); box-sizing: border-box; display: flex; align-items: center; justify-content: center; height: 18px; margin: 0; padding: 1px 0 0; border: 0; border-radius: 9px 9px 0 0; background: #fbbf24; color: #1a1206; font-size: .68rem; font-weight: 700; line-height: 1; letter-spacing: -.03em; white-space: nowrap; }
 html:not(.land):not(.screen) #app .set-live .set-play__score-row:has(.set-play__shuttle-tag--on) .set-play__input { border-top-left-radius: 0; border-top-right-radius: 0; }
-html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag:empty { display: none; }
-html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag > span { height: auto; padding: 0; border: 0; background: none; }
+html:not(.land):not(.screen) #app .set-live .set-play__field > .set-play__shuttle-tag:empty { display: none; }
+html:not(.land):not(.screen) #app .set-live .set-play__field > .set-play__shuttle-tag > span { height: auto; padding: 0; border: 0; background: none; }
 /* telefon poziomo: nazwa w dwóch linijkach i większa, lotka na lewym dolnym rogu punktów */
 @container setlive (min-aspect-ratio: 1 / 1) {
   html.land:not(.screen) #app .set-live__in.set-live__in { --ph: min(22cqh, 9.5cqw); --pl: clamp(38px, 11.5cqh, 70px); --sc: min(25cqh, 11.5cqw); }
@@ -11950,9 +11950,6 @@ html:not(.screen) .info-stat__val .stat-ratio { font-size: .92em; letter-spacing
 .set-subs__why { color: var(--text-secondary); font-size: .82rem; line-height: 1.4; }
 .set-row__sub { display: inline-grid; margin-left: 4px; vertical-align: -1px; color: var(--accent); }
 .match-detail__winner--none .match-detail__winner-why { display: block; margin-top: 4px; color: var(--text-secondary); font-size: .86rem; font-weight: 400; line-height: 1.4; }
-html.screen--end .match-page__aside .match-detail__winner--none { display: block; text-align: center; }
-html.screen--end .match-page__aside .match-detail__winner--none .match-detail__winner-name { display: none; }
-html.screen--end .match-page__aside .match-detail__winner--none .match-detail__winner-why { margin: 0; font-size: 1.15rem; }
 /* pole dotyku lotki i jej wypełnianie mają zostać przy lotce, a nie na całym kafelku strony */
 html.screen #app .set-live .set-play__side .serve-big { position: relative; inset: auto; }
 /* wąskie telefony (złożone, bardzo małe) */
@@ -11962,7 +11959,7 @@ html.screen #app .set-live .set-play__side .serve-big { position: relative; inse
   html:not(.land):not(.screen) #app .set-live .set-play__score-row { gap: 10px 6px; }
   html:not(.land):not(.screen) #app .set-live .set-play__input { width: 62px; height: 56px; font-size: 2.3rem; }
   html:not(.land):not(.screen) #app .set-live .set-play__pt-btn.set-play__pt-btn--sm { width: 34px; height: 34px; }
-  html:not(.land):not(.screen) #app .set-live .set-play__score-row > .set-play__shuttle-tag { font-size: .6rem; }
+  html:not(.land):not(.screen) #app .set-live .set-play__field > .set-play__shuttle-tag { font-size: .6rem; }
   html:not(.land):not(.screen) #app .set-live .set-play__side .set-play__side-name.set-play__side-name { font-size: .92rem; }
 }
 /* przy zerze nie ma czego odjąć, więc minusa nie widać; miejsce zostaje, żeby plus nie skakał */
@@ -11971,3 +11968,13 @@ html.screen #app .set-live .set-play__side .serve-big { position: relative; inse
 .serve-tip--hold { text-align: center; }
 @media (min-width: 900px) and (min-height: 560px) { html.screen .serve-tip--hold { max-width: 420px; padding: 14px 20px; } html.screen .serve-tip--hold strong { font-size: 1.4rem; } }
 .serve-tip--hold { pointer-events: none; text-wrap: balance; } /* nie zasłania dotknięć punktów */
+/* v515: „Lotka setowa” i złota ramka to jedna całość, bez linii między nimi */
+html:not(.screen) #app .set-live .set-play__score-row .set-play__field > .set-play__shuttle-tag { grid-area: auto; box-sizing: border-box; left: -2px; right: -2px; top: auto; bottom: 100%; width: auto; margin: 0 0 -1px; transform: none; justify-content: center; border-radius: 12px 12px 0 0; }
+html:not(.screen) .set-play-glass:has(.set-live) { scrollbar-width: none; }
+html:not(.screen) .set-play-glass:has(.set-live)::-webkit-scrollbar { display: none; }
+/* zmiana zawodnika w podsumowaniu seta na ekranie zewnętrznym: większe litery */
+html.screen .set-detail-glass .set-subs { order: 5; width: min(100%, 84cqw); box-sizing: border-box; margin: 0 auto; padding: 1.6cqh 2cqw; font-size: clamp(.95rem, 2.9cqh, 1.7rem); }
+html.screen .set-detail-glass .set-subs__title, html.screen .set-detail-glass .set-subs__row small { font-size: .8em; }
+html.screen .set-detail-glass .set-subs__row { font-size: 1.2em; }
+html.screen .set-detail-glass .set-subs__why { font-size: .78em; }
+html.screen .set-detail-glass:has(.set-subs) .set-detail__stats { display: none; }

@@ -12,13 +12,14 @@
   const KEY = 'badminton-sounds';
   const GROUP_OF = {
     pop: 'click', toggleOn: 'click', toggleOff: 'click',
-    sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui', envelope: 'ui', join: 'ui', tourStep: 'ui', dice: 'ui', lock: 'ui', unlock: 'ui', plan: 'ui', joinGame: 'ui', report: 'ui', connected: 'ui', screenOn: 'ui', alarmSet: 'ui',
+    sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui', envelope: 'ui', join: 'ui', tourStep: 'ui', dice: 'ui', lock: 'ui', unlock: 'ui', plan: 'ui', joinGame: 'ui', report: 'ui', connected: 'ui', screenOn: 'ui', alarmSet: 'ui', swap: 'ui', hold: 'ui', // v515: zamiana stron (telefon i ekran), ładowanie przy przytrzymaniu
+   
     whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match', ratchet: 'match', shuttle: 'match', setPoint: 'match', clearScore: 'match', fan0: 'match', fan1: 'match', fan2: 'match', fan3: 'match', fan4: 'match', fan5: 'match',
     ding: 'notif', cheer: 'notif', love: 'notif', react: 'notif', winMatch: 'notif', loseMatch: 'notif', sadSent: 'notif', // v491: wynik meczu u grającego; wiadomość do bliskiej osoby po przegranej
     courtWarn: 'match', courtEnd: 'match', // v441: budzik na korcie razem z meczem
   };
   // najkrótsza przerwa między tym samym dźwiękiem (ms); zgniecenie nie zabrzmi drugi raz przy komunikacie „Usunięto…”
-  const MIN_GAP = { ratchet: 25, crumple: 1500, error: 600 };
+  const MIN_GAP = { ratchet: 25, crumple: 1500, error: 600, swap: 700 };
   const lastByName = {};
   const DEFAULTS = { on: true, click: true, ui: true, match: true, notif: true, vib: true, fan: true }; // fan: reakcje kibiców (obraz i dźwięk)
   /**
@@ -138,7 +139,7 @@
     try { lastSrc[name]?.stop(); } catch (_) {}
   }
 
-  function sample(name, { delay = 0, alt = false } = {}) {
+  function sample(name, { delay = 0, alt = false, offset = 0 } = {}) {
     const c = ctx;
     const at = c.currentTime + delay;
     loadSample(name).then(buf => {
@@ -146,7 +147,7 @@
       src.buffer = buf;
       src.playbackRate.value = (alt ? 0.88 : 1) * (1 + (Math.random() * 2 - 1) * (VARY[name] || 0));
       src.connect(master);
-      src.start(Math.max(at, c.currentTime));
+      src.start(Math.max(at, c.currentTime), offset);
       lastSrc[name] = src;
     }).catch(() => {});
   }

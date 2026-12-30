@@ -369,6 +369,7 @@ function syncCourtSwap() {
   if (root.classList.contains('court-swapped') === on) return;
   const parts = same && !matchMedia('(prefers-reduced-motion: reduce)').matches ? [...document.querySelectorAll(COURT_SWAP_PARTS)].map(el => [el, el.getBoundingClientRect()]) : [];
   root.classList.toggle('court-swapped', on);
+  if (same && window.BadmintonScreen?.active()) sfx('swap'); // v515: na ekranie zewnętrznym słychać zmianę z każdego urządzenia
   const zoom = parseFloat(getComputedStyle(root).getPropertyValue('--z')) || 1;
   for (const [el, a] of parts) { // drużyny płynnie przejeżdżają na swoje nowe miejsca
     const b = el.getBoundingClientRect(), dx = (a.left - b.left) / zoom, dy = (a.top - b.top) / zoom;
@@ -384,6 +385,7 @@ function swapCourt(m) {
   touchMatchUpdated(m);
   saveState({ immediatePush: true });
   window.BadmintonSounds?.vibrate(15);
+  sfx('swap');
   syncCourtSwap();
 }
 document.addEventListener('click', e => {
@@ -473,7 +475,7 @@ function sfx(name, opts) {
 // dźwięki konkretnych akcji; reszta guzików dostaje zwykły „pop”
 const SFX_BY_ACTION = {
   'notif-list-clear': 'sweep', 'admin-bugs-clear': 'sweep', 'score-pick-clear': 'sweep',
-  'clear-match-filters': 'sweep', 'clear-h2h-selection': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep', 'team-find-clear': 'sweep', 'rotation-clear': 'sweep',
+  'clear-match-filters': 'sweep', 'clear-h2h-selection': 'sweep', 'filter-clear-picker': 'sweep', 'clear-entity-history-filters': 'sweep', 'filter-calendar-clear': 'sweep', 'court-swap': 'none', 'team-find-clear': 'sweep', 'rotation-clear': 'sweep',
   'notif-list-select-delete': 'crumple', 'admin-bugs-delete': 'crumple',
   'score-a-plus': 'point', 'score-b-plus': 'point', 'live-undo-point': 'undo', 'score-undo': 'undo', 'score-minus': 'undo',
   'send-bug-report': 'send', 'personal-done': 'none', 'personal-close-picker': 'none', 'court-save': 'none', 'court-extend': 'none', 'notif-list-read-all': 'envelope', 'notif-list-mark-read': 'envelope',
@@ -14134,6 +14136,13 @@ document.addEventListener('click', e => {
 });
 
 /* v513: zmiana serwującego: przytrzymanie lotki (wypełnia się na zielono), potem dymek z pytaniem. Dla każdego, kto może liczyć punkty. */
+const HOLD_SOUND_AFTER = 160; // zwykłe dotknięcie nic nie gra
+let holdSoundTimer = 0;
+function holdSound(on) {
+  clearTimeout(holdSoundTimer);
+  if (on) holdSoundTimer = setTimeout(() => sfx('hold', { offset: HOLD_SOUND_AFTER / 1000 }), HOLD_SOUND_AFTER);
+  else window.BadmintonSounds?.stop('hold');
+}
 const SERVE_HOLD_MS = 1800; // tyle samo trwa wypełnianie w stylach (serve-fill)
 
 function forceServe(m, side) {
@@ -14164,6 +14173,7 @@ function forceServe(m, side) {
     if (!hold) return;
     clearTimeout(hold.timer);
     hold.el.classList.remove('serve-big--holding');
+    if (!hold.done) holdSound(false);
     hold = null;
   };
   const closeAsk = () => {
@@ -14199,9 +14209,11 @@ function forceServe(m, side) {
     const m = matches.find(x => x.id === openMatchId);
     if (!hasActiveLiveSet(m) || !canScoreMatch(m) || isLiveSetEnding(m)) return;
     el.classList.add('serve-big--holding');
+    holdSound(true);
     hold = {
       el, at: Date.now(), id: e.pointerId, x: e.clientX, y: e.clientY,
       timer: setTimeout(() => {
+        if (hold) hold.done = true; // końcówka dźwięku dogrywa
         stop();
         const now = matches.find(x => x.id === openMatchId);
         if (!el.isConnected || !hasActiveLiveSet(now)) return;
@@ -14270,6 +14282,7 @@ function substitutePlayer(m, side, outId, inId) {
     if (!hold) return;
     clearTimeout(hold.timer);
     hold.el.classList.remove('nm--holding');
+    if (!hold.done) holdSound(false);
     hold = null;
   };
   const closeAsk = () => { if (ask) { clearTimeout(ask.timer); ask.el.remove(); ask = null; } };
@@ -14325,7 +14338,9 @@ function substitutePlayer(m, side, outId, inId) {
     const side = box.closest('[data-serve-side]')?.dataset.serveSide;
     if (!side) return;
     el.classList.add('nm--holding');
+    holdSound(true);
     hold = { el, id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+      if (hold) hold.done = true;
       stop();
       const m = live();
       if (!el.isConnected || !canSubstitute(m)) return;
@@ -14432,9 +14447,8 @@ function renderSetPlaySide(m, side, { inputId, plusAction, value, readonly = fal
         <span class="set-play__side-name"><span class="nm">${value === undefined ? sideNameHtml(m, side) : name}</span></span>
       </div>
       <div class="set-play__score-row">
-        ${value !== undefined ? '' : renderSetShuttleTag(m, side)}
         <label class="set-play__field${scoreReadonly ? ' set-play__field--readonly' : ' set-play__field--pick'}"${scoreReadonly ? '' : ` data-action="open-score-pick" data-side="${side}"`}>
-          <input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="${getSetPointsCap(getMatchSetPoints(m))}" value="${score ?? ''}" placeholder="–" inputmode="none" readonly tabindex="-1" aria-label="Punkty — ${name}">
+          ${value !== undefined ? '' : renderSetShuttleTag(m, side)}<input class="set-play__input${scoreReadonly ? ' set-play__input--readonly' : ''}" id="${inputId}" type="number" min="0" max="${getSetPointsCap(getMatchSetPoints(m))}" value="${score ?? ''}" placeholder="–" inputmode="none" readonly tabindex="-1" aria-label="Punkty — ${name}">
           ${scoreReadonly ? '' : SCORE_CARET_ICON}
         </label>
         ${plusBtn}
