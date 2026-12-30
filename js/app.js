@@ -1703,6 +1703,7 @@ function finalizeMergedMatch(local, remote, result) {
   // v505: strony kortu mają własny czas, więc punkt dodany w tej samej chwili gdzie indziej nie cofa zamiany
   const swap = (local?.courtSwap?.at || 0) > (remote?.courtSwap?.at || 0) ? local.courtSwap : remote?.courtSwap || local?.courtSwap;
   if (swap && swap.at !== merged.courtSwap?.at) merged = { ...merged, courtSwap: swap };
+  if (local?.nextLineup || remote?.nextLineup) merged = mergeNextPlan(local, remote, merged); // v519
   return scrubGhostLiveSet(ensureMatchResultFields(merged));
 }
 
@@ -9990,12 +9991,15 @@ function rosterRotationDraftFromMatch(m) {
   };
   void autoName;
   draft.presentIds = getSeriesPresentIds(m);
+  let left = [];
   if (endsAfterSub(m)) { // v514: kto zszedł, nie wchodzi do propozycji (można go dodać z listy)
     const last = (m.sets || []).filter(s => s.status !== 'live').sort((x, y) => x.n - y.n).pop();
     const now = [...courtIds(m, 'A', last.subs), ...courtIds(m, 'B', last.subs)].map(Number);
     const gone = last.subs.map(x => Number(x.out)).filter(id => !now.includes(id));
     draft.presentIds = [...new Set([...draft.presentIds.map(Number), ...now])].filter(id => !gone.includes(id));
+    left = gone;
   }
+  if (applyNextPlanToDraft(draft, m, left)) return draft; // v519
   proposeRotationLineup(draft); // v456: od razu gotowa propozycja
   return draft;
 }
@@ -10037,7 +10041,7 @@ function refreshMatchFormPlayersDOM() {
 
 function renderRosterRotationBtn(m, extraCls = '') {
   if (!canOpenRosterRotation(m)) return '';
-  return `<button class="btn btn--rotation btn--full match-actions__rotation${extraCls}" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">Zmień składy</button>`;
+  return `<button class="btn btn--rotation${getNextPlan(m) && canSeeNextPlan(m) ? ' btn--plan' : ''} btn--full match-actions__rotation${extraCls}" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">${getNextPlan(m) && canSeeNextPlan(m) ? `${NEXT_PLAN_ICON}<span>Następny mecz</span>` : 'Zmień składy'}</button>`;
 }
 
 function beginRosterRotationFromMatch(m) {
@@ -10083,13 +10087,14 @@ function renderRosterRotationForm(m) {
       <div class="new-match-layer__scroll">
         <div class="new-match-glass" id="roster-rotation-glass">
           <button class="match-info-glass__close" data-action="close-roster-rotation" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
-          <h2 class="new-match__title">Zmiana składów</h2>
+          <h2 class="new-match__title">${draft.planning || draft.plannedKey ? 'Następny mecz' : 'Zmiana składów'}</h2>
           <div id="roster-rotation-players">${renderNewMatchPlayersSection(draft)}</div>
           <div class="rotation-bar" id="rotation-bar"${rotationBarOn(draft) ? '' : ' hidden'}>
             <button type="button" class="lineup-head__icon" data-action="rotation-clear" aria-label="Wyczyść składy">${BROOM_ICON}</button>
             <button type="button" class="lineup-head__icon" data-action="rotation-next" aria-label="Następna propozycja">${NEXT_LINEUP_ICON}</button>
-            <button class="btn btn--primary btn--full new-match__submit" id="roster-rotation-submit" data-action="create-roster-rotation" type="button"${draftSubmitAttrs(draft)}>Gramy!</button>
+            <button class="btn btn--primary btn--full new-match__submit" id="roster-rotation-submit" data-action="${draft.planning ? 'save-next-plan' : 'create-roster-rotation'}" type="button"${draftSubmitAttrs(draft)}>${draft.planning ? 'Zapisz' : 'Gramy!'}</button>
           </div>
+          ${draft.planning && getNextPlan(m) ? '<button class="next-plan-remove" data-action="remove-next-plan" type="button">Usuń zaplanowany mecz</button>' : ''}
         </div>
       </div>
     </div>`;
@@ -10134,12 +10139,12 @@ function processRotationLeagueSync(preMatchIds, preRotationNextIds) {
   const pid = userSession.playerId;
   if (pid == null || !hasAuthAccount()) return;
   for (const m of matches) {
-    if (m.status !== 'active' || !m.rotationFromMatchId) continue;
+    if (m.status !== 'active' || !(m.rotationFromMatchId || m.rematchOf)) continue;
     if (preMatchIds.has(m.id)) continue;
     if (!getMatchPlayerIds(m).includes(pid)) continue;
     closeRosterRotationForm(false);
     openMatch(m.id);
-    showToast('Nowy mecz — zmiana składów', 'info');
+    showToast(m.rematchOf ? 'Rewanż' : 'Nowy mecz — zmiana składów', 'info');
     return;
   }
 }
@@ -10262,6 +10267,7 @@ function createMatchFromRotationDraft() {
     match.refereePlayerId = refId;
   }
   source.rosterRotationNextMatchId = nextId;
+  delete source.nextLineup;
   touchMatchUpdated(match);
   touchMatchUpdated(source);
   window.BadmintonScreen?.carry(match);
@@ -10280,6 +10286,166 @@ function createMatchFromRotationDraft() {
     startServeDuel(match);
     render();
   }
+}
+
+/* ===== v519: następny mecz w serii debla, ułożony już w trakcie gry =====
+   `match.nextLineup = { at, by, a, b, nameA?, nameB?, present }` siedzi w trwającym meczu; `off` = ktoś go usunął.
+   Widzą i układają go admin i osoby na hali. Znika, gdy w serii powstanie inny mecz albo po 5 minutach od końca gry (także z bazy). */
+const NEXT_PLAN_MS = 5 * 60 * 1000;
+const NEXT_PLAN_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h11M4 12h7M4 18h7M17 11v8M13 15h8"/></svg>';
+function isNextPlanDead(m) {
+  if (!m?.nextLineup) return false;
+  if (m.rosterRotationNextMatchId) return true;
+  if (m.status === 'active') return false;
+  const end = m.finishedAt || m.updatedAt || 0;
+  if (Date.now() - end > NEXT_PLAN_MS) return true;
+  const four = [...(m.nextLineup.a || []), ...(m.nextLineup.b || [])].map(Number);
+  return matches.some(x => x.id !== m.id && x.status === 'active' && (x.createdAt || 0) > end && getMatchPlayerIds(x).some(id => four.includes(Number(id))));
+}
+/** Dwie kopie meczu: liczy się plan ułożony później; usunięty z bazy nie wraca ze starej kopii. */
+function mergeNextPlan(local, remote, merged) {
+  const l = local?.nextLineup, r = remote?.nextLineup;
+  const plan = (l?.at || 0) > (r?.at || 0) ? l : r || l;
+  const out = { ...merged };
+  if (plan) out.nextLineup = plan; else delete out.nextLineup;
+  if (plan && local && remote && (!l || !r) && isNextPlanDead(out)) delete out.nextLineup;
+  return out;
+}
+function getNextPlan(m) {
+  const p = m?.nextLineup;
+  return p && !p.off && p.a?.length === 2 && p.b?.length === 2 && isDoublesMatch(m) && !isMatchArchive(m) && !isNextPlanDead(m) ? p : null;
+}
+function canSeeNextPlan(m) {
+  if (!m || !isDoublesMatch(m) || isMatchArchive(m)) return false;
+  if (window.BadmintonScreen?.active()) return !!(window.BadmintonScreen.canControl(m) || window.BadmintonScreen.canGoOn(m));
+  if (!userSession.loggedIn || !hasAuthAccount() || isSpectatorReadOnly()) return false;
+  if (isAppAdmin()) return true;
+  const me = Number(userSession.playerId);
+  return !!me && [...getMatchPlayerIds(m), ...(m.presentIds || []), ...(getNextPlan(m)?.present || [])].map(Number).includes(me);
+}
+const canPlanNext = m => canSeeNextPlan(m) && !window.BadmintonScreen?.active() && isMatchActive(m) && !isMatchEditMode(m) && !m.rosterRotationNextMatchId;
+/** Mecz skończony, a skład na kolejny już czeka: zaczyna go każdy z hali. */
+const canStartNextPlan = m => !!getNextPlan(m) && m.status === 'finished' && canSeeNextPlan(m) && !window.BadmintonScreen?.active() && canCreateMatch();
+function nextPlanTeams(m) {
+  const p = getNextPlan(m), side = (ids, name) => escAttr(name || ids.map(id => getPlayer(id)?.displayName || '?').join(' & '));
+  return p ? `${side(p.a, p.nameA)} – ${side(p.b, p.nameB)}` : '';
+}
+/** Lista meczów: wąski guzik nad najnowszą grą serii, na szerokość meczu. */
+function renderNextPlanRow(members) {
+  if (matchListSelectMode) return '';
+  const m = members.find(x => getNextPlan(x)) || members.find(x => x.status === 'active');
+  const html = m ? renderNextPlan(m) : '';
+  return html ? `<div class="next-plan-row">${html}</div>` : '';
+}
+function renderNextPlan(m) {
+  if (!canSeeNextPlan(m) || window.BadmintonScreen?.active()) return '';
+  const start = canStartNextPlan(m);
+  if (getNextPlan(m)) {
+    return `<button class="next-plan${start ? ' next-plan--start' : ''}" data-action="${start ? 'start-next-plan' : 'plan-next-match'}" data-match-id="${m.id}" type="button">
+        ${NEXT_PLAN_ICON}<span class="next-plan__text"><small>Następny mecz</small><strong>${nextPlanTeams(m)}</strong></span><span class="next-plan__go">${start ? 'Zacznij' : 'Zmień'}</span></button>`;
+  }
+  return canPlanNext(m) ? `<button class="btn btn--plan btn--full" data-action="plan-next-match" data-match-id="${m.id}" type="button">${NEXT_PLAN_ICON}<span>Zaplanuj następny mecz</span></button>` : '';
+}
+/** Trwające serie, do których można dołożyć następny mecz (guzik „+”). */
+const nextPlanSources = () => matches.filter(m => m.status === 'active' && m.date === todayIso() && canPlanNext(m));
+
+function openNextPlanForm(id) {
+  const m = matches.find(x => Number(x.id) === Number(id));
+  if (!m || !canPlanNext(m)) { showToast('Nie można już zaplanować meczu do tej gry', 'warn'); return; }
+  if (Number(openMatchId) !== Number(m.id)) openMatch(m.id);
+  setPlayOpen = false; setDetailN = null; editSetN = null; matchInfoOpen = false;
+  beginRosterRotationFromMatch(m);
+  rosterRotationDraft.planning = true;
+  render();
+}
+function startNextPlan(id) {
+  const m = matches.find(x => Number(x.id) === Number(id));
+  if (!m || !canStartNextPlan(m)) { showToast('Ten plan już wygasł', 'info'); render(); return; }
+  if (Number(openMatchId) !== Number(m.id)) openMatch(m.id);
+  setPlayOpen = false; setDetailN = null; editSetN = null; matchInfoOpen = false;
+  beginRosterRotationFromMatch(m);
+  render();
+}
+/** Zaplanowany skład w oknie składów; kto wyszedł albo gra gdzie indziej, zostawia puste miejsce. */
+function applyNextPlanToDraft(draft, m, gone = []) {
+  const p = getNextPlan(m);
+  if (!p) return false;
+  draft.presentIds = normalizePresentIds(p.present?.length ? p.present : draft.presentIds, [...p.a, ...p.b]).filter(id => !gone.includes(id));
+  const pool = getDrawPool(draft);
+  [['A', p.a, p.nameA], ['B', p.b, p.nameB]].forEach(([side, ids, name]) => {
+    const ok = ids.map(id => (pool.includes(Number(id)) ? Number(id) : null));
+    if (ok.every(Boolean)) applyPairToDraftSide(draft, side, ok, name || '');
+    else {
+      applyPairToDraftSide(draft, side, []);
+      draft.slots[side === 'A' ? 'a1' : 'b1'] = ok[0];
+      draft.slots[side === 'A' ? 'a2' : 'b2'] = ok[1];
+    }
+  });
+  draft.manual = true;
+  draft.lineupOpen = true;
+  draft.plannedKey = lineupKey(draftLineup(draft));
+  draft.openPlayerPickerSlot = ['a1', 'a2', 'b1', 'b2'].find(sl => !draft.slots[sl]) || null;
+  return true;
+}
+/** Zapis planu nie może cofnąć punktu dodanego w tej samej chwili gdzie indziej, więc mecz jest nowszy tylko o włos; plan ma własny czas. */
+function storeNextPlan(m, plan) {
+  const before = m.updatedAt || 0;
+  if (plan) m.nextLineup = { ...plan, at: Math.max(Date.now(), (m.nextLineup?.at || 0) + 1) };
+  else delete m.nextLineup;
+  m.updatedAt = Math.floor(before) + 1;
+  window.BadmintonLive?.touched(m, before);
+  saveState({ immediatePush: true });
+}
+function saveNextPlan() {
+  const m = matches.find(x => x.id === rosterRotationSourceMatchId), draft = rosterRotationDraft;
+  if (!m || !draft?.planning) return;
+  if (m.rosterRotationNextMatchId || !(canPlanNext(m) || (canSeeNextPlan(m) && m.status === 'finished' && Date.now() - (m.finishedAt || 0) < NEXT_PLAN_MS))) {
+    closeRosterRotationForm();
+    showToast('Gra zmieniła się na innym urządzeniu', 'info');
+    return;
+  }
+  syncActiveMatchDraftFromDom();
+  const a = [draft.slots.a1, draft.slots.a2].map(Number), b = [draft.slots.b1, draft.slots.b2].map(Number);
+  if (![...a, ...b].every(id => id && getPlayer(id)) || new Set([...a, ...b]).size !== 4) {
+    appAlert('Skład jest niepełny — uzupełnij wszystkie miejsca w drużynach.', 'warn', 'Niepełny skład');
+    return;
+  }
+  const bad = validateDraftTeamsBeforeCreate(draft, a, b);
+  if (bad) { appAlert(bad); return; }
+  commitDraftGuests(draft, [...a, ...b]);
+  const own = (meta, team) => { const t = team ? getTeam(team)?.name : meta?.name; return t?.trim() ? clampPlayerOrTeamName(t.trim()) : ''; };
+  const nameA = own(draft.teamMetaA, draft.teamIdA), nameB = own(draft.teamMetaB, draft.teamIdB);
+  storeNextPlan(m, { by: userSession.playerId ?? null, a, b, ...(nameA && !isAutoTeamName(nameA, a) ? { nameA } : {}), ...(nameB && !isAutoTeamName(nameB, b) ? { nameB } : {}), present: normalizePresentIds(draft.presentIds, [...a, ...b]) });
+  closeRosterRotationForm();
+  showToast('Następny mecz zapisany', 'success');
+}
+async function removeNextPlan() {
+  const id = rosterRotationSourceMatchId;
+  if (!await showTapConfirm({ title: 'Usunąć zaplanowany mecz?', danger: true })) return;
+  const m = matches.find(x => x.id === id);
+  if (m?.nextLineup) storeNextPlan(m, { off: 1 });
+  closeRosterRotationForm();
+}
+let nextPlanShown = '';
+setInterval(() => {
+  if (typeof matches === 'undefined') return;
+  const some = matches.filter(m => m.nextLineup), now = some.map(m => `${m.id}/${m.nextLineup.at}/${!!getNextPlan(m)}/${m.status}`).join();
+  if (now !== nextPlanShown) { // plan doszedł, zmienił się albo wygasł
+    nextPlanShown = now;
+    const m = matches.find(x => x.id === openMatchId);
+    if (m) updateNextPlanFromModel(m); else if (currentTab === 'matches') softUpdateMatchList();
+  }
+  // wygasły plan kasuje z bazy pierwszy telefon, który to zauważy: najpierw ktoś z hali, po minucie dowolne konto
+  if (!hasAuthAccount() || !userSession.loggedIn || window.BadmintonScreen?.active() || !navigator.onLine) return;
+  for (const m of some) {
+    if (!isNextPlanDead(m)) continue;
+    const late = Date.now() - (m.finishedAt || m.updatedAt || 0) - NEXT_PLAN_MS;
+    if (late > (canSeeNextPlan(m) ? 0 : 60000) + (Number(userSession.playerId) % 10) * 2000) storeNextPlan(m, null);
+  }
+}, 3000);
+function updateNextPlanFromModel(m) {
+  const slot = document.querySelector('.match-page__aside .next-plan-slot'), html = renderNextPlan(m);
+  if (slot && slot.dataset.html !== html) { slot.dataset.html = html; patchContent(slot, html); }
 }
 
 function newMatchDefault() {
@@ -10891,7 +11057,7 @@ function renderNewMatchPlayersSection(draft) {
     if (draft.rotationSourceId != null) {
       const ok = getDrawPool(draft).length >= 4;
       const from = lineupSource(draft);
-      const title = from === 'own' ? 'Twój wybór' : draft.rankN ? `Propozycja ${draft.rankN + 1}` : 'Proponowane składy';
+      const title = from === 'own' ? (draft.plannedKey && draft.plannedKey === lineupKey(draftLineup(draft)) ? 'Zaplanowany skład' : 'Twój wybór') : draft.rankN ? `Propozycja ${draft.rankN + 1}` : 'Proponowane składy';
       return `${renderPresentPicker(draft)}${ok && showTeams ? `
         <div class="lineup-head"><div class="lineup-head__text"><strong>${title}</strong>${from === 'suggested' && !draft.rankN ? '' : '<button type="button" class="lineup-head__back" data-action="lineup-suggest">Wróć do najlepszej</button>'}</div></div>
         ${lineupTipSeen() ? '' : '<p class="lineup-tip">Dotknij osoby, żeby ją zamienić.</p>'}
@@ -15108,6 +15274,7 @@ function renderMatchSeriesGroup({ seriesId, matches: members }, { inDay = false,
         </button>
       </div>
       <div class="match-series__body">
+        ${renderNextPlanRow(members)}
         ${members.map(m => renderMatchCard(m, { compact: true })).join('')}
       </div>
     </div>`;
@@ -15119,7 +15286,7 @@ function renderMatchItemsFlat(list, opts = {}) {
   const autoOpen = !!opts.inDay && items.filter(it => it.type === 'series').length === 1;
   return items.map(item => {
     if (item.type === 'series') return renderMatchSeriesGroup(item, { ...opts, autoOpen });
-    return renderMatchCard(item.match, { hideDate: !!opts.inDay });
+    return renderNextPlanRow([item.match]) + renderMatchCard(item.match, { hideDate: !!opts.inDay });
   }).join('');
 }
 
@@ -17108,13 +17275,12 @@ function renderMatchInviteRow(m) {
     && !isMatchParticipant(m) && !isMatchRefereeMode(m)
     && !hasActiveReferee(m) && isMatchLiveActive(m) && !hasFreshRefereeRequest(m);
   const showRefereeRequest = canRequestRef;
-  const fanBtn = active ? window.BadmintonFan?.button(m) || '' : ''; // v494
-  const tvBtn = active ? window.BadmintonFan?.tvButton() || '' : ''; // v498: adres i kod dla telewizora kibica
-  if (!showWatch && !showRefereeInvite && !adminRefInvite && !showRefereeRequest && !fanBtn && !tvBtn) return '';
+  const fanBtn = active ? window.BadmintonFan?.button(m, showWatch) || '' : ''; // v519: kibicowanie, link i telewizor pod jednym guzikiem
+  if (!showRefereeInvite && !adminRefInvite && !showRefereeRequest && !fanBtn) return '';
 
   // v425: górny rząd = kibicowanie / zaproszenie grającego / „Sędziuj”; fioletowe zaproszenie admina zawsze niżej,
   // wyśrodkowane, szerokości jednego przycisku z górnego rzędu
-  const topCount = [showWatch, showRefereeInvite, showRefereeRequest, fanBtn].filter(Boolean).length;
+  const topCount = [showRefereeInvite, showRefereeRequest, fanBtn].filter(Boolean).length;
   const rowCls = topCount === 1 ? ' match-invite-row--solo' : topCount === 3 ? ' match-invite-row--three' : '';
   const adminBtn = adminRefInvite ? `
       <button class="match-invite-row__btn match-invite-row__btn--referee match-invite-row__btn--admin-invite admin-only" data-action="share-referee-invite" type="button">
@@ -17123,13 +17289,8 @@ function renderMatchInviteRow(m) {
       </button>` : '';
 
   return `
-    <div class="match-invite-row${tvBtn ? ' match-invite-row--tv' : ''}${rowCls}${adminRefInvite ? ' match-invite-row--with-admin' : ''}">
+    <div class="match-invite-row${rowCls}${adminRefInvite ? ' match-invite-row--with-admin' : ''}">
       ${fanBtn}
-      ${showWatch ? `
-      <button class="match-invite-row__btn match-invite-row__btn--watch" data-action="share-watch-invite" type="button">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-        Zaproś do kibicowania
-      </button>` : ''}
       ${showRefereeInvite ? `
       <button class="match-invite-row__btn match-invite-row__btn--referee" data-action="share-referee-invite" type="button">
         ${WHISTLE_ICON}
@@ -17140,7 +17301,7 @@ function renderMatchInviteRow(m) {
         ${WHISTLE_ICON}
         ${canRefereeWithoutConsent(m) ? 'Sędziuj' : 'Poproś o sędziowanie'}
       </button>` : ''}
-      ${adminBtn}${tvBtn}
+      ${adminBtn}
     </div>`;
 }
 
@@ -17293,6 +17454,7 @@ function updateMatchResumeBtn(m) {
 
 function updateMatchActionsFromModel(m) {
   updateMatchResumeBtn(m);
+  updateNextPlanFromModel(m);
   const aside = document.querySelector('.match-page__aside');
   if (!aside) return;
   const html = renderMatchActionsHtml(m);
@@ -17303,7 +17465,7 @@ function updateMatchActionsFromModel(m) {
   }
   if (actions) patchElement(actions, html);
   else {
-    const statsLink = aside.querySelector('.match-detail__stats-link');
+    const statsLink = aside.querySelector('.next-plan-slot, .match-detail__stats-link');
     if (statsLink) statsLink.insertAdjacentHTML('beforebegin', html);
     else aside.insertAdjacentHTML('beforeend', html);
   }
@@ -18549,6 +18711,8 @@ function renderMatchDetailPage(rawM) {
             ${renderMatchResumeBtn(m)}
 
             ${renderMatchActionsHtml(m)}
+
+            <div class="next-plan-slot">${renderNextPlan(m)}</div>
 
             ${finished && !editing ? renderWinnerBlock(m) : ''}
             ${finished && !editing ? renderPersonalDoneButton(m) : ''}
@@ -23551,7 +23715,7 @@ function reviveMatch(src, { playerMap, teamMap = new Map(), series = null, ended
   m.createdByPlayerId = pid(m.createdByPlayerId) ?? null;
   m.refereePlayerId = null;
   m.refereeRequestPlayerId = null;
-  ['liveSet', 'serveDuel', 'refereeToken', 'rosterRotationNextMatchId', 'createdGuestIds', 'notifyDeferred'].forEach(k => delete m[k]);
+  ['liveSet', 'serveDuel', 'refereeToken', 'nextLineup', 'rosterRotationNextMatchId', 'createdGuestIds', 'notifyDeferred'].forEach(k => delete m[k]);
   ['A', 'B'].forEach(side => {
     const meta = m.teamMeta?.[side];
     if (meta?.teamId == null) return;
@@ -25386,7 +25550,7 @@ function unlinkMatchesFromSeries(ids) {
     return false;
   }
   const clear = m => {
-    ['rotationSessionId', 'rotationFromMatchId', 'rosterRotationNextMatchId'].forEach(k => delete m[k]);
+    ['rotationSessionId', 'rotationFromMatchId', 'rosterRotationNextMatchId', 'nextLineup'].forEach(k => delete m[k]);
     touchMatchUpdated(m);
   };
   series.forEach((members, sid) => {
@@ -26635,12 +26799,18 @@ function updateFabMenu() {
   const menu = document.getElementById('fab-menu');
   const fabEl = document.getElementById('fab');
   if (!menu || !fabEl) return;
-  const show = playersFabMenuOpen
-    && currentTab === 'players'
+  const forMatches = currentTab === 'matches' && matchesRosterTab === 'matches', plans = forMatches && playersFabMenuOpen ? nextPlanSources() : [];
+  const show = playersFabMenuOpen && (forMatches ? !openMatchId && !newMatchOpen && plans.length > 0 : currentTab === 'players'
     && playersRosterTab === 'players'
     && !openPlayerId
     && !openTeamId
-    && !addGuestOpen;
+    && !addGuestOpen);
+  menu.classList.toggle('fab-menu--matches', forMatches);
+  if (show && forMatches) { // v519: następny mecz do trwającej serii; pod spodem, do której
+    menu.querySelector('.fab-menu__plans').innerHTML = plans.map(m => `<button class="fab-menu__item fab-menu__item--plan" data-action="plan-next-match" data-match-id="${m.id}" type="button">
+          <span class="fab-menu__icon" aria-hidden="true">${NEXT_PLAN_ICON}</span>
+          <span class="fab-menu__text"><span class="fab-menu__label">${getNextPlan(m) ? 'Zmień następny mecz' : 'Następny mecz w serii'}</span><span class="fab-menu__sub">po grze ${escAttr(formatTeam(m.teamA, getTeamMeta(m, 'A'), m))} – ${escAttr(formatTeam(m.teamB, getTeamMeta(m, 'B'), m))}</span></span></button>`).join('');
+  }
   menu.hidden = !show;
   menu.classList.toggle('fab-menu--open', show);
   fabEl.classList.toggle('fab--active', show);
@@ -29253,6 +29423,7 @@ async function onContentClick(e) {
     return;
   }
 
+  if (e.target.closest('[data-action="save-next-plan"]')) { saveNextPlan(); return; }
   if (e.target.closest('[data-action="close-roster-rotation"]')) {
     closeRosterRotationForm();
     return;
@@ -30579,6 +30750,15 @@ async function onContentClick(e) {
     return;
   }
 }
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-action="plan-next-match"], [data-action="start-next-plan"], [data-action="remove-next-plan"]');
+  if (!b) return;
+  playersFabMenuOpen = false;
+  updateFabMenu();
+  if (b.dataset.action === 'plan-next-match') openNextPlanForm(b.dataset.matchId);
+  else if (b.dataset.action === 'start-next-plan') startNextPlan(b.dataset.matchId);
+  else void removeNextPlan();
+});
 content?.addEventListener('click', onContentClick);
 
 avatarInput?.addEventListener('change', async e => {
@@ -30616,6 +30796,11 @@ fab?.addEventListener('click', () => {
       showToast('Nowy mecz może dodać tylko zalogowany zawodnik z kontem', 'warn');
       return;
     }
+    if (playersFabMenuOpen || nextPlanSources().length) {
+      playersFabMenuOpen = !playersFabMenuOpen;
+      updateFabMenu();
+      return;
+    }
     newMatchDraft = newMatchDefault();
     newMatchOpen = true;
     render();
@@ -30637,6 +30822,15 @@ fab?.addEventListener('click', () => {
 });
 
 document.getElementById('fab-anchor')?.addEventListener('click', e => {
+  if (e.target.closest('[data-action="fab-new-match"]')) {
+    playersFabMenuOpen = false;
+    updateFabMenu();
+    newMatchDraft = newMatchDefault();
+    newMatchOpen = true;
+    render();
+    void startPlaceDetection();
+    return;
+  }
   if (e.target.closest('[data-action="fab-invite-account"]')) {
     if (rejectSpectatorRosterEdit()) return;
     e.stopPropagation();

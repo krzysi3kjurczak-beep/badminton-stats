@@ -170,9 +170,10 @@
   const SMILE = line('<circle cx="12" cy="12" r="9"/><path d="M8 14.2a4.8 4.8 0 008 0M9 9.4h.01M15 9.4h.01"/>'); // buźka: reakcje
   const SOUND = on => line(`<path d="M11 5L6 9H3v6h3l5 4z"/>${on ? '<path d="M15.5 8.5a5 5 0 010 7M18.6 5.4a9 9 0 010 13.2"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'}`);
   const TVICON = line('<rect x="2" y="4.5" width="20" height="13" rx="2"/><path d="M8 21h8"/>');
+  const LINKICON = line('<path d="M10 14a4.5 4.5 0 006.4 0l3-3A4.5 4.5 0 0013 4.6l-1 1M14 10a4.5 4.5 0 00-6.4 0l-3 3A4.5 4.5 0 0011 19.4l1-1"/>');
   const PEN = line('<path d="M4 20h4L19 9l-4-4L4 16z"/>');
   let open = false, openedAt = 0, key = '';
-  const busy = () => !!document.querySelector('#app-confirm, #app-alert, #app-tour, .serve-watch, .pick-dialog, #install-sheet, .confirm-sheet, #fan-invite, #fan-who, #fan-send, #fan-tv, #screen-gone') || profileOpen || notifCenterOpen || rolePickerOpen || matchInfoOpen;
+  const busy = () => !!document.querySelector('#app-confirm, #app-alert, #app-tour, .serve-watch, .pick-dialog, #install-sheet, .confirm-sheet, #fan-invite, #fan-ways, #fan-who, #fan-send, #fan-tv, #screen-gone') || profileOpen || notifCenterOpen || rolePickerOpen || matchInfoOpen;
   function paint() {
     if (!ready()) return;
     const m = current(), fan = !!m && isFan(m) && currentTab === 'matches' && !openPlayerId;
@@ -201,7 +202,7 @@
         : `<div class="fan-bar__foot">
           <button type="button" class="fan-bar__side" data-fan="sound" aria-pressed="${soundOn()}" aria-label="Dźwięki meczu: ${soundOn() ? 'włączone' : 'wyłączone'}">${SOUND(soundOn())}</button>
           <button type="button" class="fan-bar__main" data-fan="open" aria-expanded="false">${SMILE}<span>Zareaguj</span></button>
-          ${named ? `<button type="button" class="fan-bar__side" data-fan="name" aria-label="Twoje imię: ${escAttr(myName() || 'brak')}">${PEN}</button>` : ''}${cast ? `<button type="button" class="fan-bar__side" data-fan="tv" aria-label="Oglądaj na telewizorze">${TVICON}</button>` : ''}
+          ${named ? `<button type="button" class="fan-bar__side" data-fan="name" aria-label="Twoje imię: ${escAttr(myName() || 'brak')}">${PEN}</button>` : ''}${cast ? `<button type="button" class="fan-bar__side" data-fan="tv" aria-label="Kibicuj na telewizorze">${TVICON}</button>` : ''}
         </div>`;
     if (at) (bar.querySelector(open ? '[data-fan-kind]' : `[data-fan="${at}"]`) || bar.querySelector('button'))?.focus({ preventScroll: true }); // pilot zostaje na pasku
   }
@@ -271,6 +272,8 @@
       showToast(soundOn() ? 'Dźwięki meczu włączone' : 'Dźwięki meczu wyłączone', 'info');
     } else if (act === 'name') askName();
     else if (act === 'name-ok') endName();
+    else if (act === 'ways') openWays();
+    else if (act === 'ways-close') closeWays();
     else if (act === 'tv') void tvHelp();
     else if (act === 'tv-share') void shareTv();
     else if (act === 'send-pick') { const c = sendCode; closeSend(); void sendTo(c, Number(e.target.closest('[data-fan-match]').dataset.fanMatch)); }
@@ -349,8 +352,32 @@
       <button type="button" class="pilot-tip__btn pilot-tip__btn--main" data-fan="enter">Kibicuj</button><button type="button" class="pilot-tip__btn" data-fan="later">Nie teraz</button>`;
     document.body.appendChild(t);
   }
-  const button = m => userSession.loggedIn && isMatchLiveActive(m) && !isMatchEditMode(m) && !isMatchParticipant(m) && !isMatchRefereeMode(m) && !isHallHelper(m) && !isFan(m)
-    ? `<button class="match-invite-row__btn match-invite-row__btn--fan" data-fan="enter" type="button">${ICON.replace(/width="22" height="22"/, 'width="18" height="18"')}Kibicuj</button>` : '';
+  const canEnter = m => userSession.loggedIn && isMatchLiveActive(m) && !isMatchEditMode(m) && !isMatchParticipant(m) && !isMatchRefereeMode(m) && !isHallHelper(m) && !isFan(m);
+  /** v519: jeden guzik kibicowania; w środku: tutaj, na telewizorze, link dla znajomych. Gdy zostaje tylko telewizor, otwiera go od razu. */
+  function button(m, canShare = false) {
+    if (window.BadmintonScreen?.active()) return '';
+    const small = i => i.replace(/width="22" height="22"/, 'width="18" height="18"'), here = canEnter(m), share = canShare && !linkOnly();
+    if (!here && !share) return `<button class="match-invite-row__btn match-invite-row__btn--tv" data-fan="tv" type="button">${small(TVICON)}Kibicuj na telewizorze</button>`;
+    return `<button class="match-invite-row__btn match-invite-row__btn--${here ? 'fan' : 'watch'}" data-fan="ways" type="button">${small(ICON)}${here ? 'Kibicuj' : 'Kibicowanie'}</button>`;
+  }
+  const closeWays = () => document.getElementById('fan-ways')?.remove();
+  function openWays() {
+    const m = current();
+    closeWays();
+    if (!m) return;
+    const here = canEnter(m), share = canEditMatch(m) || isSpectatorReadOnly();
+    const row = (act, icon, title, sub) => `<button type="button" class="fan-way" ${act}>${icon}<span><strong>${title}</strong><small>${sub}</small></span></button>`;
+    const el = document.createElement('div');
+    el.id = 'fan-ways';
+    el.className = 'fan-invite';
+    el.innerHTML = `<div class="fan-invite__panel" role="dialog" aria-modal="true" aria-label="Kibicowanie"><h2>Kibicowanie</h2>
+      ${here ? row('data-fan="enter"', ICON, 'Kibicuj tutaj', 'Dźwięki meczu i reakcje na tym urządzeniu') : ''}
+      ${share ? row('data-action="share-watch-invite"', LINKICON, 'Wyślij link do meczu', 'Znajomi zobaczą wynik na żywo') : ''}
+      ${row('data-fan="tv"', TVICON, 'Kibicuj na telewizorze', 'Duży wynik na ekranie w domu')}
+      <button type="button" class="fan-invite__back" data-fan="ways-close">Zamknij</button></div>`;
+    el.addEventListener('click', e => { if (e.target === el || e.target.closest('.fan-way')) setTimeout(closeWays, 0); });
+    document.body.appendChild(el);
+  }
 
   /* ---------- v495: TV kibica: lista meczów na żywo, potem ekran meczu bez guzików zmieniających wynik ---------- */
   let tvKey = '';
@@ -447,7 +474,7 @@
   }
   async function tvHelp() {
     const m = current();
-    const answer = showAppConfirm({ title: 'Oglądaj na telewizorze', message: ' ', confirmLabel: 'Zeskanuj kod', cancelLabel: 'Zamknij' });
+    const answer = showAppConfirm({ title: 'Kibicuj na telewizorze', message: ' ', confirmLabel: 'Zeskanuj kod', cancelLabel: 'Zamknij' });
     const el = document.querySelector('#app-confirm .app-confirm__message');
     if (el) {
       const [host, path] = FAN_TV_ADDRESS.split('/');
@@ -516,7 +543,6 @@
       }, 300);
     }
   }
-  const tvButton = () => window.BadmintonScreen?.active() ? '' : `<button class="match-invite-row__btn match-invite-row__btn--tv" data-fan="tv" type="button">${TVICON}Oglądaj na telewizorze</button>`;
 
   let synced = 0;
   function syncTv() { // bez konta: lista meczów prosto z chmury i zmiany na żywo
@@ -532,5 +558,5 @@
     if (onTv()) { syncTv(); paintTv(); }
   }, 300);
 
-  window.BadmintonFan = { tvButton, readCode, start, stop, enter, isFan, linkOnly, release, receive, button, nextInSeries, onTv, paintTv, icon: ICON, clearMutes: () => write(localStorage, MUTE_KEY, null), markLink: () => write(sessionStorage, LINK_KEY, '1') };
+  window.BadmintonFan = { readCode, start, stop, enter, isFan, linkOnly, release, receive, button, nextInSeries, onTv, paintTv, icon: ICON, clearMutes: () => write(localStorage, MUTE_KEY, null), markLink: () => write(sessionStorage, LINK_KEY, '1') };
 })();

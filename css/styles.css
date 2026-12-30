@@ -27,6 +27,7 @@
   --gold: #f5c842;
   --lose: #97a3b6; /* v488: wynik przegranej strony: szary, ale czytelny z daleka */
   --break: #ff9248;
+  --warmup: #f1e2c0; /* v519: kremowy: rozgrzewka i planowanie następnego meczu */
   --draw: #7b8da8;
   --danger: #f07178;
   --radius-sm: 10px;
@@ -372,7 +373,7 @@ input, textarea, select, [contenteditable="true"],
 .notif-center__item-icon--referee_request,
 .notif-center__item-icon--referee_approved,
 .notif-center__item-icon--referee_rejected {
-  color: #2dd9e0;
+  color: #60a5fa;
 }
 
 .notif-center__item-body {
@@ -1568,7 +1569,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-board__clock-sub--warmup {
-  color: #2dd9e0;
+  color: var(--warmup);
 }
 
 .match-board__clock-sub--break {
@@ -1730,7 +1731,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-card__result--live .live-dot--warmup {
-  background: #2dd9e0;
+  background: var(--warmup);
 }
 
 .live-dot {
@@ -1750,11 +1751,11 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .live-badge--warmup {
-  color: #2dd9e0;
+  color: var(--warmup);
 }
 
 .live-dot--warmup {
-  background: #2dd9e0;
+  background: var(--warmup);
   animation: livePulse 1.4s ease infinite;
 }
 
@@ -3343,7 +3344,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-card__result--warmup {
-  color: #2dd9e0;
+  color: var(--warmup);
 }
 
 .match-status-badge {
@@ -3706,7 +3707,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .live-badge.live-badge--warmup {
-  color: #2dd9e0;
+  color: var(--warmup);
 }
 
 .match-detail__live {
@@ -3722,7 +3723,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-detail__live .live-badge--warmup {
-  color: #2dd9e0;
+  color: var(--warmup);
 }
 
 .set-play__clock-wrap .live-badge--break {
@@ -3734,7 +3735,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-card__result--live .live-badge--warmup {
-  color: #2dd9e0;
+  color: var(--warmup);
 }
 
 .match-detail__archive-tag {
@@ -4688,7 +4689,7 @@ input, textarea, select, [contenteditable="true"],
 
 .match-timeline__tip-label--warmup,
 .match-timeline__tip-time--warmup {
-  color: #2dd9e0;
+  color: var(--warmup);
 }
 
 .match-timeline__tip-label--serve,
@@ -4707,7 +4708,7 @@ input, textarea, select, [contenteditable="true"],
 }
 
 .match-timeline__seg--warmup {
-  background: #2dd9e0;
+  background: var(--warmup);
 }
 
 .match-timeline__seg--serve {
@@ -4774,7 +4775,7 @@ input, textarea, select, [contenteditable="true"],
   flex-shrink: 0;
 }
 
-.match-timeline__swatch--warmup { background: #2dd9e0; }
+.match-timeline__swatch--warmup { background: var(--warmup); }
 
 .match-timeline__legend-item--check {
   cursor: pointer;
@@ -8351,7 +8352,7 @@ input, textarea, select, [contenteditable="true"],
 .match-hero[data-phase="live"] { --hero-phase: rgba(61, 214, 140, 0.6); }
 .match-hero[data-phase="break"],
 .match-hero[data-phase="paused"] { --hero-phase: rgba(255, 146, 72, 0.6); }
-.match-hero[data-phase="warmup"] { --hero-phase: rgba(45, 217, 224, 0.55); }
+.match-hero[data-phase="warmup"] { --hero-phase: rgba(241, 226, 192, 0.55); }
 .match-hero[data-phase="finished"] { --hero-phase: rgba(160, 172, 186, 0.3); }
 
 .match-hero__status {
@@ -11601,10 +11602,10 @@ html.land:not(.screen) #app .set-live .set-play__score-row:has(.set-play__shuttl
 @keyframes fan-pop { from { opacity: 0; transform: scale(.4); } }
 @media (prefers-reduced-motion: reduce) { .fan-bar__row, .fan-bar__row button { animation: none; } }
 /* v496: rozgrzewka u kibica jest pierwszym widokiem meczu, a nie okienkiem nad nim */
-.match-hero--fanwarm .match-hero__clock .match-board__clock-time { color: #2dd9e0 !important; }
+.match-hero--fanwarm .match-hero__clock .match-board__clock-time { color: var(--warmup) !important; }
 .match-hero--fanwarm :is(.match-hero__sets, .match-hero__pts, .match-hero__status) { display: none !important; }
 .match-hero__warm { display: grid; justify-items: center; gap: 2px; padding: 4px 0; text-align: center; }
-.match-hero__warm strong { color: #2dd9e0; font-size: 1.15rem; } .match-hero__warm small { color: var(--text-secondary); font-size: .85rem; }
+.match-hero__warm strong { color: var(--warmup); font-size: 1.15rem; } .match-hero__warm small { color: var(--text-secondary); font-size: .85rem; }
 html.screen .match-hero--fanwarm .match-hero__teams { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 12px; }
 html.screen .match-hero--fanwarm .match-hero__teams::before { display: none; }
 html.screen .match-hero__warm { align-content: center; gap: 1.4vmin; padding: 0 1.5vmin; }
@@ -12020,3 +12021,35 @@ html.screen .screen-tools .clock-ctl svg[viewBox="0 0 24 24"] { width: 30px; hei
 .pilot-card__icon svg[viewBox="0 0 24 24"][stroke="currentColor"] { stroke-width: 1.6; }
 .pilot-card__tips li:first-child svg[viewBox="0 0 24 24"][stroke="currentColor"] { width: 22px; height: 22px; stroke-width: 1.95; }
 #app .set-play__tool--cancel svg[viewBox="0 0 24 24"] { stroke-width: 2.45; }
+
+/* v519: następny mecz: pełny kremowy (kolor rozgrzewki), ciemny napis, ikona */
+.btn.btn--plan, .btn.btn--rotation.btn--plan { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: linear-gradient(135deg, var(--warmup), #dcc795); color: #2a2210; box-shadow: 0 4px 16px rgba(241, 226, 192, .16); }
+.btn.btn--plan svg { flex: none; }
+.btn.btn--plan:active { background: #dcc795; }
+.next-plan-slot { margin-top: 14px; }
+.next-plan-slot:empty { display: none; }
+.next-plan { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 9px 14px; border: 0; border-radius: 14px; background: linear-gradient(135deg, var(--warmup), #dcc795); color: #2a2210; font: inherit; text-align: left; cursor: pointer; }
+.next-plan svg { flex: none; }
+.next-plan__text { flex: 1; min-width: 0; }
+.next-plan__text small { display: block; font-size: .76rem; font-weight: 600; }
+.next-plan__text strong { display: block; font-size: .95rem; line-height: 1.25; overflow-wrap: anywhere; }
+.next-plan__go { flex: none; padding: 6px 12px; border-radius: 999px; background: rgba(42, 34, 16, .16); font-size: .84rem; font-weight: 700; }
+.next-plan--start .next-plan__go { background: #2a2210; color: #fdf4dc; }
+.next-plan-row { margin: 0 0 8px; }
+.next-plan-row .btn.btn--plan { min-height: 40px; height: 40px; padding: 0 12px; margin: 0; border-radius: 12px; font-size: .9rem; box-shadow: none; }
+.next-plan-row .next-plan { min-height: 44px; padding: 5px 8px 5px 12px; border-radius: 12px; }
+.next-plan-row .next-plan__text strong { font-size: .88rem; }
+.next-plan-remove { display: block; min-height: 44px; margin: 6px auto 0; padding: 0 16px; border: 0; background: none; color: var(--danger); font: inherit; font-size: .9rem; cursor: pointer; }
+.fab-menu .fab-menu__item--match, .fab-menu .fab-menu__plans { display: none; }
+.fab-menu--matches > .fab-menu__item { display: none; }
+.fab-menu--matches > .fab-menu__item--match { display: inline-flex; }
+.fab-menu--matches .fab-menu__plans { display: grid; justify-items: end; gap: 8px; }
+.fab-menu__item--plan { max-width: calc(100vw - 32px); border: 0; border-radius: 18px; background: linear-gradient(135deg, var(--warmup), #dcc795); color: #2a2210; }
+.fab-menu__item--plan .fab-menu__icon { flex: none; background: rgba(42, 34, 16, .16); color: #2a2210; }
+.fab-menu__item--plan .fab-menu__text { min-width: 0; }
+.fab-menu__item--plan .fab-menu__sub { color: rgba(42, 34, 16, .82); white-space: normal; }
+/* v519: kibicowanie: wybór w jednym okienku */
+.fan-way { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 16px; border: 1px solid var(--border-strong); border-radius: 16px; background: rgba(61, 214, 140, .08); color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+.fan-way svg { flex: none; width: 26px; height: 26px; color: var(--accent); }
+.fan-way strong { display: block; font-size: 1rem; } .fan-way small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: .84rem; }
+.fan-way:active { background: rgba(61, 214, 140, .18); }

@@ -35,7 +35,7 @@ declare
 begin
   v_src := (p_source->>'id')::bigint;
   if v_src is null or p_match is null or coalesce(p_token, '') = '' then
-    raise exception 'bad_request_2'; -- „_2”: ekran wie, że może zacząć grę także po zakończonym meczu (v509)
+    raise exception 'bad_request_2_3'; -- „_3”: umie też rewanż po singlu (v519); „_2”: ekran wie, że może zacząć grę także po zakończonym meczu (v509)
   end if;
   if length(p_source::text) > 60000 or length(p_match::text) > 20000 or length(coalesce(p_teams, '{}'::jsonb)::text) > 4000 then
     raise exception 'too_big';
@@ -64,6 +64,26 @@ begin
     p_source := v_old || jsonb_build_object('updatedAt', greatest((extract(epoch from v_now) * 1000)::bigint, coalesce((v_old->>'updatedAt')::numeric, 0)::bigint + 1));
   end if;
   if (v_old->>'refereePlayerId') is not null then raise exception 'referee_taken'; end if;
+  -- v519: rewanż po skończonym singlu: te same dwie osoby, osobny mecz (nie seria), bez nowych gości i drużyn
+  if jsonb_array_length(v_old->'teamA') = 1 and jsonb_array_length(v_old->'teamB') = 1 then
+    if v_old->>'status' is distinct from 'finished' then raise exception 'not_doubles'; end if;
+    if p_match->'teamA' is distinct from v_old->'teamA' or p_match->'teamB' is distinct from v_old->'teamB' then raise exception 'bad_players'; end if;
+    select greatest(
+      coalesce((select max((m->>'id')::bigint) from jsonb_array_elements(v_payload->'matches') m), 0),
+      coalesce((select max(k::bigint) from jsonb_object_keys(coalesce(v_payload->'tombstones'->'matches', '{}'::jsonb)) k where k ~ '^\d+$'), 0)
+    ) + 1 into v_id;
+    p_match := (p_match - 'rotationFromMatchId' - 'rotationSessionId' - 'rosterRotationNextMatchId' - 'liveSet' - 'nextLineup') || jsonb_build_object(
+      'id', v_id, 'status', 'active', 'sets', '[]'::jsonb, 'scoreA', 0, 'scoreB', 0, 'rematchOf', v_src,
+      'teamMeta', coalesce(v_old->'teamMeta', 'null'::jsonb),
+      'createdByPlayerId', coalesce(v_old->'createdByPlayerId', 'null'::jsonb),
+      'refereeToken', v_old->'refereeToken', 'refereePlayerId', 'null'::jsonb, 'screenOn', true
+    );
+    p_source := (p_source - 'nextLineup') || jsonb_build_object('rosterRotationNextMatchId', v_id);
+    v_payload := jsonb_set(v_payload, array['matches', v_idx::text], p_source);
+    v_payload := jsonb_set(v_payload, '{matches}', jsonb_build_array(p_match) || (v_payload->'matches'));
+    update public.league_state set payload = v_payload, updated_at = v_now where league_id = v_league;
+    return jsonb_build_object('match_id', v_id, 'updated_at', v_now);
+  end if;
   if jsonb_array_length(v_old->'teamA') <> 2 then raise exception 'not_doubles'; end if;
 
   -- nowi goście wpisani na ekranie (najwyżej 4); ktoś o tym imieniu już jest = to ta osoba
@@ -140,7 +160,7 @@ begin
   end loop;
 
   -- zakończony mecz: skład, twórca i kod zostają takie, jakie były
-  p_source := p_source || jsonb_build_object(
+  p_source := (p_source - 'nextLineup') || jsonb_build_object(
     'id', v_old->'id', 'teamA', v_old->'teamA', 'teamB', v_old->'teamB',
     'teamMeta', coalesce(v_old->'teamMeta', 'null'::jsonb),
     'createdByPlayerId', coalesce(v_old->'createdByPlayerId', 'null'::jsonb),

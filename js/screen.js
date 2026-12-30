@@ -9,7 +9,7 @@
   const KEY = 'badminton-screen';
   const OUT_KEY = 'badminton-screen-out'; // na telefonie: ostatnio udostępniony ekran (gdy tamten mecz usunięto)
   const FOLLOW_MS = 12 * 60 * 60 * 1000;
-  let session = null, touchedAt = 0, liveN = null, lastMatchId = null, ownAt = 0, heardState = null, starting = false, nextOk = null, nextAfter = false, wantPick = null;
+  let session = null, touchedAt = 0, liveN = null, lastMatchId = null, ownAt = 0, heardState = null, starting = false, nextOk = null, nextAfter = false, rematchOk = false, wantPick = null;
   try { session = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (_) {}
 
   const active = () => !!session;
@@ -161,12 +161,13 @@
     const even = m && isNoWinnerMatch(m) ? 'Bez zwycięzcy: była zmiana zawodnika' : 'Remis';
     if (st && document.querySelector('.match-detail__winner') && st.dataset.draw !== even) st.dataset.draw = even;
     if (!m || m.status === 'active' || !aside) { box?.remove(); return; }
-    const go = canGoOn(m);
-    if (box && aside.contains(box) && box.dataset.go === String(go)) return;
+    const plan = getNextPlan(m), go = canGoOn(m), again = !go && canRematch(m), state = `${go}/${again}/${plan?.at || 0}`;
+    if (box && aside.contains(box) && box.dataset.go === state) return;
     box?.remove();
-    aside.insertAdjacentHTML('beforeend', `<div class="screen-end" id="screen-end" data-go="${go}">
+    aside.insertAdjacentHTML('beforeend', `<div class="screen-end" id="screen-end" data-go="${state}">
         <button class="btn screen-end__info" data-action="toggle-match-info" type="button">${STATS}<span>Szczegóły meczu</span></button>
-        ${go ? `<button class="btn btn--rotation" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">Zmień składy</button>`
+        ${go ? `<button class="btn btn--rotation${plan ? ' btn--plan' : ''}" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">${plan ? `${NEXT_PLAN_ICON}<span>Następny mecz: ${nextPlanTeams(m)}</span>` : 'Zmień składy'}</button>`
+          : again ? `<button class="btn btn--primary" data-action="screen-rematch" type="button"><span>Rewanż</span></button>`
           : `<button class="btn btn--primary" data-action="screen-close" type="button">${CLOSE}<span>Zamknij mecz</span></button>`}</div>`);
   }
 
@@ -224,13 +225,43 @@
   /** v509: po meczu debla „Zmień składy” prosto z ekranu wyniku. Bez konta dopiero, gdy baza na to pozwala (screen_next_match z 29.12). */
   const canGoOn = m => !!session && !fan() && !!m && m.status === 'finished' && !isMatchArchive(m) && Number(m.id) === Number(session.matchId) && !!session.token
     && m.refereeToken === session.token && isDoublesMatch(m) && !m.rosterRotationNextMatchId && Date.now() - (m.finishedAt || m.updatedAt || 0) < FOLLOW_MS && (loggedIn() || nextAfter);
+  /** v519: po singlu te same osoby jeszcze raz. Baza musi to umieć („_3”). */
+  const canRematch = m => !!session && !fan() && !starting && !!m && m.status === 'finished' && !isMatchArchive(m) && Number(m.id) === Number(session.matchId) && !!session.token
+    && m.refereeToken === session.token && m.teamA?.length === 1 && m.teamB?.length === 1 && !m.refereePlayerId && !m.rosterRotationNextMatchId && Date.now() - (m.finishedAt || m.updatedAt || 0) < FOLLOW_MS && rematchOk;
+  async function startRematch() {
+    const m = matches.find(x => Number(x.id) === Number(session?.matchId));
+    if (!canRematch(m) || !await showTapConfirm({ title: 'Zacząć rewanż?', confirmLabel: 'Rewanż' }) || !canRematch(m)) return;
+    starting = true;
+    const now = Date.now();
+    const next = {
+      id: nextMatchId(), date: todayIso(), teamA: [...m.teamA], teamB: [...m.teamB], teamMeta: m.teamMeta || null, scoreA: 0, scoreB: 0, sets: [], status: 'active', result: null, winnerId: null, isArchive: false,
+      createdAt: now, updatedAt: now, rematchOf: m.id, ...(m.presentIds ? { presentIds: [...m.presentIds] } : {}), ...(getMatchPlaceId(m) ? { placeId: getMatchPlaceId(m) } : {}), ...(m.courtSwap ? { courtSwap: m.courtSwap } : {}),
+      matchClock: { elapsedSec: 0, status: 'idle', lastTickAt: null, startedAt: null }, warmupStartedAt: now, matchTiming: { restSec: 0, breakPeriods: [], phase: 'warmup', phaseStartedAt: now }, setPoints: DEFAULT_SET_POINTS,
+      serveDuel: null, refereeToken: session.token, screenOn: true,
+    };
+    delete next.serveDuel;
+    try {
+      const res = await BadmintonCloud.screenNextMatch({ p_source: { id: m.id }, p_match: next, p_teams: {}, p_token: session.token, p_guests: [] });
+      const id = Number(res?.match_id);
+      session = { ...session, matchId: id };
+      try { sessionStorage.setItem(KEY, JSON.stringify(session)); } catch (_) {}
+      if (!loggedIn()) setWatchSession({ matchId: id, name: null, joinedAt: Date.now() });
+      starting = false;
+      for (let i = 0; i < 8 && !(await BadmintonCloud.catchUp?.({ again: true })); i++) await new Promise(r => setTimeout(r, 300));
+    } catch (_) {
+      showToast('Nie udało się zacząć rewanżu. Spróbuj jeszcze raz albo zrób to na telefonie.', 'error');
+    }
+    starting = false;
+    sync();
+  }
+  document.addEventListener('click', e => { if (session && e.target.closest?.('[data-action="screen-rematch"]')) void startRematch(); });
   const canStartNext = () => !!session && (loggedIn() || nextOk === true);
   /** Czy baza ma już funkcję dla ekranu (bez niej guzik „Zmień składy” się nie pokazuje). */
   async function checkNext() {
-    if (!needsServer() || nextOk !== null) return;
+    if (!session || nextOk !== null) return;
     nextOk = false;
     try { await BadmintonCloud.screenNextMatch({ p_source: null, p_match: null, p_teams: null, p_token: '', p_guests: [] }); nextOk = true; } catch (err) {
-      if (/bad_request/.test(err?.message || '')) { nextOk = true; nextAfter = /bad_request_2/.test(err.message); }
+      if (/bad_request/.test(err?.message || '')) { nextOk = true; nextAfter = /bad_request_2/.test(err.message); rematchOk = /bad_request_2_3/.test(err.message); }
       else if (!/PGRST202|42883|404|not find|does not exist/i.test(`${err?.code} ${err?.message}`)) setTimeout(() => { nextOk = null; }, 20000);
     }
     if (nextOk && openMatchId != null) render();
@@ -602,7 +633,7 @@
 
   // Na tym ekranie działają tylko guziki meczu i seta; reszta aplikacji jest niedostępna.
   const ALLOWED = ['play-set', 'resume-set-play', 'end-match', 'pick-server', 'draw-server', 'cancel-serve-picker-backdrop',
-    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'score-minus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'court-swap', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation', 'screen-edit-set', 'screen-bands'];
+    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'score-minus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'court-swap', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation', 'screen-edit-set', 'screen-bands', 'screen-rematch'];
   // kibic: oglądanie setów i statystyk; reszta (punkty, koniec, składy) i tak się u niego nie pokazuje
   const ALLOWED_FAN = ['open-set', 'resume-set-play', 'close-set-play', 'toggle-match-info', 'close-match-info', 'screen-off', 'screen-close', 'screen-leave', 'screen-browse'];
   const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, .serve-change, .sub-dialog, #band-list, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv, #fan-who, #fan-send';
