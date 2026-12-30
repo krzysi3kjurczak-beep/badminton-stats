@@ -64,7 +64,7 @@
     const old = was;
     was = now;
     if (!old || !now || old.id !== now.id || !isFan(m) || !soundOn()) return;
-    if (old.st === 'active' && now.st === 'finished') { if (!m.notifyDeferred) sfx('whistleDouble'); }
+    if (old.st === 'active' && now.st === 'finished') { if (!m.notifyDeferred || m.nextLineup) sfx('whistleDouble'); }
     else if (old.n && !now.n) sfx('whistleShort');
     else if (now.n && old.n !== now.n) { sfx('whistle'); sfx('shuttle', { delay: 0.7 }); }
     else if (now.a + now.b > old.a + old.b) {

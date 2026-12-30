@@ -10041,7 +10041,8 @@ function refreshMatchFormPlayersDOM() {
 
 function renderRosterRotationBtn(m, extraCls = '') {
   if (!canOpenRosterRotation(m)) return '';
-  return `<button class="btn btn--rotation${getNextPlan(m) && canSeeNextPlan(m) ? ' btn--plan' : ''} btn--full match-actions__rotation${extraCls}" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">${getNextPlan(m) && canSeeNextPlan(m) ? `${NEXT_PLAN_ICON}<span>${window.BadmintonScreen?.active() ? 'Następny mecz' : 'Graj następny'}</span>` : 'Zmień składy'}</button>`;
+  if (isMatchActive(m) && getNextPlan(m) && canSeeNextPlan(m)) return ''; // v520: następny skład już czeka, więc teraz tylko „Zakończ mecz”
+  return `<button class="btn btn--rotation btn--full match-actions__rotation${extraCls}" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">Zmień składy</button>`;
 }
 
 function beginRosterRotationFromMatch(m) {
@@ -10440,7 +10441,16 @@ setInterval(() => {
   for (const m of some) {
     if (!isNextPlanDead(m)) continue;
     const late = Date.now() - (m.finishedAt || m.updatedAt || 0) - NEXT_PLAN_MS;
-    if (late > (canSeeNextPlan(m) ? 0 : 60000) + (Number(userSession.playerId) % 10) * 2000) storeNextPlan(m, null);
+    if (late > (canSeeNextPlan(m) ? 0 : 60000) + (Number(userSession.playerId) % 10) * 2000) {
+      if (m.notifyDeferred && !m.rosterRotationNextMatchId) { // v520: nikt nie zaczął następnego, więc gra się skończyła
+        const seriesId = resolveMatchSeriesId(m);
+        delete m.notifyDeferred;
+        if (getCourtAlarm(m)?.at) m.courtAlarm = { at: 0, upd: Date.now() };
+        if (seriesId != null) notifySeriesFinished(seriesId);
+        else { notifyMatchFinished(m); notifyAchievements(m); notifyRankChanges(m); }
+      }
+      storeNextPlan(m, null);
+    }
   }
 }, 3000);
 /** Kto prowadzi mecz, ma plan razem z guzikami meczu; reszta z hali osobno, pod nimi. */
@@ -17364,10 +17374,10 @@ function renderMatchActionsHtml(m) {
   const nextSetN = Math.max(0, ...(m.sets || []).map(s => s.n || 0)) + 1;
   const playSetLabel = reopenMatchEdit ? 'Dodaj set' : `Rozpocznij set ${nextSetN}`;
   // v411: w trwającej serii debla kończy się całą grę (powiadomienia idą dopiero wtedy)
-  const endLabel = archive || editing ? 'Zapisz mecz' : (resolveMatchSeriesId(m) != null ? 'Zakończ grę' : 'Zakończ mecz');
+  const endLabel = archive || editing ? 'Zapisz mecz' : (resolveMatchSeriesId(m) != null && !(getNextPlan(m) && canSeeNextPlan(m)) ? 'Zakończ grę' : 'Zakończ mecz');
   // v425: niedostępne „Zakończ mecz” (np. bez setów) w ogóle się nie pokazuje — nie myli
   const endBtn = cls => canEnd ? `<button class="btn ${cls} match-actions__end" data-action="end-match" type="button">${archive || editing ? '' : FINISH_FLAG_ICON}<span>${endLabel}</span></button>` : '';
-  // v520: w trakcie seta obok „Zakończ mecz” jest planowanie; gdy plan już jest, widać jego skład, a między setami „Graj następny”
+  // v520: w trakcie seta obok „Zakończ mecz” jest planowanie; gdy plan już jest, widać jego skład i samo „Zakończ mecz”, a „Zacznij” dopiero po nim
   const planned = getNextPlan(m) && canSeeNextPlan(m) && !window.BadmintonScreen?.active();
   const rotation = hasOngoingSet && !window.BadmintonScreen?.active()
     ? (!planned && canPlanNext(m) ? `<button class="btn btn--plan match-actions__rotation" data-action="plan-next-match" data-match-id="${m.id}" type="button">${NEXT_PLAN_ICON}<span>Następny mecz</span></button>` : '')
@@ -18449,7 +18459,8 @@ function renderSetDetailOverlay(m, setN) {
           <button class="btn btn--primary set-detail__next-set" data-action="open-roster-rotation" type="button"><span>Zmień składy</span></button>
         </div>` : ''}
         ${canStartNextSetFromDetail(m, set) ? (() => {
-          const rot = isDoublesMatch(m) ? renderRosterRotationBtn(m) : '';
+          const rot = !isDoublesMatch(m) ? '' : getNextPlan(m) && canSeeNextPlan(m) && canEndMatch(m) && (canEditMatch(m) || canRefereeControlMatch(m))
+            ? `<button class="btn btn--end-match btn--full match-actions__rotation" data-action="end-match" type="button">${FINISH_FLAG_ICON}<span>Zakończ mecz</span></button>` : renderRosterRotationBtn(m);
           return `
         <div class="set-detail__next-row set-detail__next-row--two">
           <button class="btn btn--secondary set-detail__back" data-action="close-set-play" type="button">Wróć do meczu</button>
@@ -30200,7 +30211,8 @@ async function onContentClick(e) {
       return;
     }
     const inSeries = !isMatchArchive(m) && resolveMatchSeriesId(m) != null;
-    const title = inSeries ? 'Zakończyć grę?' : 'Zakończyć mecz?';
+    const plan = !isMatchArchive(m) && !!getNextPlan(m);
+    const title = inSeries && !plan ? 'Zakończyć grę?' : 'Zakończyć mecz?';
     if (isMatchArchive(m)) {
       void showTapConfirm({ title: 'Na pewno zapisać mecz?', confirmLabel: 'Zapisz' }).then(ok => {
         const live = ok && matches.find(x => x.id === matchId);
@@ -30210,12 +30222,17 @@ async function onContentClick(e) {
     }
     showTapConfirm({
       title,
-      note: getNextPlan(m) ? 'Następny mecz poczeka 5 minut. Żeby grać dalej w serii, wybierz „Graj następny”.' : inSeries ? 'Koniec serii ze zmianami składów. Wszyscy dostaną podsumowanie całej gry.' : '',
+      note: plan ? 'Potem zaczniesz następny: skład już czeka.' : inSeries ? 'Koniec serii ze zmianami składów. Wszyscy dostaną podsumowanie całej gry.' : '',
       confirmLabel: 'Zakończ',
     }).then(ok => {
       if (!ok) return;
       const live = matches.find(x => x.id === matchId);
-      if (live && finalizeMatch(live)) render();
+      // v520: z planem seria trwa dalej, więc podsumowanie idzie po ostatniej grze albo gdy plan wygaśnie
+      const wait = !!live && !!getNextPlan(live);
+      if (live && finalizeMatch(live, { deferNotify: wait })) {
+        if (wait) { sfxMatchEndAt = performance.now(); sfx('whistleDouble'); }
+        render();
+      }
     });
     return;
   }
