@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v519 (30.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v519`; `index.html` → `APP_CACHE_VER = '519'` |
-| **Skrypty** | `js/app.js?v=519`, `js/cloud.js?v=519`, `js/push.js?v=519`, `css/styles.css?v=519`, `css/desk.css?v=519`, `js/desk.js?v=519`, `js/logo.js?v=519` |
+| **Ostatni push** | v520 (30.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v520`; `index.html` → `APP_CACHE_VER = '520'` |
+| **Skrypty** | `js/app.js?v=520`, `js/cloud.js?v=520`, `js/push.js?v=520`, `css/styles.css?v=520`, `css/desk.css?v=520`, `js/desk.js?v=520`, `js/logo.js?v=520` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -948,6 +948,7 @@ matchSeriesExpanded: Set<seriesId>
 | v517 | Połączona opaska i ekran w secie na żywo pełne zielone, jak na stronie meczu. Grubość linii wszystkich zwykłych ikonek ok. 1,8 punktu (reguły `svg[width=…]` na końcu `styles.css`: nowa ikonka ma viewBox 24 i atrybut `width` równy wielkości na ekranie), guziki 36 px (strona meczu, set) mają ikonki 25 px, 40 px (telefon poziomo) 27 px, 44 px (ekran zewnętrzny) 30 px. Nowa ikonka smartwatcha (J8): po przekątnej, otwarty pasek, wskazówki; jedno miejsce: `ICON` w `js/pilot.js` |
 | v518 | Cofnięcie punktu i wyczyszczenie punktów słychać na klikanym telefonie i na ekranie zewnętrznym (`EVERYWHERE` w `js/sounds.js`), jak zmianę stron. `liveSet.clearedAt`: tablet i kibic odróżniają sprzątanie od cofnięcia jedynego punktu |
 | v519 | Następny mecz w serii debla planowany w trakcie gry: `match.nextLineup` (własny czas `at`, scalanie `mergeNextPlan`), widoczny dla admina i osób na hali; wejście: „+” na liście meczów i kremowy guzik w meczu (`--warmup`, ten sam kolor co rozgrzewka); znika po innym meczu serii albo 5 min po końcu gry (kasowany też z bazy). „Rewanż” po singlu na ekranie zewnętrznym (`screen-rematch`, `rematchOf`, SQL `screen_next_match` z odpowiedzią `bad_request_2_3`). Kibicowanie: jeden guzik (`data-fan="ways"`) z oknem: tutaj, link, telewizor |
+| v520 | Plan jest razem z guzikami meczu: gdy istnieje, nie ma guzika dodawania, a między setami jest „Graj następny” (`nextPlanInActions`); w trakcie seta zamiast „Zmień składy” (i tak nie działało) jest „Następny mecz”. Panel planowania kremowy (`.new-match-layer--plan` nadpisuje `--accent`, `--accent-rgb`). Guzik kolejnego składu ma ikonę osoby ze strzałkami, a przy pustym składzie `FILL_LINEUP_ICON` (`rotationNextBtn`). Linie ikonek w całej apce ok. 1,5 punktu |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |

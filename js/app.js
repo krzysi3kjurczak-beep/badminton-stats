@@ -10041,7 +10041,7 @@ function refreshMatchFormPlayersDOM() {
 
 function renderRosterRotationBtn(m, extraCls = '') {
   if (!canOpenRosterRotation(m)) return '';
-  return `<button class="btn btn--rotation${getNextPlan(m) && canSeeNextPlan(m) ? ' btn--plan' : ''} btn--full match-actions__rotation${extraCls}" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">${getNextPlan(m) && canSeeNextPlan(m) ? `${NEXT_PLAN_ICON}<span>Następny mecz</span>` : 'Zmień składy'}</button>`;
+  return `<button class="btn btn--rotation${getNextPlan(m) && canSeeNextPlan(m) ? ' btn--plan' : ''} btn--full match-actions__rotation${extraCls}" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">${getNextPlan(m) && canSeeNextPlan(m) ? `${NEXT_PLAN_ICON}<span>${window.BadmintonScreen?.active() ? 'Następny mecz' : 'Graj następny'}</span>` : 'Zmień składy'}</button>`;
 }
 
 function beginRosterRotationFromMatch(m) {
@@ -10083,7 +10083,7 @@ function renderRosterRotationForm(m) {
   const draft = rosterRotationDraft;
   if (!draft || Number(rosterRotationSourceMatchId) !== Number(m.id)) return '';
   return `
-    <div class="new-match-layer roster-rotation-layer overlay-layer">
+    <div class="new-match-layer roster-rotation-layer overlay-layer${draft.planning || draft.plannedKey ? ' new-match-layer--plan' : ''}">
       <div class="new-match-layer__scroll">
         <div class="new-match-glass" id="roster-rotation-glass">
           <button class="match-info-glass__close" data-action="close-roster-rotation" type="button" aria-label="Zamknij">${CLOSE_ICON}</button>
@@ -10091,7 +10091,7 @@ function renderRosterRotationForm(m) {
           <div id="roster-rotation-players">${renderNewMatchPlayersSection(draft)}</div>
           <div class="rotation-bar" id="rotation-bar"${rotationBarOn(draft) ? '' : ' hidden'}>
             <button type="button" class="lineup-head__icon" data-action="rotation-clear" aria-label="Wyczyść składy">${BROOM_ICON}</button>
-            <button type="button" class="lineup-head__icon" data-action="rotation-next" aria-label="Następna propozycja">${NEXT_LINEUP_ICON}</button>
+            ${rotationNextBtn(draft)}
             <button class="btn btn--primary btn--full new-match__submit" id="roster-rotation-submit" data-action="${draft.planning ? 'save-next-plan' : 'create-roster-rotation'}" type="button"${draftSubmitAttrs(draft)}>${draft.planning ? 'Zapisz' : 'Gramy!'}</button>
           </div>
           ${draft.planning && getNextPlan(m) ? '<button class="next-plan-remove" data-action="remove-next-plan" type="button">Usuń zaplanowany mecz</button>' : ''}
@@ -10433,7 +10433,7 @@ setInterval(() => {
   if (now !== nextPlanShown) { // plan doszedł, zmienił się albo wygasł
     nextPlanShown = now;
     const m = matches.find(x => x.id === openMatchId);
-    if (m) updateNextPlanFromModel(m); else if (currentTab === 'matches') softUpdateMatchList();
+    if (m) updateMatchActionsFromModel(m); else if (currentTab === 'matches') softUpdateMatchList();
   }
   // wygasły plan kasuje z bazy pierwszy telefon, który to zauważy: najpierw ktoś z hali, po minucie dowolne konto
   if (!hasAuthAccount() || !userSession.loggedIn || window.BadmintonScreen?.active() || !navigator.onLine) return;
@@ -10443,8 +10443,14 @@ setInterval(() => {
     if (late > (canSeeNextPlan(m) ? 0 : 60000) + (Number(userSession.playerId) % 10) * 2000) storeNextPlan(m, null);
   }
 }, 3000);
+/** Kto prowadzi mecz, ma plan razem z guzikami meczu; reszta z hali osobno, pod nimi. */
+const nextPlanInActions = m => isMatchActive(m) && (canEditMatch(m) || canRefereeControlMatch(m));
+const renderNextPlanSlot = m => {
+  if (!nextPlanInActions(m)) return renderNextPlan(m);
+  return getNextPlan(m) || hasActiveLiveSet(m) && canEndMatch(m) ? '' : renderNextPlan(m);
+};
 function updateNextPlanFromModel(m) {
-  const slot = document.querySelector('.match-page__aside .next-plan-slot'), html = renderNextPlan(m);
+  const slot = document.querySelector('.match-page__aside .next-plan-slot'), html = renderNextPlanSlot(m);
   if (slot && slot.dataset.html !== html) { slot.dataset.html = html; patchContent(slot, html); }
 }
 
@@ -10842,7 +10848,10 @@ function renderRotationTile(id, attrs, meta) {
       <span class="pick-tile__name">${escAttr(getPlayerName(id))}</span><span class="pick-tile__meta">${meta}</span></button>`;
 }
 
-const NEXT_LINEUP_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg>';
+const NEXT_LINEUP_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.6" cy="7.6" r="3.2"/><path d="M1.6 19.6v-.8a6 5.4 0 0 1 9.4-4.4"/><path d="M13 14.4h9M19.4 11.8l2.6 2.6-2.6 2.6M22 20h-9M15.6 17.4L13 20l2.6 2.6"/></svg>';
+// v520: skład pusty (świeżo albo po miotełce): ten sam guzik przydziela zawodników
+const FILL_LINEUP_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.9" cy="9.4" r="2.9"/><path d="M1.4 20.2v-.6a5.5 5 0 0 1 11 0v.6M12.2 6.8a2.9 2.9 0 0 1 0 5.2M14.2 15.2c1.5.8 2.4 2.3 2.4 4.2v.8M19.8 3.2v5.2M17.2 5.8h5.2"/></svg>';
+const rotationNextBtn = draft => { const empty = !Object.values(draft.slots || {}).some(Boolean); return `<button type="button" class="lineup-head__icon" data-action="rotation-next" aria-label="${empty ? 'Przydziel zawodników' : 'Następna propozycja'}">${empty ? FILL_LINEUP_ICON : NEXT_LINEUP_ICON}</button>`; };
 const LINEUP_TIP_KEY = 'badminton-lineup-tip';
 function lineupTipSeen(done) {
   try { if (done) localStorage.setItem(LINEUP_TIP_KEY, '1'); return localStorage.getItem(LINEUP_TIP_KEY) === '1'; } catch (_) { return true; }
@@ -11027,6 +11036,8 @@ function syncMatchSubmitVisibility() {
     rr.hidden = !draftShowsLineup(rosterRotationDraft);
     rr.disabled = !draftLineupReady(rosterRotationDraft);
     document.getElementById('rotation-bar').hidden = !rotationBarOn(rosterRotationDraft);
+    const next = document.querySelector('#rotation-bar [data-action="rotation-next"]');
+    if (next) patchElement(next, rotationNextBtn(rosterRotationDraft));
   }
 }
 
@@ -17356,11 +17367,15 @@ function renderMatchActionsHtml(m) {
   const endLabel = archive || editing ? 'Zapisz mecz' : (resolveMatchSeriesId(m) != null ? 'Zakończ grę' : 'Zakończ mecz');
   // v425: niedostępne „Zakończ mecz” (np. bez setów) w ogóle się nie pokazuje — nie myli
   const endBtn = cls => canEnd ? `<button class="btn ${cls} match-actions__end" data-action="end-match" type="button">${archive || editing ? '' : FINISH_FLAG_ICON}<span>${endLabel}</span></button>` : '';
-  const rotation = renderRosterRotationBtn(m);
+  // v520: w trakcie seta obok „Zakończ mecz” jest planowanie; gdy plan już jest, widać jego skład, a między setami „Graj następny”
+  const planned = getNextPlan(m) && canSeeNextPlan(m) && !window.BadmintonScreen?.active();
+  const rotation = hasOngoingSet && !window.BadmintonScreen?.active()
+    ? (!planned && canPlanNext(m) ? `<button class="btn btn--plan match-actions__rotation" data-action="plan-next-match" data-match-id="${m.id}" type="button">${NEXT_PLAN_ICON}<span>Następny mecz</span></button>` : '')
+    : renderRosterRotationBtn(m);
   const pair = cls => {
-    const end = endBtn(cls);
-    if (!rotation && !end) return '';
-    return `<div class="match-actions__pair${rotation && end ? '' : ' match-actions__pair--single'}">${rotation}${end}</div>`;
+    const end = endBtn(cls), plan = nextPlanInActions(m) && planned ? renderNextPlan(m) : '';
+    if (!rotation && !end) return plan;
+    return `${plan}<div class="match-actions__pair${rotation && end ? '' : ' match-actions__pair--single'}">${rotation}${end}</div>`;
   };
 
   if ((active || editing) && editable) {
@@ -18712,7 +18727,7 @@ function renderMatchDetailPage(rawM) {
 
             ${renderMatchActionsHtml(m)}
 
-            <div class="next-plan-slot">${renderNextPlan(m)}</div>
+            <div class="next-plan-slot">${renderNextPlanSlot(m)}</div>
 
             ${finished && !editing ? renderWinnerBlock(m) : ''}
             ${finished && !editing ? renderPersonalDoneButton(m) : ''}
@@ -30195,7 +30210,7 @@ async function onContentClick(e) {
     }
     showTapConfirm({
       title,
-      note: inSeries ? 'Koniec serii ze zmianami składów. Wszyscy dostaną podsumowanie całej gry.' : '',
+      note: getNextPlan(m) ? 'Następny mecz poczeka 5 minut. Żeby grać dalej w serii, wybierz „Graj następny”.' : inSeries ? 'Koniec serii ze zmianami składów. Wszyscy dostaną podsumowanie całej gry.' : '',
       confirmLabel: 'Zakończ',
     }).then(ok => {
       if (!ok) return;
