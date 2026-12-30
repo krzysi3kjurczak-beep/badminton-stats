@@ -164,9 +164,9 @@
     const plan = getNextPlan(m), go = canGoOn(m), again = !go && canRematch(m), state = `${go}/${again}/${plan?.at || 0}`;
     if (box && aside.contains(box) && box.dataset.go === state) return;
     box?.remove();
-    aside.insertAdjacentHTML('beforeend', `<div class="screen-end" id="screen-end" data-go="${state}">
-        <button class="btn screen-end__info" data-action="toggle-match-info" type="button">${STATS}<span>Szczegóły meczu</span></button>
-        ${go ? `<button class="btn btn--rotation${plan ? ' btn--plan' : ''}" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">${plan ? `${NEXT_PLAN_ICON}<span>Następny mecz: ${nextPlanTeams(m)}</span>` : 'Zmień składy'}</button>`
+    aside.insertAdjacentHTML('beforeend', `<div class="screen-end${plan ? ' screen-end--plan' : ''}" id="screen-end" data-go="${state}">
+        <button class="btn screen-end__info" data-action="toggle-match-info" type="button">${STATS}<span>${plan ? 'Szczegóły' : 'Szczegóły meczu'}</span></button>
+        ${go ? `<button class="btn btn--rotation${plan ? ' btn--plan' : ''}" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">${plan ? `${NEXT_PLAN_ICON}<span class="plan-two"><small>Następny mecz</small><b>${nextPlanTeams(m)}</b></span>` : 'Zmień składy'}</button>`
           : again ? `<button class="btn btn--primary" data-action="screen-rematch" type="button"><span>Rewanż</span></button>`
           : `<button class="btn btn--primary" data-action="screen-close" type="button">${CLOSE}<span>Zamknij mecz</span></button>`}</div>`);
   }

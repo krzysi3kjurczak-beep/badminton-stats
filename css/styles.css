@@ -12062,3 +12062,16 @@ html.screen .screen-tools .clock-ctl svg[viewBox="0 0 24 24"] { width: 30px; hei
 .new-match-layer--plan { --accent: #f1e2c0; --accent-rgb: 241, 226, 192; --accent-dim: rgba(241, 226, 192, .14); --accent-glow: rgba(241, 226, 192, .22); }
 .new-match-layer--plan .btn--primary { background: linear-gradient(135deg, #f1e2c0, #dcc795); border-color: transparent; color: #2a2210; box-shadow: 0 4px 16px rgba(241, 226, 192, .14); }
 .new-match-layer--plan .avatar--initials { background: linear-gradient(135deg, #f1e2c0, #cdb67f) !important; color: #2a2210 !important; }
+/* v521: ekran zewnętrzny: ikona następnego meczu rośnie z napisem */
+html.screen .btn.btn--plan svg[viewBox="0 0 24 24"] { width: 1.35em; height: 1.35em; stroke-width: 1.7; }
+.plan-two { min-width: 0; text-align: left; line-height: 1.18; white-space: normal; overflow-wrap: anywhere; }
+.plan-two small { display: block; font-size: .72em; font-weight: 600; opacity: .85; }
+.plan-two b { display: block; font-weight: 700; }
+/* po meczu: wyniki setów zachowują miejsce, a imiona łamią się w swoim guziku */
+@media (orientation: landscape) {
+  html.screen .match-page__aside .screen-end--plan { flex: 1 1 0; min-width: 0; max-width: 940px; grid-template-columns: auto minmax(0, 1fr); }
+  html.screen .match-page__aside:has(.screen-end--plan) .set-list { flex: 0 1 auto; }
+  html.screen .match-page__aside:has(.screen-end--plan) .set-list:has(.set-row:nth-child(4)) { flex: 0 1 36%; }
+  html.screen .match-page__aside .screen-end--plan .btn { padding: 0 clamp(10px, calc(1.4vw / var(--z, 1)), 24px); }
+}
+html.screen .match-page__aside .screen-end--plan .btn--plan { font-size: clamp(.8rem, calc(2.3dvh / var(--z, 1)), 1.25rem); }

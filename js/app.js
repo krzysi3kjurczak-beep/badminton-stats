@@ -18459,7 +18459,9 @@ function renderSetDetailOverlay(m, setN) {
           <button class="btn btn--primary set-detail__next-set" data-action="open-roster-rotation" type="button"><span>Zmień składy</span></button>
         </div>` : ''}
         ${canStartNextSetFromDetail(m, set) ? (() => {
-          const rot = !isDoublesMatch(m) ? '' : getNextPlan(m) && canSeeNextPlan(m) && canEndMatch(m) && (canEditMatch(m) || canRefereeControlMatch(m))
+          // v521: na ekranie zewnętrznym po secie od razu następny skład; „Gramy!” kończy ten mecz i zaczyna nowy. „Zakończ mecz” zostaje w widoku meczu
+          const rot = !isDoublesMatch(m) ? '' : window.BadmintonScreen?.active() && getNextPlan(m) && canOpenRosterRotation(m)
+            ? `<button class="btn btn--rotation btn--plan btn--full match-actions__rotation" data-action="open-roster-rotation" data-match-id="${m.id}" type="button">${NEXT_PLAN_ICON}<span class="plan-two"><small>Następny mecz</small><b>${nextPlanTeams(m)}</b></span></button>` : getNextPlan(m) && canSeeNextPlan(m) && canEndMatch(m) && (canEditMatch(m) || canRefereeControlMatch(m))
             ? `<button class="btn btn--end-match btn--full match-actions__rotation" data-action="end-match" type="button">${FINISH_FLAG_ICON}<span>Zakończ mecz</span></button>` : renderRosterRotationBtn(m);
           return `
         <div class="set-detail__next-row set-detail__next-row--two">
