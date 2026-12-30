@@ -12003,3 +12003,5 @@ html.screen .screen-tools__bands--warn::after { content: ''; position: absolute;
 .side-head--photos .match-card__avatar-slot::after { content: ''; position: absolute; z-index: 3; inset: 0; border-radius: var(--pic-r, 50%); background: linear-gradient(rgba(61, 214, 140, .8), rgba(61, 214, 140, .8)) 0 100% / 100% 0 no-repeat; box-shadow: 0 0 0 2px var(--accent); animation: pic-fill 1.05s linear .75s forwards; }
 .side-head--photos .avatar--initials { background: #26343a !important; color: var(--text-primary) !important; } /* zielone kółko z inicjałami: bez tego nie widać wypełniania */
 @keyframes pic-fill { to { background-size: 100% 100%; } }
+/* v517: połączona opaska i ekran wyglądają w secie tak samo jak na stronie meczu */
+html:not(.screen) #app .set-live .set-play__tools > .set-play__tool--pilot.set-play__tool--on:not(.set-play__tool--wait), html:not(.screen) #app .set-live .set-play__cast.icon-btn--cast-on { border-color: var(--accent); background: var(--accent); color: #08130d; }
