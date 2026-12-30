@@ -1,5 +1,5 @@
-const CACHE = 'badminton-stats-v524';
-/* v524: pliki z numerem wersji mają tu ten sam adres co w index.html, więc instalacja bierze je z pamięci przeglądarki,
+const CACHE = 'badminton-stats-v525';
+/* v525: pliki z numerem wersji mają tu ten sam adres co w index.html, więc instalacja bierze je z pamięci przeglądarki,
    zamiast pobierać drugi raz. Nagrania zmieniają się rzadko: mają własny numer (`SOUNDS` = `?v=` przy sound-data.js w index.html)
    i osobną pamięć, która przetrwa aktualizacje. */
 const VER = CACHE.split('-v')[1];

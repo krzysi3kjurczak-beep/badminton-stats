@@ -12093,3 +12093,7 @@ html.screen .match-page__aside .screen-end--plan .btn--plan { font-size: clamp(.
 /* v523: bez powiększania całej aplikacji palcami. Android czyta to z <meta viewport> (i zostawia furtkę w ustawieniach
    dostępności), iPhone tamtego nie słucha, więc dostaje regułę tutaj. Zrzuty i mapa przybliżają się same. */
 @supports (-webkit-touch-callout: none) { html, body { touch-action: pan-x pan-y; } }
+
+/* v525: „mało danych” przy statystykach z mniej niż 5 setów liczonych na żywo */
+.few-data { display: inline-block; margin-left: calc(8px / var(--z, 1)); padding: calc(1px / var(--z, 1)) calc(8px / var(--z, 1)); border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; font-size: .86em; line-height: 1.5; color: var(--text, #e8edf2); white-space: nowrap; }
+

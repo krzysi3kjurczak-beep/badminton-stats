@@ -9433,6 +9433,12 @@ function pbpStatRows(st, team = false, { ownShuttles = false, averages = false }
   return rows;
 }
 
+/** v525: przebieg gry z mniej niż 5 setów to jeszcze przypadek, nie forma (profil i konfrontacja; w meczu bez dopisku). */
+const PBP_FEW_SETS = 5;
+function fewSetsTag(nSets) {
+  return nSets < PBP_FEW_SETS ? '<span class="few-data">mało danych</span>' : '';
+}
+
 function pbpSectionNote(nSets) {
   return `Z ${nSets} ${nSets === 1 ? 'seta liczonego' : 'setów liczonych'} na żywo`;
 }
@@ -19566,9 +19572,9 @@ function renderParticipantStatsRows(stats, { formatView = 'combined', team = fal
       ['Sety wygrane bez pierwszego serwisu', statRatio(stats.serveWinsNoShuttle, stats.serveSetsNoShuttle)],
     ],
   }];
-  if (stats.pbpSets > 0) flow.push({ title: 'Punkt po punkcie', note: pbpSectionNote(stats.pbpSets), rows: pbpStatRows(stats, rivals, { ownShuttles: true }) });
+  if (stats.pbpSets > 0) flow.push({ title: 'Punkt po punkcie', note: pbpSectionNote(stats.pbpSets) + fewSetsTag(stats.pbpSets), rows: pbpStatRows(stats, rivals, { ownShuttles: true }) });
   const shuttleRows = shuttleStatRows(stats, true);
-  if (shuttleRows.length) flow.push({ title: 'Lotki setowe i meczowe', rows: shuttleRows });
+  if (shuttleRows.length) flow.push({ title: 'Lotki setowe i meczowe', note: stats.pbpSets < PBP_FEW_SETS ? pbpSectionNote(stats.pbpSets) + fewSetsTag(stats.pbpSets) : '', rows: shuttleRows });
 
   // v372: strony przesuwane w bok zamiast jednej długiej listy; bez setów na żywo „Serwis” idzie do punktów
   const pages = flow.length > 1
@@ -19755,7 +19761,7 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, separate = false }
     const val = (rows, l) => rows.find(r => r[0] === l)?.[1] ?? missingStatValue(l);
     sections.push({
       title: 'Punkt po punkcie',
-      note: pbpSectionNote(Math.max(a.pbpSets, b.pbpSets)),
+      note: pbpSectionNote(Math.max(a.pbpSets, b.pbpSets)) + fewSetsTag(Math.min(a.pbpSets, b.pbpSets)),
       rows: labels.map(l => [l, val(rowsA, l), val(rowsB, l)]),
     });
   }
