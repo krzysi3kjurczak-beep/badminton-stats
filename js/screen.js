@@ -302,7 +302,7 @@
 
   /** Dźwięki tego, co zmieniono na telefonie albo opasce (własne kliknięcia grają od razu, przy guziku). */
   function playRemote(m, live) {
-    const now = { id: m.id, status: m.status, n: live ? m.liveSet.n : 0, a: live ? m.liveSet.scoreA || 0 : 0, b: live ? m.liveSet.scoreB || 0 : 0 };
+    const now = { id: m.id, status: m.status, n: live ? m.liveSet.n : 0, a: live ? m.liveSet.scoreA || 0 : 0, b: live ? m.liveSet.scoreB || 0 : 0, c: live ? m.liveSet.clearedAt || 0 : 0 };
     const was = heardState;
     heardState = now;
     if (!was || was.id !== now.id || (m.updatedAt || 0) === ownAt) return;
@@ -312,7 +312,7 @@
     else if (now.a + now.b > was.a + was.b) {
       sfx('point', { alt: now.b > was.b });
       if (getSetShuttleSides(m, now.a, now.b).length) setTimeout(() => sfx('setPoint'), 250);
-    } else if (!(now.a + now.b) && was.a + was.b > 1) sfx('clearScore');
+    } else if (!(now.a + now.b) && was.a + was.b && (now.c !== was.c || was.a + was.b > 1)) sfx('clearScore');
     else if (now.a + now.b < was.a + was.b) sfx('undo');
   }
 

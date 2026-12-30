@@ -19,6 +19,7 @@
     courtWarn: 'match', courtEnd: 'match', // v441: budzik na korcie razem z meczem
   };
   // najkrótsza przerwa między tym samym dźwiękiem (ms); zgniecenie nie zabrzmi drugi raz przy komunikacie „Usunięto…”
+  const EVERYWHERE = new Set(['undo', 'clearScore']);
   const MIN_GAP = { ratchet: 25, crumple: 1500, error: 600, swap: 700 };
   const lastByName = {};
   const DEFAULTS = { on: true, click: true, ui: true, match: true, notif: true, vib: true, fan: true }; // fan: reakcje kibiców (obraz i dźwięk)
@@ -179,7 +180,8 @@
   function play(name, { force = false, group = GROUP_OF[name], ...params } = {}) {
     if (!DATA[name]) return false;
     // v455: gdy mecz jest na tablecie, dźwięki meczu grają tylko tam (`court` = pilot z opaski, reszta `force` to próbki w ustawieniach)
-    const elsewhere = GROUP_OF[name] === 'match' && (!force || params.court) && !!window.BadmintonScreen?.mutesPhone();
+    // v518: cofnięcie i wyczyszczenie punktów słychać i tu, i na tablecie, tak jak zmianę stron
+    const elsewhere = GROUP_OF[name] === 'match' && !EVERYWHERE.has(name) && (!force || params.court) && !!window.BadmintonScreen?.mutesPhone();
     if (!force) {
       vibrateFor(name); // przed sprawdzeniem wyciszenia — wibracje mają własny przełącznik
       if (!settings.on || !settings[group]) return false;

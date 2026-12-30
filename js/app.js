@@ -16435,6 +16435,7 @@ async function clearLiveSetScore(m) {
   if (!live?.liveSet) return;
   hideLiveUndoChip();
   live.liveSet.scoreA = 0; live.liveSet.scoreB = 0; delete live.liveSet.srv;
+  live.liveSet.clearedAt = Date.now(); // v518: inne ekrany odróżniają sprzątanie od cofnięcia jedynego punktu
   if (setSubs(live.liveSet)) live.liveSet.subs = live.liveSet.subs.map(x => ({ ...x, a: 0, b: 0 }));
   const row = live.sets?.find(s => s.n === live.liveSet.n);
   if (row) { row.scoreA = 0; row.scoreB = 0; delete row.pts; delete row.ptt; delete row.pt0; delete row.pbpBad; delete row.srvAt; }

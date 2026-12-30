@@ -60,7 +60,7 @@
   let was = null;
   function listen(m) {
     if (window.BadmintonScreen?.active()) { was = null; return; }
-    const live = m && hasActiveLiveSet(m), now = m ? { id: m.id, st: m.status, n: live ? m.liveSet.n : 0, a: live ? m.liveSet.scoreA || 0 : 0, b: live ? m.liveSet.scoreB || 0 : 0 } : null;
+    const live = m && hasActiveLiveSet(m), now = m ? { id: m.id, st: m.status, n: live ? m.liveSet.n : 0, a: live ? m.liveSet.scoreA || 0 : 0, b: live ? m.liveSet.scoreB || 0 : 0, c: live ? m.liveSet.clearedAt || 0 : 0 } : null;
     const old = was;
     was = now;
     if (!old || !now || old.id !== now.id || !isFan(m) || !soundOn()) return;
@@ -70,7 +70,8 @@
     else if (now.a + now.b > old.a + old.b) {
       sfx('point', { alt: now.b > old.b });
       if (getSetShuttleSides(m, now.a, now.b).length) setTimeout(() => sfx('setPoint'), 250);
-    } else if (now.a + now.b < old.a + old.b) sfx('undo');
+    } else if (!(now.a + now.b) && old.a + old.b && (now.c !== old.c || old.a + old.b > 1)) sfx('clearScore');
+    else if (now.a + now.b < old.a + old.b) sfx('undo');
   }
 
   /* ---------- reakcje: wysyłanie ---------- */
