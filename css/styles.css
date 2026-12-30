@@ -10825,8 +10825,6 @@ html.screen .court-alarm { zoom: 1.25; }
 /* v458: guzik pilota bez napisu: szary = brak sygnału (miga, gdy czeka), zielony z falami = opaska działa */
 #app .set-play__tool--pilot { justify-content: center; min-width: 52px; min-height: 40px; padding: 6px 12px; }
 #app .set-play__tool--pilot svg { width: 24px; height: 24px; }
-.pilot-waves { opacity: 0; }
-.set-play__tool--on:not(.set-play__tool--wait) .pilot-waves { opacity: 1; }
 #app .set-play__tool--pilot.set-play__tool--wait { border-color: var(--border-strong); background: rgba(255,255,255,0.04); color: var(--text-secondary); }
 .set-play__tool--wait svg { animation: pilot-wait 1.4s ease-in-out infinite; }
 @keyframes pilot-wait { 50% { opacity: .3; } }
@@ -11978,3 +11976,5 @@ html.screen .set-detail-glass .set-subs__title, html.screen .set-detail-glass .s
 html.screen .set-detail-glass .set-subs__row { font-size: 1.2em; }
 html.screen .set-detail-glass .set-subs__why { font-size: .78em; }
 html.screen .set-detail-glass:has(.set-subs) .set-detail__stats { display: none; }
+/* v515: połączona opaska wygląda tak samo jak połączony ekran: ta sama ikonka, tylko podświetlona */
+#app .match-page__toolbar .set-play__tool--pilot.set-play__tool--on:not(.set-play__tool--wait) { border-color: var(--accent); background: var(--accent); color: #08130d; }

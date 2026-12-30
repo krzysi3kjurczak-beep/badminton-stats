@@ -14,7 +14,7 @@
   const BREAK_MAX_MS = 90 * 60 * 1000; // v472: opaska zostaje włączona przez cały mecz, także w długiej przerwie
   const NOTE_MS = 2000;
   let noteTimer = 0;
-  const UNDO_LAST_MS = 3000; // tyle opaską można cofnąć punkt kończący seta; dopiero potem gwizdek na wszystkich urządzeniach
+  const UNDO_LAST_MS = 1800; // tyle opaską można cofnąć punkt kończący seta; dopiero potem gwizdek na wszystkich urządzeniach
   let ending = null; // { key, at, mine }
   /* v490: punkt cofa tylko ta opaska, która go dodała, i tylko dopóki to jest ostatni punkt; to samo z pomyłkowym startem seta. */
   const myPoints = new Set(); let myStart = '';
@@ -604,7 +604,6 @@
   const ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="6" width="10" height="12" rx="3"/><path d="M9 6l.6-3.5h4.8L15 6M9 18l.6 3.5h4.8L15 18"/></svg>';
   const ICON_OFF = ICON.replace('</svg>', '<path d="M4 4l16 16"/></svg>');
   /** Na guziku bez napisu: szara opaska = brak sygnału, zielona z falami = działa (fale pokazuje CSS). */
-  const ICON_LIVE = ICON.replace('</svg>', '<path class="pilot-waves" d="M4.3 9.2a5.5 5.5 0 0 0 0 5.6M1.5 7a10 10 0 0 0 0 10M19.7 9.2a5.5 5.5 0 0 1 0 5.6M22.5 7a10 10 0 0 1 0 10"/></svg>');
   /* ---------- podpowiedź dla tych, którzy nie wiedzą, że mogą liczyć z ręki ----------
      Strona nie wykryje opaski, więc pytamy: raz na mecz, gdy gracz do niego wejdzie (także przed setem), dopóki nie połączy pilota.
      Kto trzy razy nie skorzystał, pewnie nie ma opaski: wtedy podpowiedź sama milknie. Komu opaska już działała na tym telefonie, temu pokazuje się zawsze.
@@ -748,7 +747,7 @@
     startKey: () => wanted && !blocked && heard ? KEYS.find(k => keyMap()[k] === 'me') : '',
     cardOpen: () => cardOpen,
     profileCard,
-    button: m => supported() && !window.BadmintonDesk?.on() && (!m || mayUse(m)) ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}" aria-label="${label()}">${ICON_LIVE}</button>` : '',
+    button: m => supported() && !window.BadmintonDesk?.on() && (!m || mayUse(m)) ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}" aria-label="${label()}">${ICON}</button>` : '',
     /** Górny pasek meczu: łączenie przed pierwszym setem i między setami. */
     matchButton: m => usable(m) && !isMatchEditMode(m) && !window.BadmintonScreen?.active() ? window.BadmintonPilot.button(m) : '',
   };
