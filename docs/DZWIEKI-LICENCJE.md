@@ -20,4 +20,12 @@ Oculus Audio Pack: © Meta Platforms, https://github.com/facebookincubator/Meta-
 
 v491: gwizdki podgłośnione o 9 dB z ogranicznikiem, werbel przed lotką setową (`setPoint`) dłuższy o ok. 1 s (z tego samego nagrania).
 
-v494: sześć dźwięków reakcji kibiców (`fan0`–`fan5`) to własna synteza.
+v523: reakcje kibiców to prawdziwe nagrania (przycięte, wyciszone na końcu, wyrównane głośnością), wszystkie CC0; `fan5` (serce) to ten sam dźwięk co `love`:
+
+| Dźwięk | Źródło | Autor |
+|---|---|---|
+| `fan0` brawa | Freesound #277022 „Applause 1” | Sandermotions |
+| `fan1` ogień | Freesound: „Stadium crowd reaction, goal” (829455) lub „Goal” (494352), za `Jxstrr0/SeasonTicket` CREDITS.md | itmightgetloud / Sandermotions |
+| `fan2` zaskoczenie | Freesound #870653 „Group Wow 1” | CHallSmith |
+| `fan3` smutek | Freesound #619007 „crowd oh, disappointed” | mrrap4food |
+| `fan4` siła | Freesound #274510 „Three men cheering” | jbeetle |

@@ -10915,7 +10915,8 @@ function runDoublesLineupDraw() {
 
 function getPresentPickerCandidates(draft) {
   const present = new Set(normalizePresentIds(draft.presentIds));
-  // goście: zaznaczeni albo grający w ostatnich 90 dniach (stali bywalcy bez konta)
+  // goście: najpierw zaznaczeni i grający w ostatnich 90 dniach, za nimi pozostali. v523: dawniej tych drugich
+  // nie było na liście wcale i wyglądało to tak, jakby ktoś zniknął z ligi
   const day = draft?.date || todayIso();
   const since = new Date(`${day}T12:00:00`);
   since.setDate(since.getDate() - 90);
@@ -10924,8 +10925,9 @@ function getPresentPickerCandidates(draft) {
   matches.filter(x => String(x.date || '') >= sinceIso).forEach(x => getMatchPlayerIds(x).forEach(id => recent.add(id)));
   const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'pl');
   const regs = players.filter(p => !p.isGuest).sort(byName);
-  const guests = players.filter(p => p.isGuest && (present.has(p.id) || recent.has(p.id))).sort(byName);
-  return [...regs, ...guests];
+  const guests = players.filter(p => p.isGuest).sort(byName);
+  const lately = p => present.has(p.id) || recent.has(p.id);
+  return [...regs, ...guests.filter(lately), ...guests.filter(p => !lately(p))];
 }
 
 /** v336: najpierw „Kto jest na hali?” (kafelki, min. 4 osoby, nowy gość), dopiero potem „Losuj składy”. */
@@ -11329,6 +11331,33 @@ function syncOrientationLayout() {
   syncUiZoom(desk);
   document.documentElement.classList.toggle('land', desk || touchLandscape && window.innerWidth >= 560);
   app.classList.toggle('app--set-landscape', (desk || touchLandscape) && setOpen);
+  syncOrientationLock();
+}
+
+/**
+ * v523: na telefonie menu, listy, profile i formularze stoją pionowo. Obracają się: mecz i set, ekran zewnętrzny,
+ * kibicowanie, zrzuty oraz ranking i konfrontacja (w poziomie widać tam wszystkie kolumny naraz).
+ * Blokować umie tylko zainstalowana aplikacja na Androidzie; w karcie przeglądarki i na iPhonie zostaje jak było.
+ */
+let orientationLocked = null;
+function mayRotate() {
+  const root = document.documentElement;
+  if (Math.min(window.screen?.width || 0, window.screen?.height || 0) >= 600 || !isTouchOrientationDevice()) return true; // tablet, laptop, telewizor
+  if (root.classList.contains('screen') || shotGalleryOpen || document.getElementById('fan-tv')) return true;
+  if (profileOpen) return false;
+  if (currentTab === 'matches') return openMatchId != null;
+  return currentTab === 'stats' && (statsSubView === 'players' || statsSubView === 'h2h');
+}
+function syncOrientationLock() {
+  const o = window.screen?.orientation;
+  if (!o?.lock || !isStandaloneApp()) return;
+  const lock = !mayRotate();
+  if (lock === orientationLocked || orientationLocked === null && !lock) return;
+  orientationLocked = lock;
+  try {
+    if (lock) o.lock('portrait').catch(() => { if (orientationLocked) orientationLocked = null; });
+    else o.unlock();
+  } catch (_) {}
 }
 
 let orientationFitTimer = null;
@@ -13617,9 +13646,9 @@ function formatDateLong(iso) {
 
 function formatDuration(totalSec) {
   if (!totalSec) return '—';
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.round((totalSec % 3600) / 60);
-  if (h > 0) return `${h} h ${m} min`;
+  const min = Math.round(totalSec / 60); // v523: najpierw minuty, żeby nie wyszło „3 h 60 min”
+  const h = Math.floor(min / 60), m = min % 60;
+  if (h > 0) return m ? `${h} h ${m} min` : `${h} h`;
   return `${m} min`;
 }
 
@@ -21889,6 +21918,7 @@ function renderShotTools(attrs, disabled = false, withCancel = false) {
 
 async function renderShotGallery() {
   let root = document.getElementById('shot-gallery');
+  syncOrientationLock();
   if (!shotGalleryOpen) { root?.remove(); releaseShotUrls(); shotSelectMode = false; shotSelected.clear(); return; }
   const shots = await listShots().catch(() => []);
   if (root && shotViewId == null && patchShotGalleryList(root, shots)) return;
@@ -22045,12 +22075,47 @@ function goShotView(dir) {
   return true;
 }
 (() => {
-  let d = null;
+  // v523: całej aplikacji nie da się już powiększyć palcami, więc zrzut przybliża się sam: dwoma palcami albo dwoma stuknięciami
+  let d = null, zoom = null, tap = null;
+  const pts = new Map();
+  const draw = () => { zoom.img.style.transition = 'none'; zoom.img.style.transform = zoom.k > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.k})` : ''; };
+  const keep = () => { // zdjęcie nie ucieka poza swoje miejsce
+    const w = zoom.img.offsetWidth * (zoom.k - 1) / 2, h = zoom.img.offsetHeight * (zoom.k - 1) / 2;
+    zoom.x = Math.min(w, Math.max(-w, zoom.x));
+    zoom.y = Math.min(h, Math.max(-h, zoom.y));
+  };
+  const zoomTo = (k, cx, cy) => { // punkt pod palcami zostaje w miejscu
+    const box = zoom.img.parentElement.getBoundingClientRect(), mx = cx - box.left - box.width / 2, my = cy - box.top - box.height / 2;
+    const next = Math.min(4, Math.max(1, k)), f = next / zoom.k;
+    zoom.x = mx - (mx - zoom.x) * f;
+    zoom.y = my - (my - zoom.y) * f;
+    zoom.k = next;
+    keep();
+    draw();
+    zoom.img.style.touchAction = zoom.k > 1 ? 'none' : '';
+  };
+  const gap = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
   document.addEventListener('pointerdown', e => {
     const img = e.target.closest?.('#shot-gallery .shot-gallery__img');
-    d = img ? { img, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId } : null;
+    if (!img) { d = null; return; }
+    if (e.isPrimary) pts.clear();
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (zoom?.img !== img) zoom = { img, k: 1, x: 0, y: 0 };
+    if (pts.size === 2) { d = null; tap = null; zoom.pinch = { ...gap(), k: zoom.k }; return; }
+    d = { img, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId };
   });
   document.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId);
+    if (p && zoom && (pts.size === 2 || zoom.k > 1)) {
+      const px = p.x, py = p.y;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2 && zoom.pinch) { const g = gap(); zoomTo(zoom.pinch.k * g.d / Math.max(1, zoom.pinch.d), g.x, g.y); return; }
+      zoom.x += e.clientX - px;
+      zoom.y += e.clientY - py;
+      keep();
+      draw();
+      return;
+    }
     if (!d || e.pointerId !== d.id) return;
     const dx = e.clientX - d.x;
     if (!d.on) {
@@ -22066,10 +22131,17 @@ function goShotView(dir) {
     d.img.style.transform = `translateX(${free ? dx : dx * 0.25}px)`;
   });
   const end = e => {
+    const many = pts.size > 1;
+    if (pts.delete(e.pointerId) && zoom) zoom.pinch = null;
     if (!d || e.pointerId !== d.id) return;
-    const { img, dx, on } = d;
+    const { img, dx, on, x, y } = d;
     d = null;
-    if (!on) return;
+    if (e.type === 'pointerup' && !many && Math.hypot(e.clientX - x, e.clientY - y) < 10) {
+      if (tap && e.timeStamp - tap.t < 320 && Math.hypot(tap.x - x, tap.y - y) < 40) { tap = null; zoomTo(zoom.k > 1 ? 1 : 2.5, x, y); return; }
+      tap = { t: e.timeStamp, x, y };
+      return;
+    }
+    if (!on || zoom?.k > 1) return;
     if (e.type !== 'pointercancel' && Math.abs(dx) > 50 && goShotView(dx < 0 ? 1 : -1)) return;
     img.style.transition = 'transform .2s ease';
     img.style.transform = '';
@@ -26877,6 +26949,7 @@ function updateAppChrome() {
   if (!fabVisible) playersFabMenuOpen = false;
   updateFabMenu();
   document.getElementById('app')?.classList.toggle('app--ranking', currentTab === 'stats' && statsSubView === 'players' && !profileOpen);
+  syncOrientationLock();
   restoreStatsPage();
   document.getElementById('app')?.classList.toggle('app--nav-elevated', shouldElevateBottomNav());
   updateInstallBanner();

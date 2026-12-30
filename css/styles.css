@@ -12089,3 +12089,7 @@ html.screen .match-page__aside .screen-end--plan .btn--plan { font-size: clamp(.
 .ingame-chip--card::after { content: ''; position: absolute; inset: -9px -12px; }
 .land .match-day__body > .next-plan-row:first-child:has(+ .match-card:last-child) { width: auto; } /* jedyny mecz dnia zajmuje całą szerokość */
 .land .match-day__body > .next-plan-row:first-child + .match-card:last-child { grid-column: 1 / -1; }
+
+/* v523: bez powiększania całej aplikacji palcami. Android czyta to z <meta viewport> (i zostawia furtkę w ustawieniach
+   dostępności), iPhone tamtego nie słucha, więc dostaje regułę tutaj. Zrzuty i mapa przybliżają się same. */
+@supports (-webkit-touch-callout: none) { html, body { touch-action: pan-x pan-y; } }

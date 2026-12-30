@@ -114,6 +114,7 @@
 
   /* ---------- próbki ---------- */
   const DATA = window.BADMINTON_SOUND_DATA || {};
+  if (DATA.love) DATA.fan5 = DATA.love; // v523: serce od kibica brzmi jak powiadomienie osobiste
   if (DATA.sweep) DATA.clearScore = DATA.sweep; // to samo zamiatanie, ale w grupie meczu: gra na dodatkowym ekranie
   const sampleBufs = {};
 
