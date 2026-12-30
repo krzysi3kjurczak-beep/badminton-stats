@@ -16038,7 +16038,17 @@ function commitLiveSet(m, auto = false, opts = {}) {
   return ls.n;
 }
 
+/** v515: guzik „Rozpocznij set” wyskakuje tam, gdzie przed chwilą był plus; przez chwilę po secie nie reaguje, żeby podwójne dotknięcie nie zaczęło kolejnego. */
+const SET_DONE_GUARD_MS = 1200;
+let setDoneAt = 0;
+window.addEventListener('click', e => {
+  if (Date.now() - setDoneAt > SET_DONE_GUARD_MS || !e.target.closest?.('[data-action="play-set"], [data-action="open-roster-rotation"], [data-action="end-match"], .set-detail-glass [data-action]')) return;
+  e.stopImmediatePropagation();
+  e.preventDefault();
+}, true);
+
 function openFinishedSetDetail(setN, m) {
+  if (Date.now() - setDoneAt > 5000) setDoneAt = Date.now();
   m = m || (openMatchId ? matches.find(x => x.id === openMatchId) : null);
   if (isMatchRefereeMode(m)) {
     setPlayOpen = false;
