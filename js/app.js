@@ -673,6 +673,7 @@ function renderSoundPanelHtml() {
       </div>`;
   return `
     <div class="sound-panel__box" role="dialog" aria-label="Dźwięki">
+      <div class="sound-panel__head"><strong>Dźwięki</strong><button type="button" class="sound-panel__close" data-action="sound-close" aria-label="Zamknij">${PLAN_OVERLAY_CLOSE}</button></div>
       <div class="sound-panel__master">${row('on', 'Wszystkie dźwięki', '', !!s.on, false)}</div>
       <div class="sound-panel__groups">
         ${SOUND_GROUPS.map(g => row(g.key, g.title, g.sub, !!s[g.key], !s.on)).join('')}
@@ -706,35 +707,61 @@ async function saveSystemSound() {
 }
 let systemSoundHelpOpen = false;
 let systemSoundAudio = null;
+/** Urządzenie do instrukcji. iPad podaje się za Maca, zdradza go ekran dotykowy. */
+function getDeviceKind() {
+  const ua = navigator.userAgent;
+  if (navigator.userAgentData?.platform === 'Android' || /Android/i.test(ua)) return 'android';
+  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
+  return 'pc';
+}
+function renderSystemSoundHelp(kind) {
+  const steps = list => `<ol class="sys-sound__steps">${list.map(x => `<li>${x}</li>`).join('')}</ol>`;
+  const note = text => `<p class="sys-sound__note">${text}</p>`;
+  if (kind === 'ios') {
+    return note('iPhone i iPad nie pozwalają zmienić dźwięku aplikacji dodanej do ekranu. Możesz tylko włączyć zwykły:')
+      + steps(['Otwórz Ustawienia i wejdź w Powiadomienia.', 'Wybierz Badminton App.', 'Włącz Dźwięki.'])
+      + (isStandaloneApp() ? '' : note('Nie ma jej na liście? Dodaj ją najpierw w Safari: Udostępnij, potem „Do ekranu początkowego”.'));
+  }
+  if (kind === 'pc') return note('Na komputerze tego dźwięku nie da się ustawić. Plik możesz pobrać i zachować albo otworzyć aplikację na telefonie z Androidem i ustawić go tam.');
+  return steps([
+    ...(isStandaloneApp() ? [] : ['Zainstaluj aplikację: w Chrome dotknij ⋮ i wybierz „Dodaj do ekranu głównego”. Bez tego dźwięk zmieni się wszystkim stronom w Chrome.']),
+    'Pobierz dźwięk strzałką powyżej. Najlepiej zapisz go w folderze Notifications.',
+    'Przytrzymaj ikonę Badminton App na ekranie telefonu i wybierz informacje o aplikacji.',
+    'Wejdź w Powiadomienia, potem w kategorię powiadomień i w Dźwięk.',
+    'Wybierz plik „Badminton App”.',
+  ]) + note('Nazwy w ustawieniach zależą od telefonu.');
+}
 function renderSystemSoundRow() {
   if (window.BadmintonScreen?.active()) return '';
-  const android = /Android/i.test(navigator.userAgent);
+  const kind = getDeviceKind();
   const icon = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   return `
       <div class="sound-panel__master sound-panel__master--vib sys-sound">
         <div class="sound-panel__row">
-          <span class="sound-panel__text"><span class="sound-panel__title">Dźwięk powiadomień telefonu</span><span class="sound-panel__sub">Gra, gdy aplikacja jest zamknięta</span></span>
+          <span class="sound-panel__text"><span class="sound-panel__title">Dźwięk powiadomień telefonu</span><span class="sound-panel__sub">${kind === 'android' ? 'Gra, gdy aplikacja jest zamknięta' : 'Do ustawienia na telefonie z Androidem'}</span></span>
           <button type="button" class="sys-sound__btn" data-action="sys-sound-play" aria-label="Posłuchaj">${icon('<path d="M7 4.5v15l12-7.5z"/>')}</button>
-          <a class="sys-sound__btn" href="${SYSTEM_SOUND_FILE}" download="Badminton App.mp3" data-action="sys-sound-get" aria-label="Pobierz dźwięk">${icon('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>')}</a>
+          ${kind === 'ios' ? '' : `<a class="sys-sound__btn" href="${SYSTEM_SOUND_FILE}" download="Badminton App.mp3" data-action="sys-sound-get" aria-label="Pobierz dźwięk">${icon('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>')}</a>`}
         </div>
         <button type="button" class="sys-sound__how" data-action="sys-sound-how" aria-expanded="${systemSoundHelpOpen}">Jak ustawić?</button>
-        ${!systemSoundHelpOpen ? '' : android ? `<ol class="sys-sound__steps">
-          <li>Pobierz dźwięk strzałką powyżej. Najlepiej zapisz go w folderze Notifications.</li>
-          <li>Przytrzymaj ikonę Badminton App na ekranie telefonu i wybierz informacje o aplikacji.</li>
-          <li>Wejdź w Powiadomienia, potem w kategorię powiadomień i w Dźwięk.</li>
-          <li>Wybierz plik „Badminton App”.</li>
-        </ol><p class="sys-sound__note">Nazwy w ustawieniach zależą od telefonu.</p>` : '<p class="sys-sound__note">Własny dźwięk da się ustawić na telefonie z Androidem. iPhone i komputer na to nie pozwalają.</p>'}
+        ${systemSoundHelpOpen ? renderSystemSoundHelp(kind) : ''}
       </div>`;
 }
 
 function closeSoundPanel() {
+  systemSoundHelpOpen = false; // v529: instrukcja przy następnym otwarciu jest zwinięta
   document.getElementById('sound-panel')?.remove();
+  document.getElementById('sound-backdrop')?.remove();
 }
 
 function openSoundPanel(btn) {
   closeSoundPanel();
   const r = uiRect(btn);
   const el = document.createElement('div');
+  // v529: przyciemnione tło: dotknięcie obok zamyka panel i niczego pod spodem nie klika
+  const back = document.createElement('div');
+  back.id = 'sound-backdrop';
+  back.className = 'sound-backdrop';
+  document.body.appendChild(back);
   el.id = 'sound-panel';
   el.className = 'sound-panel';
   el.style.top = `${Math.round(r.bottom + 8)}px`;
@@ -764,6 +791,7 @@ document.addEventListener('click', e => {
     if (document.getElementById('sound-panel')) closeSoundPanel(); else openSoundPanel(open);
     return;
   }
+  if (e.target.closest?.('[data-action="sound-close"]')) { closeSoundPanel(); return; }
   const sys = e.target.closest?.('[data-action^="sys-sound-"]')?.dataset.action;
   if (sys) {
     if (sys === 'sys-sound-play') {
@@ -775,6 +803,12 @@ document.addEventListener('click', e => {
       refreshSoundUi();
       const p = document.getElementById('sound-panel');
       if (p) p.style.top = `${Math.max(8, Math.min(parseFloat(p.style.top) || 8, uiVh() - p.offsetHeight - 8))}px`;
+      // v529: rozwinięta instrukcja sama wjeżdża na ekran; gdy karta jest wyższa od okienka, widać jej początek
+      const card = p?.querySelector('.sys-sound');
+      if (card && systemSoundHelpOpen) {
+        const box = p.getBoundingClientRect(), c = card.getBoundingClientRect();
+        p.scrollBy({ top: c.height > box.height ? c.top - box.top : Math.max(0, c.bottom - box.bottom + 12), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      }
     } else if (window.showSaveFilePicker) { e.preventDefault(); void saveSystemSound(); } // inaczej zwykłe pobieranie robi link
     else showToast('Pobieram „Badminton App.mp3”', 'info');
     return;
@@ -31553,7 +31587,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'fan-ways-close', 'fab-close', 'sub-close', 'sub-no', 'serve-change-no', 'test-mode-close', 'admin-unlock-close', 'admin-delete-pick-close', 'close-delete-account', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'sound-close', 'fan-ways-close', 'fab-close', 'sub-close', 'sub-no', 'serve-change-no', 'test-mode-close', 'admin-unlock-close', 'admin-delete-pick-close', 'close-delete-account', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',

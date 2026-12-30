@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v528 (30.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v528`; `index.html` → `APP_CACHE_VER = '528'` |
-| **Skrypty** | `js/app.js?v=528`, `js/cloud.js?v=528`, `js/push.js?v=528`, `css/styles.css?v=528`, `css/desk.css?v=528`, `js/desk.js?v=528`, `js/logo.js?v=528` |
+| **Ostatni push** | v529 (30.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v529`; `index.html` → `APP_CACHE_VER = '529'` |
+| **Skrypty** | `js/app.js?v=529`, `js/cloud.js?v=529`, `js/push.js?v=529`, `css/styles.css?v=529`, `css/desk.css?v=529`, `js/desk.js?v=529`, `js/logo.js?v=529` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -957,6 +957,7 @@ matchSeriesExpanded: Set<seriesId>
 | v526 | **Archiwum powiadomień.** W centrum przesunięcie w prawo chowa, w lewo usuwa (ikona pod wiadomością, `.notif-swipe`), do tego ikona pudełka i „Archiwum” przy zaznaczaniu. Zachowane (`archivePlanNotifications`) dostaje `deletedAt` w lidze i trafia do prywatnej tabeli `notif_archive` (`supabase/notif_archive.sql`, RLS tylko właściciel) oraz `localStorage` `badminton-notif-archive-<uid>`; baza jest czytana dopiero po otwarciu archiwum, tylko zmiany (`pullNotifArchive`). Wejście: profil → karta powiadomień. W teście wyłączone. |
 | v527 | Wyraźne poziome linie (2 punkty) między działami statystyk globalnych, nad tabelą rankingu i między grupami w konfrontacji (reguły na końcu `styles.css`). |
 | v528 | **Dźwięk powiadomienia systemowego** „Serwis i as”: `sounds/badminton-powiadomienie.mp3`, w panelu dźwięków odsłuch, pobieranie i instrukcja (`renderSystemSoundRow`), zapis przez okno „gdzie zapisać” (`showSaveFilePicker`, w zapasie zwykłe pobranie); „Reakcje kibiców” to zwykła grupa dźwięków (`fan`), razem z pozostałymi; strona nie może go narzucić, każdy ustawia go w telefonie. Powiadomienie systemowe jest ciche, gdy nasza aplikacja jest na ekranie (`isAppVisible` w `sw.js`, `silent` w `push.js`; okna Pompek się nie liczą), a dźwięki centrum powiadomień w aplikacji grają jak dotąd. |
+| v529 | „Jak ustawić?” w panelu dźwięków po rozwinięciu samo przewija się na ekran, a po zamknięciu panelu zwija się. Panel dźwięków ma nagłówek z iksem (przyklejony), przyciemnione tło (`#sound-backdrop`) i zamyka go też „wstecz”. Treść zależy od urządzenia (`getDeviceKind`): Android zainstalowany albo w przeglądarce, iPhone/iPad (bez pobierania), komputer. |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
