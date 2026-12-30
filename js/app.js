@@ -4161,7 +4161,11 @@ function buildNotifPushData(notif) {
 }
 
 function queueLeagueNotification({ playerIds, type, sessionId, matchId, token, joinToken, fromPlayerId, joinPlayerId, dedupeKey, meta, silent = false }) {
-  const targetIds = getNotifiablePlayerIds(playerIds);
+  let targetIds = getNotifiablePlayerIds(playerIds);
+  // v531: mecz w miejscu testowym nikogo nie zawiadamia, poza osobą, która go zapisuje (odpowiedź na dawną wiadomość wychodzi)
+  if (matchId != null && type !== 'personal_reaction' && isPracticeMatch(matches.find(x => Number(x.id) === Number(matchId)))) {
+    targetIds = isPersonalNotifType(type) ? [] : targetIds.filter(id => planPlayerIdEq(id, userSession.playerId));
+  }
   if (!targetIds.length) return 0;
   const created = [];
   targetIds.forEach(pid => {
@@ -4356,9 +4360,10 @@ function notifyAdminsMatchStarted(m, plan = null) {
 
 function notifyPersonalStart(m) {
   if (m.status !== 'active') return;
+  if (isPracticeMatch(m)) { skipPersonalAutoForPractice(m); return; }
   forEachPersonalWatch(m, (pid, to) => {
-    // tylko pierwszy mecz dnia
-    if (matches.some(x => x.id !== m.id && x.date === m.date && getMatchPlayerIds(x).some(id => planPlayerIdEq(id, pid)))) return;
+    // tylko pierwszy mecz dnia (testowe się nie liczą)
+    if (countedMatches().some(x => x.id !== m.id && x.date === m.date && getMatchPlayerIds(x).some(id => planPlayerIdEq(id, pid)))) return;
     queuePersonal(m, 'personal_start', pid, to, 'start');
   });
 }
@@ -4406,13 +4411,13 @@ function describePersonalMatch(m, pid, side, won) {
 /** v366: „Skończyłem na dziś” — tylko przy ostatnim zakończonym meczu dnia i gdy odbiorca w nim nie grał. */
 function getPersonalDoneState(m, me = getCurrentPlayer()) {
   const cfg = me?.personalNotify;
-  if (!cfg?.on || (m && (m.status !== 'finished' || isMatchArchive(m)))) return null;
+  if (!cfg?.on || (m && (m.status !== 'finished' || isMatchArchive(m) || isPracticeMatch(m)))) return null;
   // v380: z każdego zakończonego meczu dnia, ale raz na dzień; po kolejnych meczach — „jednak grałem dalej”
   const today = localIsoDate();
   if (m && m.date !== today) return null;
   const plays = x => getMatchPlayerIds(x).some(id => planPlayerIdEq(id, me.id));
   if (m && !plays(m)) return null;
-  const day = matches.filter(x => plays(x) && x.date === today && !isMatchArchive(x));
+  const day = countedMatches().filter(x => plays(x) && x.date === today && !isMatchArchive(x));
   if (!day.length) return null;
   // v425: porzucony mecz (bez setów, stary albo nieruszany od 3 h) nie blokuje już przycisku
   const now = Date.now();
@@ -4499,6 +4504,19 @@ function skipPersonalAutoForDeleted(list) {
   });
 }
 
+/** v531: sam mecz testowy nie uruchamia automatu na serwerze. Gdy tego dnia był też prawdziwy mecz, automat zostaje (testowy pomija sam). */
+function skipPersonalAutoForPractice(m) {
+  let changed = false;
+  getMatchPlayerIds(m).forEach(pid => {
+    const p = getPlayer(pid);
+    if (!p?.personalNotify?.on || countedMatches().some(x => x.date === m.date && !isMatchArchive(x) && getMatchPlayerIds(x).some(id => planPlayerIdEq(id, pid)))) return;
+    p.personalAutoSkipAt = Math.max(Date.now(), m.createdAt || 0);
+    touchPlayerUpdated(p);
+    changed = true;
+  });
+  if (changed) saveState();
+}
+
 function getPersonalAutoDue() {
   const now = Date.now();
   return players.map(p => {
@@ -4551,7 +4569,7 @@ function renderPersonalAsk() {
         <span class="notif-center__item-body">
           <span class="notif-center__item-title">Koniec gry. Powiadomić: ${escAttr(who)}?</span>
           <span class="notif-center__item-text">${escAttr(personalDaySummary(s).replace(/^\p{Ll}/u, x => x.toUpperCase()))}.${getCurrentPlayer().personalNotify.auto === false ? '' : ' Jeśli nic nie wybierzesz, wyślemy to za chwilę.'}</span>
-          <span class="notif-kin"><button type="button" class="notif-kin__btn notif-kin__btn--yes" data-action="personal-ask-yes">Wyślij</button><button type="button" class="notif-kin__btn" data-action="personal-ask-no">Nie wysyłaj</button></span>
+          <span class="notif-kin"><button type="button" class="notif-kin__btn notif-kin__btn--yes" data-action="personal-ask-yes">Wyślij</button><button type="button" class="notif-kin__btn" data-action="personal-ask-no">Pomiń tym razem</button></span>
         </span>
         <span class="notif-center__dot" aria-label="Nowe"></span></div>`;
 }
@@ -4570,7 +4588,7 @@ document.addEventListener('click', e => {
     me.personalAutoSkipAt = Date.now();
     touchPlayerUpdated(me);
     saveState({ immediatePush: true });
-    showToast('Nic nie wyślemy', 'info');
+    showToast('Pominięte. Następnym razem zapytamy znowu', 'info');
   }
   refreshNotifCenterUi();
 });
@@ -5457,7 +5475,14 @@ function getMatchResultLine(n) {
   return `${score} · ${rivals.length > 1 ? 'rywale' : 'rywal'}: ${rivals.map(id => getPlayerName(id, m)).join(' i ')}`;
 }
 
+/** v531: w trybie testowym bliscy dostają powiadomienia, ale wyraźnie oznaczone jako próba. */
 function getPlanNotificationCopy(n) {
+  const c = buildPlanNotificationCopy(n);
+  if (!isTestMode() || !/^personal_(start|done|more|set)/.test(n.type) || !((n.createdAt || 0) >= testMode.startedAt)) return c;
+  return { ...c, title: `🧪 Test: ${c.title}`, body: `To tylko próba aplikacji. ${c.body}`, bannerHtml: `To tylko próba aplikacji. ${c.bannerHtml || escAttr(c.body)}` };
+}
+
+function buildPlanNotificationCopy(n) {
   const session = findPlannedSessionByToken(n.token) || getPlannedSession(n.sessionId);
   const when = session ? formatPlanWhen(session) : (n.meta?.when || '');
   const venue = session ? getPlanVenueName(session.placeId) : (n.meta?.venue || '');

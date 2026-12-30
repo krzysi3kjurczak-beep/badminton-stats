@@ -72,7 +72,10 @@ begin
 
   select payload into v_payload from public.league_state where league_id = 'default' for update;
   select coalesce(jsonb_agg(m), '[]'::jsonb) into v_day from jsonb_array_elements(v_payload->'matches') m
-  where m->>'date' in (v_today, v_yesterday) and coalesce(m->>'isArchive', 'false') <> 'true';
+  where m->>'date' in (v_today, v_yesterday) and coalesce(m->>'isArchive', 'false') <> 'true'
+    -- v531: mecz w miejscu testowym (np. Domek) nigdy nie trafia do bliskich
+    and not exists (select 1 from jsonb_array_elements(coalesce(v_payload->'venues', '[]'::jsonb)) v
+                    where v->>'test' = 'true' and coalesce(v->>'deletedAt', '') = '' and v->>'id' = coalesce(nullif(m->>'placeId', ''), m->'planMeta'->>'placeId'));
   select coalesce(max((n->>'id')::numeric), 0)::bigint into v_id from jsonb_array_elements(coalesce(v_payload->'planNotifications', '[]'::jsonb)) n;
 
   for v_p in select x from jsonb_array_elements(coalesce(v_payload->'players', '[]'::jsonb)) x
