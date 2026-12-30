@@ -12081,3 +12081,22 @@ html.screen .match-page__aside .screen-end--plan .btn--plan { font-size: clamp(.
   html.screen .match-page__aside .screen-end--plan .btn--plan { font-size: .78rem; line-height: 1.1; }
   html.screen .match-page__aside .screen-end--plan .plan-two { line-height: 1.12; }
 }
+/* v522: porządki po testach */
+/* długie imiona po secie na wąskim telefonie nie łamią się w środku słowa */
+@media (max-width: 400px) {
+  .set-detail-face:has(.match-board__names--medium, .match-board__names--long, .match-board__names--xlong) { --sn: .84rem; column-gap: 6px; }
+  .set-detail-face:not(.set-detail-face--singles) .set-detail-face__score.match-board__score--xl { min-width: 0; font-size: 1.95rem; letter-spacing: .04em; }
+}
+/* poziomo mecze stoją w dwóch kolumnach: guzik następnego meczu nad swoim meczem, a nie obok */
+.land .match-day__body > .next-plan-row { grid-column: 1 / -1; width: calc(50% - 5px); margin-bottom: 0; }
+.land .match-day__body > .next-plan-row + .match-card { grid-column-start: 1; }
+/* te ikonki odstawały grubością linii od reszty */
+.court-swap svg[viewBox="0 0 24 24"] { stroke-width: 1.7; }
+:is(.match-where__row, .season-select__btn) svg[viewBox="0 0 24 24"][stroke="currentColor"] { stroke-width: 2.1; }
+/* drobne guziki mają większe pole dotyku (wygląd bez zmian) */
+.match-hero__edit, .match-where__place, .ingame-chip--card { position: relative; }
+.match-hero__edit::after { content: ''; position: absolute; inset: -9px; }
+.match-where__place::after { content: ''; position: absolute; inset: -7px -8px; }
+.ingame-chip--card::after { content: ''; position: absolute; inset: -9px -12px; }
+.land .match-day__body > .next-plan-row:first-child:has(+ .match-card:last-child) { width: auto; } /* jedyny mecz dnia zajmuje całą szerokość */
+.land .match-day__body > .next-plan-row:first-child + .match-card:last-child { grid-column: 1 / -1; }

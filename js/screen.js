@@ -384,7 +384,11 @@
     const ok = x => x?.screenOn && x.refereeToken && (x.status === 'active' || getLiveCourtEnd(x) > 0 || recent(x)) && !isMatchArchive(x) && mine(x) && Date.now() - (x.createdAt || 0) < FOLLOW_MS;
     const open = matches.find(x => x.id === openMatchId);
     if (ok(open) && open.status === 'active') return open;
-    return matches.find(x => x.status === 'active' && ok(x)) || (ok(open) ? open : matches.find(ok)) || null;
+    const live = matches.find(x => x.status === 'active' && ok(x));
+    if (live) return live;
+    // v522: gram już coś innego, czego na tym ekranie nie ma: stary mecz nie trzyma łącza (inaczej nowy udawał połączony)
+    if (matches.some(x => x.status === 'active' && x.date === todayIso() && !isMatchArchive(x) && isMatchParticipant(x))) return matches.find(x => ok(x) && !recent(x)) || null;
+    return (ok(open) ? open : matches.find(ok)) || null;
   }
 
   function closeLink() {
