@@ -4530,12 +4530,18 @@ function getPersonalAutoDue() {
   }).filter(Boolean);
 }
 
+let personalAutoBusy = false;
 async function processPersonalAutoSend() {
+  if (personalAutoBusy) return;
+  personalAutoBusy = true;
+  try { await runPersonalAutoSend(); } finally { personalAutoBusy = false; }
+}
+async function runPersonalAutoSend() {
   if (!userSession.loggedIn || getSessionRole() !== 'player' || !hasAuthAccount()) return;
   if (!getPersonalAutoDue().length) return;
   // v428: najpierw świeży stan z chmury — inny telefon mógł już ten mecz usunąć albo wysłać wiadomość
   if (!navigator.onLine) return;
-  if (typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured()) await BadmintonCloud.catchUp?.();
+  if (typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured() && !await BadmintonCloud.ensureFresh()) return; // v532: bez świeżych danych nic nie wysyłamy, serwer mógł to już zrobić
   getPersonalAutoDue().forEach(({ m, s }) => sendPersonalDone(m, s, { auto: true }));
 }
 

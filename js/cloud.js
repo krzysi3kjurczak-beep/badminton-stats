@@ -839,16 +839,30 @@
    * Działa też bez logowania (kibic). Bez zmian w chmurze kosztuje jedno małe zapytanie o updated_at.
    */
   /** again: zastosuj stan z bazy także wtedy, gdy już raz przyszedł (tablet cofnął swoje robocze zmiany). */
+  /** v532: czeka na stan z chmury pobrany od teraz. Tuż po odblokowaniu telefonu `catchUp` potrafi od razu wrócić z niczym
+      (trwa już inne pobieranie albo sieć jeszcze nie wstała), a wtedy telefon działał na danych sprzed godzin. */
+  let freshAt = 0;
+  async function ensureFresh(ms = 12000) {
+    const from = Date.now();
+    while (freshAt < from) {
+      if (Date.now() - from > ms) return false;
+      await catchUp();
+      if (freshAt < from) await new Promise(r => setTimeout(r, 400));
+    }
+    return true;
+  }
   async function catchUp({ again = false } = {}) {
     if (catchUpRunning) catchUpAgain = true; // sygnał w trakcie pobierania: sprawdzamy jeszcze raz zaraz po nim
     if (catchUpRunning || applyingRemoteLeague || !hooks?.applyLeagueState || !isConfigured() || !navigator.onLine) return false;
     if (!getClient()) return false;
     catchUpRunning = true;
+    const startedAt = Date.now();
     try {
       if (await checkMode()) return false;
       subscribeLeagueUpdates();
       if (currentUser && hasUnsentChanges()) {
         await flushPush();
+        freshAt = startedAt;
         return true;
       }
       const row = await pullFromLeague();
@@ -868,6 +882,7 @@
           healCloud(row.payload);
         }
       }
+      if (row?.payload) freshAt = startedAt;
       if (currentUser && (syncStatus === 'error' || syncStatus === 'offline')) setStatus('synced');
       return applied;
     } catch (_) {
@@ -1606,6 +1621,7 @@
     keepClean,
     refreshLeagueFromCloud,
     catchUp,
+    ensureFresh,
     startAutoSync,
     tryRestoreLeagueFromLocal: tryRestoreLeagueFromLocalBeforeSync,
     schedulePush,
