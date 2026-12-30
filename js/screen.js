@@ -353,7 +353,7 @@
 
   function closeLink() {
     if (link) BadmintonCloud.closeLiveChannel(link.ch);
-    link = null; tracked = '';
+    link = null; tracked = ''; bandSaid = '';
     setScreens([]);
   }
   function setScreens(list) {
@@ -400,6 +400,7 @@
       const ch = BadmintonCloud.openLiveChannel(`ekran-${token}`, { broadcast: { self: false } });
       if (!ch) return;
       const mine = link = { token, ch, on: false };
+      if (session) ch.on('presence', { event: 'sync' }, () => { if (link === mine) takeBands(Object.values(ch.presenceState()).flat().filter(x => x.role === 'band')); });
       if (!session) ch.on('presence', { event: 'sync' }, () => { if (link === mine) setScreens(Object.values(ch.presenceState()).flat().filter(x => x.role === 'screen')); });
       else {
         ch.on('broadcast', { event: 'vol' }, x => { window.BadmintonSounds?.setVolume(x.payload?.v); showVolume(); sfx('pop', { force: true }); clearTimeout(volSaid); volSaid = setTimeout(announce, 900); }); // v487: jedno zgłoszenie po całym przesunięciu, bo wiele naraz zrywało łącze
@@ -422,9 +423,86 @@
     const m = matches.find(x => Number(x.id) === Number(session.matchId));
     return !m || m.status === 'active' || Date.now() - (m.finishedAt || m.updatedAt || 0) < 20 * 60 * 1000;
   }
+  /* ---------- v516: czyje opaski działają ----------
+     Telefon z połączoną opaską zgłasza się na tym samym kanale co ekran (obecność, bez zapisów w bazie). */
+  let bandSaid = '', bandSaidAt = 0;
+  function tellBand() {
+    if (session || !link?.on || !userSession.playerId) return;
+    const st = window.BadmintonPilot?.state() || '';
+    if (!st && !bandSaid) return; // bez opaski telefon nic nie wysyła
+    const key = `${link.token}/${st}`, at = window.BadmintonPilot.pressAt();
+    if (key === bandSaid && (at <= bandSaidAt || Date.now() - bandSaidAt < 10000)) return; // naciśnięcia najwyżej co 10 s
+    bandSaid = st ? key : ''; bandSaidAt = Date.now();
+    void link.ch.track({ role: 'band', by: Number(userSession.playerId), st, at });
+  }
+  const bands = new Map(); // gracz → { st, at, since }
+  function takeBands(list) {
+    const here = new Map();
+    for (const x of list) {
+      const by = Number(x.by), st = ['ok', 'wait', 'lost'].includes(x.st) ? x.st : '';
+      if (!Number.isSafeInteger(by) || by <= 0 || !getPlayer(by)) continue;
+      const was = here.get(by);
+      if (!was || (Number(x.at) || 0) >= was.at) here.set(by, { st, at: Math.min(Date.now(), Number(x.at) || 0) });
+    }
+    for (const [by, x] of here) {
+      if (!x.st) { bands.delete(by); continue; } // rozłączona w telefonie
+      const was = bands.get(by);
+      bands.set(by, { ...x, since: was?.st === x.st ? was.since : Date.now() });
+    }
+    for (const [by, x] of bands) if (!here.has(by) && x.st !== 'gone') bands.set(by, { ...x, st: 'gone', since: Date.now() }); // telefon zniknął: opaska zostaje na liście bez sygnału
+    paintBands();
+  }
+  const bandList = () => {
+    const m = matches.find(x => Number(x.id) === Number(session?.matchId)), ids = m ? new Set([...getMatchPlayerIds(m), ...(m.presentIds || [])].map(Number)) : null;
+    return [...bands].filter(([by, x]) => !ids || ids.has(by)).filter(([, x]) => x.st !== 'gone' || Date.now() - x.since < 30 * 60000)
+      .map(([by, x]) => ({ by, ...x })).sort((a, b) => getPlayerName(a.by).localeCompare(getPlayerName(b.by), 'pl'));
+  };
+  const ago = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 15 ? 'przed chwilą' : s < 60 ? `${Math.floor(s / 10) * 10} s temu` : `${Math.floor(s / 60)} min temu`; };
+  const bandText = x => x.st === 'ok' ? ['Działa', x.at ? `Ostatni sygnał ${ago(x.at)}` : 'Połączona']
+    : x.st === 'wait' ? ['Czeka', 'Naciśnij dowolny guzik na opasce']
+      : ['Brak sygnału', x.st === 'gone' ? 'Telefon stracił połączenie' : 'Inna aplikacja przejęła guziki opaski'];
+  const bandButton = () => {
+    const list = !session || fan() ? [] : bandList();
+    return list.length ? `<button class="clock-ctl screen-tools__bands${list.some(x => x.st !== 'ok') ? ' screen-tools__bands--warn' : ''}" data-action="screen-bands" type="button" aria-label="Opaski: ${list.length}">${window.BadmintonPilot.icon}</button>` : '';
+  };
+  /** Ikonka i otwarta lista bez rysowania ekranu od nowa. */
+  function paintBands() {
+    if (!session) return;
+    const html = bandButton();
+    document.querySelectorAll('.screen-tools').forEach(box => {
+      const el = box.querySelector('.screen-tools__bands');
+      if (box.dataset.bands === html && !!el === !!html) return;
+      box.dataset.bands = html;
+      el?.remove();
+      if (html) box.querySelector('.screen-tools__cast')?.insertAdjacentHTML('beforebegin', html);
+    });
+    const open = document.getElementById('band-list');
+    if (!open) return;
+    const list = bandList();
+    if (!list.length) { open.remove(); return; }
+    const rows = list.map(x => { const [a, b] = bandText(x); return `<li class="band-list__row band-list__row--${x.st === 'ok' ? 'ok' : x.st === 'wait' ? 'wait' : 'lost'}">${renderAvatarHtml(getPlayerName(x.by), getPlayerAvatarUrl(x.by), 'avatar-sm')}<span class="band-list__who"><strong>${escAttr(getPlayerName(x.by))}</strong><small>${b}</small></span><b class="band-list__st">${a}</b></li>`; }).join('');
+    const ul = open.querySelector('ul');
+    if (ul.dataset.html !== rows) { ul.dataset.html = rows; ul.innerHTML = rows; }
+  }
+  function toggleBands() {
+    const open = document.getElementById('band-list');
+    if (open) { open.remove(); return; }
+    const el = document.createElement('div');
+    el.id = 'band-list';
+    el.className = 'band-list';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Połączone opaski');
+    el.innerHTML = `<div class="band-list__head"><strong>Połączone opaski</strong><button type="button" class="band-list__x" data-action="screen-bands" aria-label="Zamknij">${CLOSE}</button></div><ul></ul>`;
+    document.body.appendChild(el);
+    paintBands();
+  }
+  document.addEventListener('pointerdown', e => { if (!e.target.closest?.('#band-list, [data-action="screen-bands"]')) document.getElementById('band-list')?.remove(); }, true);
+  setInterval(() => { if (typeof matches !== 'undefined' && session) paintBands(); }, 1000);
+
   /** Tablet mówi, że jest i czy gra dźwięki (przeglądarka pozwala na nie dopiero po dotknięciu ekranu). */
   function announce() {
-    if (!session || !link?.on) return;
+    if (!session) { tellBand(); return; }
+    if (!link?.on) return;
     const s = window.BadmintonSounds?.getSettings() || {}, me = { role: 'screen', d: kind, dev: touchDev(), sound: !!(window.BadmintonSounds?.ready() && s.on && s.match), vol: s.vol ?? 1, ...(op ? { op } : {}) };
     const key = JSON.stringify(me);
     if (key === tracked) return;
@@ -485,7 +563,7 @@
   }, true);
   const setTools = () => !session ? '' : `<div class="screen-tools">
       ${fan() ? `<button class="clock-ctl screen-tools__stats" data-action="screen-browse" type="button" aria-label="Inne sety i statystyki">${STATS}</button>` : ''}
-      <button class="clock-ctl screen-tools__cast" data-action="screen-off" type="button" aria-label="${fan() ? 'Lista meczów' : 'Rozłącz ten ekran'}">${fan() ? LIST : CAST}</button></div>`;
+      ${bandButton()}<button class="clock-ctl screen-tools__cast" data-action="screen-off" type="button" aria-label="${fan() ? 'Lista meczów' : 'Rozłącz ten ekran'}">${fan() ? LIST : CAST}</button></div>`;
   /** v505: strzałki zmiany stron: jeden element na środku ekranu, więc w secie, w przerwie i po secie są w tym samym miejscu. */
   function paintSwap() {
     const m = matches.find(x => x.id === openMatchId);
@@ -524,10 +602,10 @@
 
   // Na tym ekranie działają tylko guziki meczu i seta; reszta aplikacji jest niedostępna.
   const ALLOWED = ['play-set', 'resume-set-play', 'end-match', 'pick-server', 'draw-server', 'cancel-serve-picker-backdrop',
-    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'score-minus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'court-swap', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation', 'screen-edit-set'];
+    'cancel-serve-picker', 'score-a-plus', 'score-b-plus', 'score-minus', 'live-undo-point', 'live-clear-score', 'cancel-live-set', 'pause-set-timer', 'resume-set-timer', 'court-swap', 'screen-off', 'screen-close', 'toggle-match-info', 'close-match-info', 'screen-leave', 'court-edit', 'court-stop', 'open-roster-rotation', 'screen-edit-set', 'screen-bands'];
   // kibic: oglądanie setów i statystyk; reszta (punkty, koniec, składy) i tak się u niego nie pokazuje
   const ALLOWED_FAN = ['open-set', 'resume-set-play', 'close-set-play', 'toggle-match-info', 'close-match-info', 'screen-off', 'screen-close', 'screen-leave', 'screen-browse'];
-  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, .serve-change, .sub-dialog, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv, #fan-who, #fan-send';
+  const ALLOWED_BOX = '.roster-rotation-layer, #app-confirm, #app-alert, .tap-confirm, .serve-change, .sub-dialog, #band-list, #score-pick, .score-pick, #court-alarm, .pick-dialog, #time-pick-root, .serve-picker-layer, .set-play__field, #test-mode-intro, #screen-off, #screen-tv, #fan-bar, #fan-tv, #fan-who, #fan-send';
   function allowed(t) {
     if (!t?.closest) return true;
     if (t.closest(ALLOWED_BOX)) return true;
@@ -582,7 +660,7 @@
   function connect(id, token) {
     closeLink();
     closeViews();
-    session = { matchId: id, token }; op = null;
+    session = { matchId: id, token }; op = null; bands.clear();
     greet = true;
     try { sessionStorage.setItem(KEY, JSON.stringify(session)); } catch (_) {}
     if (!userSession.loggedIn) { setSessionRole('spectator'); setWatchSession({ matchId: id, name: null, joinedAt: Date.now() }); }
@@ -738,6 +816,7 @@
       const m = matches.find(x => x.id === openMatchId);
       if (m && canEditSetScores(m)) openScorePick(m, 'edit', 'A', Number(e.target.closest('[data-set-n]').dataset.setN));
     }
+    if (act === 'screen-bands') toggleBands();
     if (act === 'screen-leave') exit();
     if (act === 'screen-browse') { browsing = true; setPlayOpen = false; setDetailN = null; render(); }
     else if (fan() && e.target.closest?.('[data-action="resume-set-play"]')) browsing = false;

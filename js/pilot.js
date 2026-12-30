@@ -15,6 +15,7 @@
   const NOTE_MS = 2000;
   let noteTimer = 0;
   const UNDO_LAST_MS = 1800; // tyle opaską można cofnąć punkt kończący seta; dopiero potem gwizdek na wszystkich urządzeniach
+  let pressAt = 0; // ostatni sygnał z opaski (lista opasek na ekranie zewnętrznym)
   let ending = null; // { key, at, mine }
   /* v490: punkt cofa tylko ta opaska, która go dodała, i tylko dopóki to jest ostatni punkt; to samo z pomyłkowym startem seta. */
   const myPoints = new Set(); let myStart = '';
@@ -215,7 +216,7 @@
     const btn = keyMap()[key];
     media.playbackState = 'playing';
     const first = !heard;
-    pressed = true;
+    pressed = true; pressAt = Date.now();
     if (first) { heard = true; setUsed(); paintButton(); }
     // próba bez punktu tylko wtedy, gdy okno z tą informacją naprawdę jest na ekranie
     if (probing && document.querySelector('.pilot-probe')) { probing(); return; }
@@ -745,6 +746,9 @@
     keyIcon: k => KEY_ICONS[k] || '',
     /** Guzik „punkt dla nas / zatwierdź” działającej opaski, do pokazania na dodatkowym ekranie. */
     startKey: () => wanted && !blocked && heard ? KEYS.find(k => keyMap()[k] === 'me') : '',
+    /** v516: stan opaski na listę ekranu: ok = działa, wait = czeka na pierwszy guzik, lost = telefon stracił guziki; '' = niepołączona. */
+    state: () => !wanted ? '' : blocked ? 'lost' : heard ? 'ok' : 'wait',
+    pressAt: () => pressAt,
     cardOpen: () => cardOpen,
     profileCard,
     button: m => supported() && !window.BadmintonDesk?.on() && (!m || mayUse(m)) ? `<button class="set-play__tool set-play__tool--pilot${wanted ? ' set-play__tool--on' : ''}${wanted && (blocked || !heard) ? ' set-play__tool--wait' : ''}" data-action="pilot" type="button" aria-pressed="${wanted}" aria-label="${label()}">${ICON}</button>` : '',
