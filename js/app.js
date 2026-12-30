@@ -636,7 +636,7 @@ const SOUND_SOME_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="n
 const SOUND_OFF_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></svg>';
 const SOUND_GROUPS = [
   { key: 'click', title: 'Klikanie', sub: 'Przyciski i menu', sample: 'pop' },
-  { key: 'ui', title: 'Akcje', sub: 'Wysyłanie, usuwanie, planowanie i połączenia', sample: 'sweep' },
+  { key: 'ui', title: 'Akcje', sub: 'Wysyłanie, usuwanie, zamiana stron, ładowanie przy przytrzymaniu', sample: 'sweep' },
   { key: 'match', title: 'Mecz', sub: 'Start, punkty, koniec meczu i budzik na korcie', sample: 'point' },
   { key: 'notif', title: 'Powiadomienia', sub: 'Nowe wiadomości, wygrane, serduszka od bliskich', sample: 'ding' },
 ];
@@ -14099,13 +14099,13 @@ function showServeTip(m) {
 document.addEventListener('pointerdown', hideServeTip, true);
 
 /** v514: krótkie dotknięcie lotki podpowiada, że trzeba ją przytrzymać. */
-function showServeHoldTip(m, shuttle) {
+function showServeHoldTip(m, shuttle, text = `Przytrzymaj, aby zmienić ${isDoublesMatch(m) ? 'stronę serwisu' : 'serwującego'}`) {
   hideServeTip();
   const tip = document.createElement('div');
   tip.id = 'serve-tip';
   tip.className = `serve-tip serve-tip--hold${isMatchRefereeMode(m) ? ' serve-tip--referee' : ''}`;
   tip.setAttribute('role', 'status');
-  tip.innerHTML = `<strong>Przytrzymaj, aby zmienić ${isDoublesMatch(m) ? 'stronę serwisu' : 'serwującego'}</strong>`;
+  tip.innerHTML = `<strong>${text}</strong>`;
   document.body.appendChild(tip);
   const r = uiRect(shuttle), w = tip.offsetWidth, left = Math.max(12, Math.min(uiVw() - w - 12, r.left + r.width / 2 - w / 2));
   tip.style.left = `${left}px`;
@@ -14282,6 +14282,7 @@ function substitutePlayer(m, side, outId, inId) {
     if (!hold) return;
     clearTimeout(hold.timer);
     hold.el.classList.remove('nm--holding');
+    hold.head.classList.remove('side-head--holding', 'side-head--photos');
     if (!hold.done) holdSound(false);
     hold = null;
   };
@@ -14333,13 +14334,17 @@ function substitutePlayer(m, side, outId, inId) {
     const had = !!hold;
     stop();
     if (ask && !e.target.closest?.('.serve-change')) closeAsk();
-    const box = e.target.closest?.('.set-live .set-play__side-name'), el = box?.querySelector('.nm');
+    const box = e.target.closest?.('.set-live .set-play__side-head'), el = box?.querySelector('.nm'); // v516: nazwa i zdjęcia
     if (had || !el || e.button > 0 || !e.isPrimary || !canSubstitute(live())) return;
     const side = box.closest('[data-serve-side]')?.dataset.serveSide;
     if (!side) return;
+    const pics = [...box.querySelectorAll('.match-card__avatar-slot')].filter(x => x.getClientRects().length);
+    pics.forEach(x => x.style.setProperty('--pic-r', getComputedStyle(x.firstElementChild || x).borderRadius));
+    box.classList.add('side-head--holding');
+    box.classList.toggle('side-head--photos', !!pics.length);
     el.classList.add('nm--holding');
     holdSound(true);
-    hold = { el, id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+    hold = { el, head: box, at: Date.now(), id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
       if (hold) hold.done = true;
       stop();
       const m = live();
@@ -14351,9 +14356,14 @@ function substitutePlayer(m, side, outId, inId) {
   document.addEventListener('pointermove', e => {
     if (hold && e.pointerId === hold.id && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 28) stop();
   });
-  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => { if (hold && e.pointerId === hold.id) stop(); }, true);
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => {
+    if (!hold || e.pointerId !== hold.id) return;
+    const { el, at } = hold, m = live();
+    stop();
+    if (t === 'pointerup' && Date.now() - at < 900 && el.isConnected && canSubstitute(m)) showServeHoldTip(m, el, 'Przytrzymaj, aby wymienić zawodnika');
+  }, true);
   window.addEventListener('blur', stop);
-  for (const t of ['contextmenu', 'dragstart']) document.addEventListener(t, e => { if (e.target.closest?.('.set-live .set-play__side-name')) e.preventDefault(); }, true);
+  for (const t of ['contextmenu', 'dragstart']) document.addEventListener(t, e => { if (e.target.closest?.('.set-live .set-play__side-head')) e.preventDefault(); }, true);
   document.addEventListener('click', e => {
     const btn = e.target.closest?.('[data-action^="sub-"]'), act = btn?.dataset.action, m = live();
     if (!act) return;

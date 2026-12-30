@@ -11268,9 +11268,9 @@ html:not(.land):not(.screen) #app .set-live .set-play__tools > [data-action="liv
 #app .set-live .set-play__cast.icon-btn--cast-on { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); }
 #app .set-live .set-play__cast svg { width: 20px; height: 20px; }
 html:not(.land) #app .set-live .set-play__cast { top: 14px; right: 14px; width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
-html:not(.land) #app .set-live .set-play__tool--pilot ~ .set-play__cast { right: 58px; }
+html:not(.land):not(.screen) #app .set-live .set-play__tools > .set-play__tool--pilot:has(~ .set-play__cast:not([hidden])) { right: 58px; } /* v516: kolejność jak na stronie meczu: opaska, ekran */
 html.land #app .set-live .set-play__cast { top: 10px; right: 66px; width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
-html.land #app .set-live .set-play__tool--pilot ~ .set-play__cast { right: 114px; }
+html.land:not(.screen) #app .set-live .set-play__tools > .set-play__tool--pilot:has(~ .set-play__cast:not([hidden])) { right: 114px; }
 @media (min-height: 500px) { html.land #app .set-live .set-play__cast { top: 14px; } }
 @media (orientation: portrait) {
   .tv-qr__in { gap: clamp(16px, calc(3vh / var(--z, 1)), 56px); }
@@ -11286,7 +11286,7 @@ html.land #app .set-live .set-play__tool--pilot ~ .set-play__cast { right: 114px
   html:is(.land, .screen) #app .set-live .match-board__clock-ctl .clock-ctl { width: clamp(34px, 7cqh, 54px); height: clamp(34px, 7cqh, 54px); }
   html:is(.land, .screen) #app .set-live .court-chip-live { grid-column: 1; grid-row: 3; justify-self: start; align-self: end; }
   html.land:not(.screen) #app .set-live .set-play__tools > .set-play__tool--pilot, html.land #app .set-live .set-play__cast { right: 14px; }
-  html.land #app .set-live .set-play__tool--pilot ~ .set-play__cast { right: 62px; }
+  html.land:not(.screen) #app .set-live .set-play__tools > .set-play__tool--pilot:has(~ .set-play__cast:not([hidden])) { right: 62px; }
 }
 @container setlive (min-aspect-ratio: 1 / 1) and (max-height: 430px) { html.screen #app .set-live .set-play__set-n { font-size: calc(var(--ck) * .29); } }
 /* v486: mała pauza ma większe pole dotyku; na drugim ekranie jest przygaszona i także w pionie stoi za zegarem */
@@ -11995,3 +11995,11 @@ html.screen .screen-tools__bands--warn::after { content: ''; position: absolute;
 .band-list__row--wait .band-list__st { color: var(--text-secondary); }
 @media (min-width: 900px) and (min-height: 560px) { html.screen .band-list { zoom: 1.35; top: 58px; max-height: calc((100dvh / var(--z, 1) - 92px) / 1.35); } }
 @media (min-width: 1700px) and (min-height: 900px) { html.screen .band-list { zoom: 1.9; top: 44px; max-height: calc((100dvh / var(--z, 1) - 92px) / 1.9); } }
+/* v516: przytrzymanie nazwy albo zdjęć: najpierw wypełnia się nazwa, potem zdjęcia (razem 1,8 s) */
+.set-live--doubles .set-play__side-head { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.set-live--doubles .set-play__side-head img { pointer-events: none; -webkit-user-drag: none; }
+.side-head--photos .nm--holding { animation-duration: .75s; }
+.side-head--photos .match-card__avatar-slot { position: relative; }
+.side-head--photos .match-card__avatar-slot::after { content: ''; position: absolute; z-index: 3; inset: 0; border-radius: var(--pic-r, 50%); background: linear-gradient(rgba(61, 214, 140, .8), rgba(61, 214, 140, .8)) 0 100% / 100% 0 no-repeat; box-shadow: 0 0 0 2px var(--accent); animation: pic-fill 1.05s linear .75s forwards; }
+.side-head--photos .avatar--initials { background: #26343a !important; color: var(--text-primary) !important; } /* zielone kółko z inicjałami: bez tego nie widać wypełniania */
+@keyframes pic-fill { to { background-size: 100% 100%; } }
