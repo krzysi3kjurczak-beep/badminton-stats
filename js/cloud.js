@@ -1284,6 +1284,24 @@
     if (error) throw error;
   }
 
+  /** v526: prywatne archiwum powiadomień, tylko zmiany od ostatniego razu. */
+  async function pullNotifArchive(since) {
+    const sb = getClient();
+    if (!sb || !currentUser) return null;
+    let q = sb.from('notif_archive').select('nid, data, gone, changed_at').eq('user_id', currentUser.id).order('changed_at').limit(1000);
+    q = since ? q.gt('changed_at', since) : q.eq('gone', false);
+    const { data, error } = await q;
+    if (error) throw error;
+    return data;
+  }
+
+  async function pushNotifArchive(rows) {
+    const sb = getClient();
+    if (!sb || !currentUser) throw new Error('Brak sesji');
+    const { error } = await sb.from('notif_archive').upsert(rows, { onConflict: 'user_id,nid' });
+    if (error) throw error;
+  }
+
   async function adminDeleteUser(targetUserId) {
     const sb = getClient();
     if (!sb) throw new Error('Synchronizacja nie jest skonfigurowana');
@@ -1571,6 +1589,8 @@
     checkMode,
     getVenueNotes,
     saveVenueNotes,
+    pullNotifArchive,
+    pushNotifArchive,
     uploadAvatarDataUrl,
     getAuthProvider,
     manualSync,

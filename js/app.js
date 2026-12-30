@@ -5891,6 +5891,7 @@ function setPlanNotificationsRead(ids, read) {
 
 function closeNotifCenter() {
   notifCenterOpen = false;
+  notifArchiveOpen = false;
   exitNotifListSelectMode();
 }
 
@@ -5944,20 +5945,154 @@ function deletePlanNotificationsByIds(ids) {
   exitNotifListSelectMode();
 }
 
-/* v402: przesunięcie powiadomienia w lewo lub w prawo = usunięcie (poza trybem zaznaczania). */
+/* ===== v526: archiwum powiadomień =====
+   Zachowane powiadomienie znika ze wspólnych danych ligi (tam i tak żyje 30 dni) i trafia do prywatnej tabeli `notif_archive`.
+   Kopia leży też w telefonie, więc chowanie działa bez internetu; z bazy czytamy tylko po otwarciu archiwum. */
+const NOTIF_ARCH_KEY = 'badminton-notif-archive';
+let notifArchiveOpen = false;
+let notifArchAskId = null;
+let notifArchBusy = false;
+const notifArchUid = () => (typeof BadmintonCloud !== 'undefined' && BadmintonCloud.getUser?.()?.id) || 'local';
+
+function readNotifArch() {
+  try { const a = JSON.parse(localStorage.getItem(`${NOTIF_ARCH_KEY}-${notifArchUid()}`)); if (Array.isArray(a?.items)) return a; } catch (_) {}
+  return { items: [], since: null };
+}
+
+function writeNotifArch(a) {
+  try { localStorage.setItem(`${NOTIF_ARCH_KEY}-${notifArchUid()}`, JSON.stringify(a)); return true; } catch (_) { return false; }
+}
+
+const getArchivedNotifs = () => readNotifArch().items.filter(x => !x.gone).sort((a, b) => b.at - a.at);
+
+function archivePlanNotifications(ids) {
+  if (testMode) { showToast('W teście archiwum jest wyłączone', 'info'); return false; }
+  const set = new Set(ids.map(Number));
+  const list = getPlanNotificationsForInbox().filter(n => set.has(Number(n.id)));
+  if (!list.length) return false;
+  const a = readNotifArch();
+  list.forEach(n => {
+    const copy = getPlanNotificationCopy(n);
+    const item = { id: String(n.id), type: n.type, title: String(copy.title || '').slice(0, 200), text: String(copy.body || '').slice(0, 1200), at: n.createdAt || Date.now(), re: getNotifReaction(n) || undefined, dirty: true };
+    a.items = a.items.filter(x => x.id !== item.id).concat(item);
+  });
+  if (!writeNotifArch(a)) { showToast('Nie udało się schować, brak miejsca w telefonie', 'error'); return false; } // dopiero zapisane znika z centrum
+  deletePlanNotificationsByIds(list.map(n => n.id));
+  void syncNotifArchive(false);
+  return true;
+}
+
+function removeArchivedNotif(id) {
+  const a = readNotifArch();
+  const it = a.items.find(x => x.id === String(id));
+  if (!it) return;
+  Object.assign(it, { gone: true, dirty: true, title: '', text: '' });
+  writeNotifArch(a);
+  void syncNotifArchive(false);
+}
+
+/** Wysyła to, co czeka; `pull` dokłada zmiany z innych urządzeń (tylko przy otwartym archiwum). */
+async function syncNotifArchive(pull) {
+  if (testMode || notifArchBusy || !navigator.onLine || typeof BadmintonCloud === 'undefined' || !BadmintonCloud.getUser?.()) return;
+  const uid = notifArchUid();
+  const dirty = readNotifArch().items.filter(x => x.dirty);
+  if (!dirty.length && !pull) return;
+  notifArchBusy = true;
+  try {
+    if (dirty.length) {
+      await BadmintonCloud.pushNotifArchive(dirty.map(({ id, dirty: _d, gone, ...data }) => ({ nid: id, data, gone: !!gone })));
+      if (uid !== notifArchUid()) return;
+      const sent = new Map(dirty.map(x => [x.id, !!x.gone]));
+      const a = readNotifArch();
+      a.items = a.items.filter(x => !(x.gone && sent.get(x.id))).map(x => { if (sent.get(x.id) === !!x.gone) delete x.dirty; return x; });
+      writeNotifArch(a);
+    }
+    if (pull) {
+      const rows = await BadmintonCloud.pullNotifArchive(readNotifArch().since);
+      if (!rows || uid !== notifArchUid()) return;
+      const a = readNotifArch();
+      const map = new Map(a.items.map(x => [x.id, x]));
+      rows.forEach(r => {
+        a.since = r.changed_at;
+        if (map.get(r.nid)?.dirty) return;
+        if (r.gone) map.delete(r.nid); else map.set(r.nid, { ...r.data, id: r.nid });
+      });
+      a.items = [...map.values()];
+      writeNotifArch(a);
+      if (rows.length && notifArchiveOpen) refreshNotifCenterUi();
+    }
+  } catch (err) { console.warn('archiwum powiadomień', err?.message || err); } finally { notifArchBusy = false; }
+  if (!pull && readNotifArch().items.some(x => x.dirty && !dirty.some(d => d.id === x.id && !!d.gone === !!x.gone))) void syncNotifArchive(false);
+}
+window.addEventListener('online', () => void syncNotifArchive(false));
+setTimeout(() => void syncNotifArchive(false), 15000); // to, czego ostatnio nie zdążyło wysłać
+
+function formatNotifFullDate(ts) {
+  const d = new Date(ts);
+  return `${d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' })}, ${d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+function openNotifArchive() {
+  notifCenterOpen = true;
+  notifArchiveOpen = true;
+  notifArchAskId = null;
+  exitNotifListSelectMode();
+  refreshNotifCenterUi();
+  void syncNotifArchive(true);
+}
+
+const notifItemTone = n => `${isPersonalNotifType(n.type) ? ' notif-center__item--personal' : ''}${GOLD_NOTIF_TYPES.includes(n.type) ? ' notif-center__item--gold' : ''}${['bug_report', 'bug_reply', 'admin_message', 'guest_request', 'guest_reply'].includes(n.type) ? ' notif-center__item--admin' : SUMMARY_NOTIF_TYPES.includes(n.type) ? ' notif-center__item--summary' : ''}`;
+
+function renderNotifArchivePanel() {
+  const items = getArchivedNotifs();
+  return `
+    <div class="notif-center-backdrop" data-action="close-notif-center"></div>
+    <div class="notif-center-panel" role="dialog" aria-label="Archiwum powiadomień">
+      <div class="notif-center-panel__head">
+        <h2 class="notif-center-panel__title">Archiwum powiadomień</h2>
+        <div class="notif-center-panel__actions"><button type="button" class="icon-btn" data-action="close-notif-center" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      </div>
+      <div class="notif-center-panel__list">${items.length ? items.map(n => `<div class="notif-center__item notif-center__item--kept${notifItemTone(n)}">
+        <span class="notif-center__item-icon notif-center__item-icon--${escAttr(n.type)}">${getPlanNotificationIcon(n.type)}</span>
+        <span class="notif-center__item-body">
+          <span class="notif-center__item-title">${escAttr(n.title)}</span>
+          <span class="notif-center__item-text">${escAttr(n.text)}</span>
+          <span class="notif-center__item-time">${formatNotifFullDate(n.at)}${n.re && PERSONAL_REACTIONS[n.re] ? ` · Twoja reakcja: ${PERSONAL_REACTIONS[n.re].emoji || '❤️'}` : ''}</span>
+        </span>
+        ${notifArchAskId === n.id
+          ? `<button type="button" class="notif-arch__sure" data-action="notif-arch-remove" data-arch-id="${escAttr(n.id)}">Usuń na zawsze</button>`
+          : `<button type="button" class="notif-arch__del" data-action="notif-arch-ask" data-arch-id="${escAttr(n.id)}" aria-label="Usuń z archiwum">${TRASH_ICON}</button>`}
+      </div>`).join('') : '<p class="match-detail__empty notif-center__empty">Archiwum jest puste. W centrum powiadomień przesuń wiadomość w prawo albo dotknij ikony pudełka.</p>'}</div>
+    </div>`;
+}
+
+/* v402: przesunięcie powiadomienia (poza trybem zaznaczania); v526: w lewo = usunięcie, w prawo = archiwum, ikona pod spodem mówi które. */
 (() => {
   let drag = null;
   const SWIPE_DELETE_PX = 90;
+  let under = null;
+  const hideUnder = () => { under?.remove(); under = null; };
+  const showUnder = (el, dx) => {
+    if (!under) {
+      under = document.createElement('div');
+      under.className = 'notif-swipe';
+      under.innerHTML = `${ARCHIVE_ICON}${TRASH_ICON}`;
+      el.parentElement.appendChild(under);
+    }
+    under.style.top = `${el.offsetTop}px`;
+    under.style.height = `${el.offsetHeight}px`;
+    under.className = `notif-swipe ${dx > 0 ? 'notif-swipe--keep' : 'notif-swipe--del'}${Math.abs(dx) >= SWIPE_DELETE_PX ? ' notif-swipe--ready' : ''}`;
+  };
   const reset = el => {
     el.style.transition = 'transform .2s ease, opacity .2s ease, background-color .2s ease';
     el.style.transform = '';
     el.style.opacity = '';
     el.classList.remove('notif-center__item--swiping');
-    setTimeout(() => { el.style.transition = ''; }, 220);
+    setTimeout(() => { el.style.transition = ''; if (!drag) hideUnder(); }, 220);
   };
   document.addEventListener('pointerdown', e => {
     const item = e.target.closest?.('#notif-center-root .notif-center__item[data-notif-id]');
-    if (!item || !notifCenterOpen || notifListSelectMode || e.target.closest('[data-action="notif-react"], .notif-kin__btn')) { drag = null; return; }
+    if (!item || !notifCenterOpen || notifListSelectMode || e.target.closest('[data-action="notif-react"], [data-action="notif-archive"], .notif-kin__btn')) { drag = null; return; }
     drag = { el: item, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId };
   });
   document.addEventListener('pointermove', e => {
@@ -5970,12 +6105,12 @@ function deletePlanNotificationsByIds(ids) {
       drag.active = true;
       if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
       drag.el.classList.add('notif-center__item--swiping');
+      try { drag.el.setPointerCapture(drag.id); } catch (_) {}
       drag.el.style.transition = 'none';
     }
     drag.dx = dx;
     drag.el.style.transform = `translateX(${dx}px)`;
-    drag.el.style.opacity = String(Math.max(0.25, 1 - Math.abs(dx) / 320));
-    drag.el.classList.toggle('notif-center__item--swipe-ready', Math.abs(dx) >= SWIPE_DELETE_PX);
+    showUnder(drag.el, dx);
   });
   const end = () => {
     if (!drag) return;
@@ -5986,18 +6121,21 @@ function deletePlanNotificationsByIds(ids) {
     setTimeout(() => { suppressNextClick = false; }, 350);
     if (Math.abs(dx) < SWIPE_DELETE_PX) { reset(el); return; }
     const id = Number(el.dataset.notifId);
-    el.style.transition = 'transform .2s ease, opacity .2s ease';
+    const keep = dx > 0;
+    el.style.transition = 'transform .2s ease';
     el.style.transform = `translateX(${Math.sign(dx) * 110}%)`;
-    el.style.opacity = '0';
     setTimeout(() => {
       // zwinięcie wysokości, potem usunięcie z danych
       el.style.transition = 'height .18s ease, padding .18s ease';
+      hideUnder();
+      el.style.opacity = '0';
       el.style.height = `${el.offsetHeight}px`;
       requestAnimationFrame(() => { el.style.height = '0px'; el.style.paddingTop = '0px'; el.style.paddingBottom = '0px'; });
       setTimeout(() => {
-        deletePlanNotificationsByIds([id]);
+        const done = keep ? archivePlanNotifications([id]) : (deletePlanNotificationsByIds([id]), true);
+        document.querySelector(`#notif-center-root .notif-center__item[data-notif-id="${id}"]`)?.removeAttribute('style');
         refreshNotifCenterUi();
-        showToast('Usunięto powiadomienie', 'success');
+        if (done) showToast(keep ? 'Schowane w archiwum. Znajdziesz je w profilu' : 'Usunięto powiadomienie', 'success');
       }, 190);
     }, 200);
   };
@@ -6116,12 +6254,14 @@ function renderNotifListSelectActions() {
         <div class="shot-tools">
           ${renderNotifTool('notif-list-select-cancel', SELECT_CANCEL_ICON, 'Anuluj', { cls: ' notif-tool--muted' })}
           ${n ? renderNotifTool(readAction, renderEnvelopeIcon(readAction === 'notif-list-mark-read'), readAction === 'notif-list-mark-read' ? 'Oznacz jako przeczytane' : 'Oznacz jako nieprzeczytane') : ''}
+          ${renderNotifTool('notif-list-select-archive', ARCHIVE_ICON.replace('width="18" height="18"', 'width="22" height="22"'), 'Archiwum', { disabled: !n })}
           ${renderNotifTool('notif-list-select-delete', TRASH_ICON.replace('width="18" height="18"', 'width="22" height="22"'), 'Usuń', { disabled: !n, cls: ' notif-tool--danger' })}
         </div>
       </div>`;
 }
 
 function renderNotifCenterPanel() {
+  if (notifArchiveOpen) return renderNotifArchivePanel();
   const items = getPlanNotificationsForInbox();
   const unread = getUnreadPlanNotifications().length;
   const ask = notifListSelectMode ? '' : renderPersonalAsk();
@@ -6143,6 +6283,7 @@ function renderNotifCenterPanel() {
         </span>
         ${!notifListSelectMode && isPersonalNotifType(n.type) && planPlayerIdEq(n.playerId, userSession.playerId) ? renderNotifReactions(n) : ''}
         ${read || notifListSelectMode ? '' : '<span class="notif-center__dot" aria-label="Nowe"></span>'}
+        ${notifListSelectMode ? '' : `<span class="notif-arch__keep" role="button" tabindex="0" data-action="notif-archive" data-arch-notif="${n.id}" aria-label="Schowaj do archiwum" title="Schowaj do archiwum">${ARCHIVE_ICON}</span>`}
       </button>`;
     }).join('')
     : ask ? '' : '<p class="match-detail__empty notif-center__empty">Brak powiadomień</p>';
@@ -6204,7 +6345,35 @@ function handleNotifUiClick(e) {
     return;
   }
 
+  if (e.target.closest('[data-action="open-notif-archive"]')) {
+    openNotifArchive();
+    return;
+  }
+
   if (!notifCenterOpen) return;
+
+  const keepBtn = e.target.closest('[data-action="notif-archive"]');
+  if (keepBtn) {
+    e.stopPropagation();
+    if (archivePlanNotifications([keepBtn.dataset.archNotif])) showToast('Schowane w archiwum. Znajdziesz je w profilu', 'success');
+    refreshNotifCenterUi();
+    return;
+  }
+  const archBtn = e.target.closest('[data-action="notif-arch-ask"], [data-action="notif-arch-remove"]');
+  if (archBtn) {
+    const remove = archBtn.dataset.action === 'notif-arch-remove';
+    if (remove) removeArchivedNotif(archBtn.dataset.archId);
+    notifArchAskId = remove ? null : archBtn.dataset.archId;
+    refreshNotifCenterUi();
+    if (remove) showToast('Usunięto z archiwum', 'success');
+    return;
+  }
+  if (e.target.closest('[data-action="notif-list-select-archive"]')) {
+    const n = notifListSelectedIds.size;
+    if (n && archivePlanNotifications([...notifListSelectedIds])) showToast(`W archiwum: ${n} ${plCountLabel(n, { one: 'powiadomienie', few: 'powiadomienia', many: 'powiadomień' })}`, 'success');
+    refreshNotifCenterUi();
+    return;
+  }
 
   if (e.target.closest('[data-action="notif-list-select-cancel"]')) {
     exitNotifListSelectMode();
@@ -26832,6 +27001,10 @@ function renderProfileNotificationsCard() {
           </span>
           ${renderUiSwitch({ on: !!prefs[g.key], action: 'toggle-notif-pref', label: g.label }).replace('data-action', `data-pref-key="${g.key}" data-action`)}
         </div>`).join('') : ''}
+        <button class="profile-notif-kinds profile-notif-archive" data-action="open-notif-archive" type="button">
+          <span class="profile-notif-archive__label">${ARCHIVE_ICON}Archiwum powiadomień</span>
+          <span class="profile-notif-archive__count">${getArchivedNotifs().length || ''}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></span>
+        </button>
       </div>
       ${renderPersonalNotifySection()}`;
 }
@@ -27912,6 +28085,7 @@ notifCenterBtn?.addEventListener('click', () => {
   if (notifCenterOpen) closeNotifCenter();
   else {
     notifCenterOpen = true;
+    notifArchiveOpen = false;
     exitNotifListSelectMode();
   }
   profileOpen = false;

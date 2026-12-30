@@ -11,9 +11,9 @@
 | **Live (GitHub Pages)** | https://krzysi3kjurczak-beep.github.io/badminton-stats/ |
 | **Repo** | `krzysi3kjurczak-beep/badminton-stats` |
 | **Gałąź** | `main` |
-| **Ostatni push** | v525 (30.12.2026) |
-| **Cache PWA** | `sw.js` → `badminton-stats-v525`; `index.html` → `APP_CACHE_VER = '525'` |
-| **Skrypty** | `js/app.js?v=525`, `js/cloud.js?v=525`, `js/push.js?v=525`, `css/styles.css?v=525`, `css/desk.css?v=525`, `js/desk.js?v=525`, `js/logo.js?v=525` |
+| **Ostatni push** | v526 (30.12.2026) |
+| **Cache PWA** | `sw.js` → `badminton-stats-v526`; `index.html` → `APP_CACHE_VER = '526'` |
+| **Skrypty** | `js/app.js?v=526`, `js/cloud.js?v=526`, `js/push.js?v=526`, `css/styles.css?v=526`, `css/desk.css?v=526`, `js/desk.js?v=526`, `js/logo.js?v=526` |
 | **Wersja danych** | `STATE_VERSION = 27` w `js/app.js` |
 | **Motyw** | Mobile-first PWA, ciemny UI, akcent `#3dd68c` |
 | **Język UI** | Polski |
@@ -954,6 +954,7 @@ matchSeriesExpanded: Set<seriesId>
 | v523 | **Telefon w pionie** w zainstalowanej aplikacji (`mayRotate`, `syncOrientationLock`): obracają się tylko mecz i set, ekran zewnętrzny, kibicowanie, zrzuty, ranking i konfrontacja; tablet, laptop, karta przeglądarki i iPhone bez zmian. **Bez powiększania palcami** (`viewport` maximum-scale, na iPhonie `touch-action`); zrzuty przybliżają się same (dwa palce, dwa stuknięcia). „Kto jest na hali?”: wszyscy goście, dawno niewidziani na końcu (wcześniej po 90 dniach znikali: sprawa Kuby). `formatDuration`: koniec z „3 h 60 min”. Reakcje kibiców: prawdziwe nagrania, serce = `love`. |
 | v524 | **Statystyki:** bez „Lotki setowe na set”; tempo wszędzie z punktów obu stron (`addSetTempo`, `tempoOf`; profil liczył tylko własne), bez setów wklikanych po fakcie; sety z pierwszym serwisem i bez niego jako proporcja; „Średnio punktów w secie” w profilu tylko z setów do 15 (`sets15`); panel meczu z jednym setem bez średniej przewagi i pierwszego serwisu; nowe wyjaśnienia. Sprawdzone osobnym przeliczeniem 65 meczów ligi. |
 | v525 | Dopisek **„mało danych”** (`fewSetsTag`, `PBP_FEW_SETS = 5`) przy „Punkt po punkcie” i „Lotki setowe i meczowe” w profilu zawodnika i drużyny oraz w konfrontacji, gdy jest mniej niż 5 setów liczonych na żywo; w statystykach meczu bez dopisku. |
+| v526 | **Archiwum powiadomień.** W centrum przesunięcie w prawo chowa, w lewo usuwa (ikona pod wiadomością, `.notif-swipe`), do tego ikona pudełka i „Archiwum” przy zaznaczaniu. Zachowane (`archivePlanNotifications`) dostaje `deletedAt` w lidze i trafia do prywatnej tabeli `notif_archive` (`supabase/notif_archive.sql`, RLS tylko właściciel) oraz `localStorage` `badminton-notif-archive-<uid>`; baza jest czytana dopiero po otwarciu archiwum, tylko zmiany (`pullNotifArchive`). Wejście: profil → karta powiadomień. W teście wyłączone. |
 | — | **Wibracja opaski: zrezygnowano** (24.12.2026). Strona nie może sama jej uruchomić, a powiadomienia wymagałyby włączenia w aplikacji zegarka u każdego gracza; w próbie na Mi Band 9 w ogóle nie doszły. Strony testowe `wibracja.html` i `pilot.html` usunięte. |
 | v323 | **Losowanie i animacja serwisu:** losowanie 20–29 bardzo szybkich przeskoków (ok. 2,3–3 s, losowa strona startowa, zwalnia na końcu — przebieg nic nie zdradza). Rozwinięcie kafelka w widok seta w 3 krokach bez nakładania napisów na ramkę: wybór gaśnie → okno rośnie (FLIP, zmierzony rozmiar docelowy = widok na żywo) → pojawia się set; brak skoku przy przejściu w widok na żywo |
 | v322 | **Zasady BWF 3×15 + koniec walki o serwis:** `isSetComplete(a,b,target)` — do 15, od 14:14 przewaga 2, przy 20:20 decyduje punkt (max 21); system meczu w `m.setPoints` (nowe = 15), stare bez pola → `getMatchSetPoints` wykrywa z wyników (21:19, 22+ → 21); stare mecze „Sety do 21 (dawne zasady)” w szczegółach. Liczba setów bez limitu, mecz nie kończy się sam. Brak przerwy przy 8 i zmiany stron (świadomie). Walka o serwis: bez czasu, statusu (faza `serve_duel` pokazuje „Rozgrzewka”) i statystyk; w pickerze przycisk **Losuj** (`drawServeSide`). Podsumowanie ostatniego seta: przycisk „Rozpocznij set N” (`canStartNextSetFromDetail`, `data-action="play-set"`) |
