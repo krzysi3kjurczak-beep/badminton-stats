@@ -602,7 +602,7 @@
   document.addEventListener('pointerup', () => { if (wanted && blocked) { blocked = false; sync(); } });
   setInterval(() => { if (typeof matches !== 'undefined' && (wanted || matchId != null)) sync(); }, 1000); // app.js wczytuje się po tym pliku
 
-  const ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="6" width="10" height="12" rx="3"/><path d="M9 6l.6-3.5h4.8L15 6M9 18l.6 3.5h4.8L15 18"/></svg>';
+  const ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="rotate(45 12 12)"><rect x="6" y="6.4" width="12" height="11.2" rx="3.2"/><path d="M8.8 6.4V-.1M15.2 6.4V-.1M8.8 17.6v6.5M15.2 17.6v6.5"/></g><path d="M12 8.9v3.3l2.2 1.3"/></svg>';
   const ICON_OFF = ICON.replace('</svg>', '<path d="M4 4l16 16"/></svg>');
   /** Na guziku bez napisu: szara opaska = brak sygnału, zielona z falami = działa (fale pokazuje CSS). */
   /* ---------- podpowiedź dla tych, którzy nie wiedzą, że mogą liczyć z ręki ----------

@@ -10892,7 +10892,7 @@ html.screen:has(.roster-rotation-layer) .screen-bar { display: none; }
 .pilot-card { padding: 0 !important; overflow: hidden; }
 .pilot-card__head { display: grid; grid-template-columns: 42px minmax(0, 1fr) 24px; gap: 12px; align-items: center; width: 100%; min-height: 68px; padding: 12px 18px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .pilot-card__icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: rgba(61, 214, 140, .13); color: var(--accent); }
-.pilot-card__icon svg { width: 24px; height: 24px; }
+.pilot-card__icon svg { width: 29px; height: 29px; }
 .pilot-card__name strong { display: block; font-size: 1rem; color: var(--text-primary); }
 .pilot-card__name small { display: block; margin-top: 1px; font-size: .82rem; color: var(--text-secondary); }
 .pilot-card__chev { color: var(--text-secondary); transition: transform .2s ease; }
@@ -12014,7 +12014,9 @@ svg[viewBox="0 0 24 24"][stroke="currentColor"][width="22"], svg[viewBox="0 0 24
 svg[viewBox="0 0 24 24"][stroke="currentColor"][width="24"] { stroke-width: 1.8; }
 .fab svg[viewBox="0 0 24 24"][stroke="currentColor"] { stroke-width: 2.5; }
 /* opaska i ekran obok siebie: ta sama wielkość i ta sama linia */
-#app :is(.set-play__tool--pilot, .icon-btn--cast) svg[viewBox="0 0 24 24"] { width: 22px; height: 22px; stroke-width: 1.95; }
-html.screen .screen-tools .clock-ctl:is(.screen-tools__bands, .screen-tools__cast) svg[viewBox="0 0 24 24"] { width: 24px; height: 24px; stroke-width: 1.8; }
-.pilot-card__icon svg[viewBox="0 0 24 24"][stroke="currentColor"] { stroke-width: 1.8; }
+#app :is(.match-page__toolbar .icon-btn, .set-play__tool--pilot, .icon-btn--cast, .set-play-glass__back) svg[viewBox="0 0 24 24"] { width: 25px; height: 25px; stroke-width: 1.75; }
+html.land:not(.screen) #app .set-live :is(.set-play__tool--pilot, .icon-btn--cast) svg[viewBox="0 0 24 24"] { width: 27px; height: 27px; stroke-width: 1.65; }
+html.screen .screen-tools .clock-ctl svg[viewBox="0 0 24 24"] { width: 30px; height: 30px; stroke-width: 1.6; }
+.pilot-card__icon svg[viewBox="0 0 24 24"][stroke="currentColor"] { stroke-width: 1.6; }
+.pilot-card__tips li:first-child svg[viewBox="0 0 24 24"][stroke="currentColor"] { width: 22px; height: 22px; stroke-width: 1.95; }
 #app .set-play__tool--cancel svg[viewBox="0 0 24 24"] { stroke-width: 2.45; }
