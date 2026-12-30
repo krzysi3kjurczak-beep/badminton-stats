@@ -7483,8 +7483,10 @@ function reassignPlayerIdEverywhere(fromId, toId) {
     if (Number(m.refereeRequestPlayerId) === from) next.refereeRequestPlayerId = to;
     if (Number(m.createdByPlayerId) === from) next.createdByPlayerId = to;
     if (Array.isArray(m.presentIds)) next.presentIds = [...new Set(m.presentIds.map(id => Number(id) === from ? to : id))];
+    // v522: także zmiennicy w setach i zaplanowany następny skład, inaczej po połączeniu gościa z kontem zostawał pusty numer
+    mapMatchExtraIds(next, id => (Number(id) === from ? to : id));
     // v434: bez nowej daty inne telefony zostawały przy starym numerze zawodnika
-    if (next.status === 'finished' && [...m.teamA || [], ...m.teamB || [], m.createdByPlayerId].some(id => Number(id) === from)) touchMatchUpdated(next);
+    if (next.status === 'finished' && [...m.teamA || [], ...m.teamB || [], m.createdByPlayerId, ...(m.sets || []).flatMap(x => (x.subs || []).flatMap(y => [y.out, y.in]))].some(id => Number(id) === from)) touchMatchUpdated(next);
     return next;
   }).filter(m => m.teamA.length > 0 && m.teamB.length > 0);
   teams = teams.map(t => ({
@@ -8056,15 +8058,6 @@ function renderSlotTileButton(draft, slot, extraCls = '') {
       ${display?.meta ? `<span class="slot-tile__meta">${display.meta}</span>` : ''}
       ${leftName ? `<span class="slot-tile__meta slot-tile__left-note">${escAttr(leftName)} ${guessPolishLeftVerb(leftName)}</span>` : ''}
     </button>`;
-}
-
-function renderPlayerPickerDropdown(draft, slot) {
-  const open = draft.openPlayerPickerSlot === slot;
-  return `
-    <div class="dropdown-picker tile-picker${open ? ' tile-picker--open' : ''}" data-player-picker="${slot}">
-      ${renderSlotTileButton(draft, slot)}
-      ${open ? `<div class="tile-picker__panel">${renderTilePickerGrid(draft, slot)}</div>` : ''}
-    </div>`;
 }
 
 function samePlayerSet(a, b) {
@@ -10328,7 +10321,7 @@ const canPlanNext = m => canSeeNextPlan(m) && !window.BadmintonScreen?.active() 
 /** Mecz skończony, a skład na kolejny już czeka: zaczyna go każdy z hali. */
 const canStartNextPlan = m => !!getNextPlan(m) && m.status === 'finished' && canSeeNextPlan(m) && !window.BadmintonScreen?.active() && canCreateMatch();
 function nextPlanTeams(m) {
-  const p = getNextPlan(m), side = (ids, name) => escAttr(name || ids.map(id => getPlayer(id)?.displayName || '?').join(' & '));
+  const p = getNextPlan(m), side = (ids, name) => escAttr(name || ids.map(id => getPlayer(id)?.displayName || 'wolne miejsce').join(' & '));
   return p ? `${side(p.a, p.nameA)} – ${side(p.b, p.nameB)}` : '';
 }
 /** Lista meczów: wąski guzik nad najnowszą grą serii, na szerokość meczu. */
@@ -11426,6 +11419,7 @@ function dedupePlayers() {
       next.createdGuestIds = [...new Set(m.createdGuestIds.map(remap))]
         .filter(id => getPlayer(id)?.isGuest);
     }
+    mapMatchExtraIds(next, id => remap(Number(id)));
     return next;
   }).filter(m => m.teamA.length > 0 && m.teamB.length > 0);
   teams = teams.map(t => ({
@@ -23730,6 +23724,15 @@ function reviveLeaguePlayer(p, stats) {
   return Number(next.id);
 }
 
+/** Numery zawodników poza składem: zmiany w secie (`subs`) i plan następnego meczu. */
+function mapMatchExtraIds(m, map) {
+  const subs = s => (Array.isArray(s?.subs) ? { ...s, subs: s.subs.map(x => ({ ...x, out: map(x.out), in: map(x.in) })) } : s);
+  if (m.sets?.some(s => s?.subs)) m.sets = m.sets.map(subs);
+  if (m.liveSet?.subs) m.liveSet = subs(m.liveSet);
+  const p = m.nextLineup;
+  if (p && !p.off) m.nextLineup = { ...p, a: (p.a || []).map(map), b: (p.b || []).map(map), present: [...new Set((p.present || []).map(map))], ...(p.by != null ? { by: map(p.by) } : {}) };
+}
+
 function reviveMatch(src, { playerMap, teamMap = new Map(), series = null, endedAt = null }) {
   const m = normalizeMatch(JSON.parse(JSON.stringify(src)));
   const oldId = Number(src.id);
@@ -23743,7 +23746,8 @@ function reviveMatch(src, { playerMap, teamMap = new Map(), series = null, ended
   m.createdByPlayerId = pid(m.createdByPlayerId) ?? null;
   m.refereePlayerId = null;
   m.refereeRequestPlayerId = null;
-  ['liveSet', 'serveDuel', 'refereeToken', 'nextLineup', 'rosterRotationNextMatchId', 'createdGuestIds', 'notifyDeferred'].forEach(k => delete m[k]);
+  ['liveSet', 'serveDuel', 'refereeToken', 'nextLineup', 'rosterRotationNextMatchId', 'rematchOf', 'createdGuestIds', 'notifyDeferred'].forEach(k => delete m[k]);
+  mapMatchExtraIds(m, id => pid(id) ?? id);
   ['A', 'B'].forEach(side => {
     const meta = m.teamMeta?.[side];
     if (meta?.teamId == null) return;
@@ -25510,7 +25514,8 @@ function mergeGuests(keepId, dropId) {
   const drop = getPlayer(dropId);
   if (!isAppAdmin() || !keep?.isGuest || !drop?.isGuest || Number(keepId) === Number(dropId)) return { ok: false, error: 'Wybierz drugiego gościa' };
   if (getPlayerLiveMatch(keep.id) || getPlayerLiveMatch(drop.id)) return { ok: false, error: 'Jeden z gości gra teraz mecz. Spróbuj po meczu' };
-  const both = matches.filter(m => getMatchPlayerIds(m).map(Number).includes(Number(keep.id)) && getMatchPlayerIds(m).map(Number).includes(Number(drop.id)));
+  const inMatch = m => [...getMatchPlayerIds(m), ...(m.sets || []).flatMap(x => (x.subs || []).flatMap(y => [y.out, y.in]))].map(Number); // także zmiennicy
+  const both = matches.filter(m => inMatch(m).includes(Number(keep.id)) && inMatch(m).includes(Number(drop.id)));
   if (both.length) return { ok: false, error: `Ci goście grali razem w jednym meczu (${formatAdminDate(both[0].date)}), więc to dwie różne osoby` };
   if (!keep.avatarUrl && drop.avatarUrl) keep.avatarUrl = drop.avatarUrl;
   if (keep.createdByPlayerId == null) keep.createdByPlayerId = drop.createdByPlayerId;
