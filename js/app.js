@@ -6152,11 +6152,11 @@ function renderNotifArchivePanel() {
         ${notifArchAskId === n.id
           ? `<button type="button" class="notif-arch__sure" data-action="notif-arch-remove" data-arch-id="${escAttr(n.id)}">Usuń na zawsze</button>`
           : `<button type="button" class="notif-arch__del" data-action="notif-arch-ask" data-arch-id="${escAttr(n.id)}" aria-label="Usuń z archiwum">${TRASH_ICON}</button>`}
-      </div>`).join('') : '<p class="match-detail__empty notif-center__empty">Archiwum jest puste. W centrum powiadomień przesuń wiadomość w prawo albo dotknij ikony pudełka.</p>'}</div>
+      </div>`).join('') : '<p class="match-detail__empty notif-center__empty">Archiwum jest puste. W centrum powiadomień przesuń wiadomość w lewo albo przytrzymaj ją, zaznacz i wybierz „Archiwum”.</p>'}</div>
     </div>`;
 }
 
-/* v402: przesunięcie powiadomienia (poza trybem zaznaczania); v526: w lewo = usunięcie, w prawo = archiwum, ikona pod spodem mówi które. */
+/* v402: przesunięcie powiadomienia (poza trybem zaznaczania); v526, zamienione w v530: w prawo = usunięcie, w lewo = archiwum, ikona pod spodem mówi które. */
 (() => {
   let drag = null;
   const SWIPE_DELETE_PX = 90;
@@ -6166,23 +6166,23 @@ function renderNotifArchivePanel() {
     if (!under) {
       under = document.createElement('div');
       under.className = 'notif-swipe';
-      under.innerHTML = `${ARCHIVE_ICON}${TRASH_ICON}`;
+      under.innerHTML = `${TRASH_ICON}${ARCHIVE_ICON}`;
       el.parentElement.appendChild(under);
     }
     under.style.top = `${el.offsetTop}px`;
     under.style.height = `${el.offsetHeight}px`;
-    under.className = `notif-swipe ${dx > 0 ? 'notif-swipe--keep' : 'notif-swipe--del'}${Math.abs(dx) >= SWIPE_DELETE_PX ? ' notif-swipe--ready' : ''}`;
+    under.className = `notif-swipe ${dx < 0 ? 'notif-swipe--keep' : 'notif-swipe--del'}${Math.abs(dx) >= SWIPE_DELETE_PX ? ' notif-swipe--ready' : ''}`;
   };
   const reset = el => {
+    hideUnder(); // v530: ikona znika od razu, a wracająca wiadomość zostaje nieprzezroczysta do końca ruchu
     el.style.transition = 'transform .2s ease, opacity .2s ease, background-color .2s ease';
     el.style.transform = '';
     el.style.opacity = '';
-    el.classList.remove('notif-center__item--swiping');
-    setTimeout(() => { el.style.transition = ''; if (!drag) hideUnder(); }, 220);
+    setTimeout(() => { el.style.transition = ''; if (drag?.el !== el) el.classList.remove('notif-center__item--swiping'); }, 220);
   };
   document.addEventListener('pointerdown', e => {
     const item = e.target.closest?.('#notif-center-root .notif-center__item[data-notif-id]');
-    if (!item || !notifCenterOpen || notifListSelectMode || e.target.closest('[data-action="notif-react"], [data-action="notif-archive"], .notif-kin__btn')) { drag = null; return; }
+    if (!item || !notifCenterOpen || notifListSelectMode || e.target.closest('[data-action="notif-react"], .notif-kin__btn')) { drag = null; return; }
     drag = { el: item, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId };
   });
   document.addEventListener('pointermove', e => {
@@ -6202,16 +6202,16 @@ function renderNotifArchivePanel() {
     drag.el.style.transform = `translateX(${dx}px)`;
     showUnder(drag.el, dx);
   });
-  const end = () => {
+  const end = e => {
     if (!drag) return;
     const { el, dx, active } = drag;
     drag = null;
     if (!active) return;
     suppressNextClick = true;
     setTimeout(() => { suppressNextClick = false; }, 350);
-    if (Math.abs(dx) < SWIPE_DELETE_PX) { reset(el); return; }
+    if (e.type === 'pointercancel' || Math.abs(dx) < SWIPE_DELETE_PX) { reset(el); return; }
     const id = Number(el.dataset.notifId);
-    const keep = dx > 0;
+    const keep = dx < 0;
     el.style.transition = 'transform .2s ease';
     el.style.transform = `translateX(${Math.sign(dx) * 110}%)`;
     setTimeout(() => {
@@ -6373,7 +6373,6 @@ function renderNotifCenterPanel() {
         </span>
         ${!notifListSelectMode && isPersonalNotifType(n.type) && planPlayerIdEq(n.playerId, userSession.playerId) ? renderNotifReactions(n) : ''}
         ${read || notifListSelectMode ? '' : '<span class="notif-center__dot" aria-label="Nowe"></span>'}
-        ${notifListSelectMode ? '' : `<span class="notif-arch__keep" role="button" tabindex="0" data-action="notif-archive" data-arch-notif="${n.id}" aria-label="Schowaj do archiwum" title="Schowaj do archiwum">${ARCHIVE_ICON}</span>`}
       </button>`;
     }).join('')
     : ask ? '' : '<p class="match-detail__empty notif-center__empty">Brak powiadomień</p>';
@@ -6442,13 +6441,6 @@ function handleNotifUiClick(e) {
 
   if (!notifCenterOpen) return;
 
-  const keepBtn = e.target.closest('[data-action="notif-archive"]');
-  if (keepBtn) {
-    e.stopPropagation();
-    if (archivePlanNotifications([keepBtn.dataset.archNotif])) showToast('Schowane w archiwum. Znajdziesz je w profilu', 'success');
-    refreshNotifCenterUi();
-    return;
-  }
   const archBtn = e.target.closest('[data-action="notif-arch-ask"], [data-action="notif-arch-remove"]');
   if (archBtn) {
     const remove = archBtn.dataset.action === 'notif-arch-remove';

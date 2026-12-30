@@ -33,14 +33,24 @@
   const USED_KEY = 'badminton-pilot-used'; // na tym telefonie opaska już kiedyś działała
   const used = () => { try { return localStorage.getItem(USED_KEY) === '1'; } catch (_) { return false; } };
   const setUsed = () => { try { localStorage.setItem(USED_KEY, '1'); } catch (_) {} };
+  /* v530: „działa” mówimy tylko po prawdziwym naciśnięciu guzika. Liczy się czas od niego, a nie data, więc granie po północy to dalej ten sam wieczór. */
+  const PRESS_KEY = 'badminton-pilot-press', PRESS_MS = 4 * 3600000;
+  const fresh = () => { try { const t = Date.now() - Number(localStorage.getItem(PRESS_KEY)); return t >= 0 && t < PRESS_MS; } catch (_) { return false; } };
+  /** Aplikacja sama przejęła guziki po utworzeniu meczu i nie wie, czy opaska dziś w ogóle jest (zapis „a:” zamiast „m:”). */
+  let auto = false;
+  const unsure = () => wanted && auto && !heard;
+  const NONE_KEY = 'badminton-pilot-none', NONE_MS = 12 * 3600000; // „Dziś bez opaski”
+  const noBand = () => { try { const t = Date.now() - Number(localStorage.getItem(NONE_KEY)); return t >= 0 && t < NONE_MS; } catch (_) { return false; } };
+  /** Dzisiejszy mecz; ten zaczęty przed północą liczy się dalej. */
+  const tonight = m => m.date === todayIso() || Date.now() - (m.createdAt || 0) < 6 * 3600000;
   function saveLink(id) {
     linked = id;
-    try { localStorage.setItem(KEY, id == null ? '0' : `m:${id}`); } catch (_) {}
+    try { localStorage.setItem(KEY, id == null ? '0' : `${auto ? 'a' : 'm'}:${id}`); } catch (_) {}
   }
   try {
     const v = localStorage.getItem(KEY) || '';
     if (v === '1') setUsed(); // zapis sprzed v463
-    if (/^m:\d+$/.test(v)) { linked = Number(v.slice(2)); wanted = true; }
+    if (/^[am]:\d+$/.test(v)) { linked = Number(v.slice(2)); wanted = true; auto = v[0] === 'a'; }
   } catch (_) {}
   const sameRun = (m, id) => m.id === id || m.rematchOf === id || getSeriesMatches(m).some(x => x.id === id);
   const inLink = m => linked == null || sameRun(m, linked);
@@ -65,16 +75,16 @@
   const resting = () => wanted && !currentMatch() && !waitingMatch() && !!restMatch();
   function relink() {
     if (wanted || !last || !supported() || typeof matches === 'undefined' || window.BadmintonDesk?.on() || !userSession.loggedIn || Date.now() - last.at > LAST_MS) return;
-    const m = matches.find(x => x.status === 'active' && x.date === todayIso() && !isMatchArchive(x) && sameRun(x, last.id) && onHall(x));
+    const m = matches.find(x => x.status === 'active' && tonight(x) && !isMatchArchive(x) && sameRun(x, last.id) && onHall(x));
     if (!m) return;
-    wanted = true; heard = true; blocked = false; slept = false; grabs = 0;
+    wanted = true; auto = false; heard = fresh(); blocked = false; slept = false; grabs = 0;
     saveLink(last.id);
     armed = m.id;
     paintButton();
     sync();
   }
   setInterval(relink, 2000);
-  let audio = null, matchId = null, setN = null, shown = '', shownAt = 0, shownPos = 0, starting = false, blocked = false, endTimer = 0, breakAt = 0, heard = linked != null && used(), probing = null, held = false, armed = linked, pulsing = false, pressed = false, grabs = 0;
+  let audio = null, matchId = null, setN = null, shown = '', shownAt = 0, shownPos = 0, starting = false, blocked = false, endTimer = 0, breakAt = 0, heard = linked != null && !auto && fresh(), probing = null, held = false, armed = linked, pulsing = false, pressed = false, grabs = 0;
 
   const supported = () => !!media && typeof MediaMetadata === 'function';
   const running = () => !!audio && !audio.paused;
@@ -89,7 +99,7 @@
   /** Seria, w której czekam na swoją grę: pilot zostaje włączony, żeby od razu zadziałał, gdy wejdę na kort. */
   function waitingMatch() {
     const me = Number(userSession.playerId);
-    const all = matches.filter(x => inLink(x) && x.status === 'active' && !isMatchArchive(x) && x.date === todayIso()
+    const all = matches.filter(x => inLink(x) && x.status === 'active' && !isMatchArchive(x) && tonight(x)
       && (mayUse(x) || (x.presentIds || []).map(Number).includes(me)));
     return all.find(x => x.id === matchId) || all.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
   }
@@ -248,9 +258,11 @@
     media.playbackState = 'playing';
     const first = !heard;
     pressed = true; pressAt = Date.now();
-    if (first) { heard = true; setUsed(); paintButton(); }
+    try { localStorage.setItem(PRESS_KEY, String(pressAt)); } catch (_) {}
+    if (first) { heard = true; auto = false; saveLink(linked); setUsed(); paintButton(); }
     // próba bez punktu tylko wtedy, gdy okno z tą informacją naprawdę jest na ekranie
     if (probing && document.querySelector('.pilot-probe')) { probing(); return; }
+    if (first && askDone()) return; // pytaliśmy „czy masz opaskę?”: to naciśnięcie jest tylko odpowiedzią
     const m = currentMatch();
     if (first) showToast(m || ask ? 'Zegarek działa' : 'Zegarek działa. Punkty policzy, gdy ruszy set.', 'info');
     if (!m) { startFromBand(btn); return; }
@@ -366,7 +378,7 @@
   /** Koniec meczu: następny zaczyna się bez pilota i z pytaniem o opaskę. */
   function forget() {
     if (heard && linked != null) keepLast(linked);
-    wanted = false; heard = false;
+    wanted = false; heard = false; auto = false;
     saveLink(null);
     try { localStorage.removeItem(`${TIP_KEY}-day`); } catch (_) {}
     paintButton();
@@ -489,15 +501,58 @@
   }
 
   /** v508: na telefonie, na którym opaska już działała, przejmujemy jej guziki od razu po utworzeniu meczu.
-      Inaczej „play” na opasce włącza Spotify, zanim ktoś zdąży dotknąć „Połącz”. */
+      Inaczej „play” na opasce włącza Spotify, zanim ktoś zdąży dotknąć „Połącz”.
+      v530: strona nie wykryje opaski, więc nic nie obiecujemy, tylko pytamy (offerAsk). Odpowiedzią jest naciśnięcie dowolnego guzika. */
   function autoLink(m) {
-    if (!supported() || wanted || !used() || !usable(m) || !isMatchParticipant(m) || m.date !== todayIso()) return;
-    toggle(m);
-    showToast('Opaska przejęta. Punkty policzy, gdy ruszy set.', 'info');
+    relink(); // ten sam ciąg gier: opaska działała przed chwilą i zostaje połączona
+    if (!supported() || wanted || !used() || noBand() || !usable(m) || !isMatchParticipant(m) || m.date !== todayIso()) return;
+    toggle(m, true);
   }
 
-  function toggle(m) {
+  /** Pytanie w widoku meczu (nigdy w secie, żeby próba nie kosztowała punktu). Znika po naciśnięciu guzika opaski. */
+  function offerAsk() {
+    if (typeof matches === 'undefined') return;
+    const el = document.getElementById('pilot-ask');
+    if (el?.dataset.done) return;
+    const m = matches.find(x => x.id === openMatchId);
+    if (!unsure() || !usable(m) || !inLink(m) || hasActiveLiveSet(m)) { el?.remove(); return; }
+    const hide = setPlayOpen || matchInfoOpen || isMatchEditMode(m) || !document.querySelector('.match-page:not(.match-page--info-open)')
+      || isServePickerTransitioning() || isServeDuelActive(m) || !!document.querySelector('.serve-picker-layer, .serve-watch, .roster-rotation-layer, #app-confirm, #app-alert, #app-tour, #serve-tip, #score-pick, .pick-dialog, #court-alarm');
+    if (el) { if (el.hidden && !hide) placeTip(el, true); el.hidden = hide; return; }
+    if (hide) return;
+    const tip = document.createElement('div');
+    tip.id = 'pilot-ask';
+    tip.className = 'pilot-tip';
+    tip.setAttribute('role', 'status');
+    tip.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Masz dziś opaskę?</strong><small>Naciśnij na niej dowolny guzik. Ikonka zmieni się na zieloną.</small></span>
+      <button type="button" class="pilot-tip__btn" data-pilot-ask="none">Dziś bez opaski</button>`;
+    document.body.appendChild(tip);
+    placeTip(tip, true);
+  }
+  setInterval(offerAsk, 500);
+  /** Opaska odpowiedziała na pytanie. */
+  function askDone() {
+    const el = document.getElementById('pilot-ask');
+    if (!el || el.hidden || el.dataset.done) return false;
+    el.dataset.done = '1';
+    el.classList.add('pilot-tip--done');
+    el.innerHTML = `<span class="pilot-tip__icon">${ICON}</span><span class="pilot-tip__text"><strong>Opaska działa</strong><small>Od startu seta guziki dodają punkty.</small></span>`;
+    playConnected();
+    setTimeout(() => el.remove(), 3000);
+    return true;
+  }
+  document.addEventListener('click', e => {
+    if (!e.target.closest?.('[data-pilot-ask]')) return;
+    document.getElementById('pilot-ask')?.remove();
+    if (!unsure()) return;
+    try { localStorage.setItem(NONE_KEY, String(Date.now())); } catch (_) {}
+    toggle(matches.find(x => x.id === linked) || null);
+  });
+
+  function toggle(m, byApp) {
     wanted = !wanted;
+    auto = wanted && !!byApp;
+    if (wanted && !auto) try { localStorage.removeItem(NONE_KEY); } catch (_) {}
     slept = false;
     keepLast(null); // świadome rozłączenie: następny mecz nie łączy sam
     armed = wanted && m ? m.id : null;
@@ -709,7 +764,7 @@
   const RETAKE_MS = [1500, 6000, 20000];
   function offerLost() {
     if (typeof matches === 'undefined') return;
-    const el = document.getElementById('pilot-lost'), lost = wanted && blocked && !probing && !resting(); // po meczu nie odbieramy guzików muzyce, którą ktoś włączył
+    const el = document.getElementById('pilot-lost'), lost = wanted && blocked && !unsure() && !probing && !resting(); // po meczu nie odbieramy guzików muzyce, którą ktoś włączył
     if (!lost) lostAt = 0; else if (!lostAt) lostAt = Date.now();
     // Pierwszeństwa dźwięku na stałe nie da się dostać: Android oddaje go temu, kto zaczął grać ostatni (np. aparat, film, rozmowa).
     // Dlatego odbieramy go z powrotem, także w tle: po 1,5 s, potem po 6 i 20 s. Kto dalej gra, robi to celowo i mu nie przerywamy;
@@ -718,9 +773,9 @@
     if (lost && retakes < RETAKE_MS.length && Date.now() - lostAt > RETAKE_MS[retakes]) { retakes++; lostAt = Date.now(); blocked = false; sync(); return; }
     if (!lost) {
       // wróciło: krótkie potwierdzenie i okienko znika samo
-      if (el && !el.dataset.done && wanted && running()) {
+      if (el && !el.dataset.done && wanted && !heard) el.remove(); // nigdy nie dała sygnału, więc nie ma czego potwierdzać
+      else if (el && !el.dataset.done && wanted && running()) {
         el.dataset.done = '1';
-        heard = true; paintButton(); // ikonka mówi to samo co komunikat
         el.classList.add('pilot-tip--done');
         playConnected();
         const now = currentMatch(); // v490: w rozgrzewce i przerwie nie ma jeszcze czego liczyć
@@ -785,8 +840,8 @@
     keyIcon: k => KEY_ICONS[k] || '',
     /** Guzik „punkt dla nas / zatwierdź” działającej opaski, do pokazania na dodatkowym ekranie. */
     startKey: () => wanted && !blocked && heard ? KEYS.find(k => keyMap()[k] === 'me') : '',
-    /** v516: stan opaski na listę ekranu: ok = działa, wait = czeka na pierwszy guzik, lost = telefon stracił guziki; '' = niepołączona. */
-    state: () => !wanted || blocked && resting() ? '' : blocked ? 'lost' : heard ? 'ok' : 'wait',
+    /** v516: stan opaski na listę ekranu: ok = działa, wait = czeka na pierwszy guzik (gdy ktoś sam ją połączył; przejętej przez aplikację nie zgłaszamy, dopóki nie da sygnału), lost = telefon stracił guziki; '' = niepołączona. */
+    state: () => !wanted || unsure() || blocked && resting() ? '' : blocked ? 'lost' : heard ? 'ok' : 'wait',
     pressAt: () => pressAt,
     cardOpen: () => cardOpen,
     profileCard,
