@@ -12022,19 +12022,19 @@ html.screen .screen-tools .clock-ctl svg[viewBox="0 0 24 24"] { width: 30px; hei
 .pilot-card__tips li:first-child svg[viewBox="0 0 24 24"][stroke="currentColor"] { width: 22px; height: 22px; stroke-width: 1.95; }
 #app .set-play__tool--cancel svg[viewBox="0 0 24 24"] { stroke-width: 2.45; }
 
-/* v519: następny mecz: pełny kremowy (kolor rozgrzewki), ciemny napis, ikona */
-.btn.btn--plan, .btn.btn--rotation.btn--plan { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: linear-gradient(135deg, var(--warmup), #dcc795); color: #2a2210; box-shadow: 0 4px 16px rgba(241, 226, 192, .16); }
+/* v519: następny mecz: kremowy kontur (kolor rozgrzewki), kremowy napis i ikona */
+.btn.btn--plan, .btn.btn--rotation.btn--plan { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px solid var(--warmup); background: transparent; color: var(--warmup); box-shadow: none; }
 .btn.btn--plan svg { flex: none; }
-.btn.btn--plan:active { background: #dcc795; }
+.btn.btn--plan:active, .next-plan:active { background: rgba(241, 226, 192, .1); }
 .next-plan-slot { margin-top: 14px; }
 .next-plan-slot:empty { display: none; }
-.next-plan { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 9px 14px; border: 0; border-radius: 14px; background: linear-gradient(135deg, var(--warmup), #dcc795); color: #2a2210; font: inherit; text-align: left; cursor: pointer; }
+.next-plan { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 9px 14px; border: 1.5px solid var(--warmup); border-radius: 14px; background: transparent; color: var(--warmup); font: inherit; text-align: left; cursor: pointer; }
 .next-plan svg { flex: none; }
 .next-plan__text { flex: 1; min-width: 0; }
 .next-plan__text small { display: block; font-size: .76rem; font-weight: 600; }
-.next-plan__text strong { display: block; font-size: .95rem; line-height: 1.25; overflow-wrap: anywhere; }
-.next-plan__go { flex: none; padding: 6px 12px; border-radius: 999px; background: rgba(42, 34, 16, .16); font-size: .84rem; font-weight: 700; }
-.next-plan--start .next-plan__go { background: #2a2210; color: #fdf4dc; }
+.next-plan__text strong { display: block; color: var(--text-primary); font-size: .95rem; line-height: 1.25; overflow-wrap: anywhere; }
+.next-plan__go { flex: none; padding: 6px 12px; border-radius: 999px; background: rgba(241, 226, 192, .12); font-size: .84rem; font-weight: 700; }
+.next-plan--start .next-plan__go { background: rgba(241, 226, 192, .22); }
 .next-plan-row { margin: 0 0 8px; }
 .next-plan-row .btn.btn--plan { min-height: 40px; height: 40px; padding: 0 12px; margin: 0; border-radius: 12px; font-size: .9rem; box-shadow: none; }
 .next-plan-row .next-plan { min-height: 44px; padding: 5px 8px 5px 12px; border-radius: 12px; }
@@ -12044,10 +12044,10 @@ html.screen .screen-tools .clock-ctl svg[viewBox="0 0 24 24"] { width: 30px; hei
 .fab-menu--matches > .fab-menu__item { display: none; }
 .fab-menu--matches > .fab-menu__item--match { display: inline-flex; }
 .fab-menu--matches .fab-menu__plans { display: grid; justify-items: end; gap: 8px; }
-.fab-menu__item--plan { max-width: calc(100vw - 32px); border: 0; border-radius: 18px; background: linear-gradient(135deg, var(--warmup), #dcc795); color: #2a2210; }
-.fab-menu__item--plan .fab-menu__icon { flex: none; background: rgba(42, 34, 16, .16); color: #2a2210; }
+.fab-menu__item--plan { max-width: calc(100vw - 32px); border: 1.5px solid var(--warmup); border-radius: 18px; color: var(--warmup); }
+.fab-menu__item--plan .fab-menu__icon { flex: none; background: rgba(241, 226, 192, .12); color: var(--warmup); }
 .fab-menu__item--plan .fab-menu__text { min-width: 0; }
-.fab-menu__item--plan .fab-menu__sub { color: rgba(42, 34, 16, .82); white-space: normal; }
+.fab-menu__item--plan .fab-menu__sub { color: var(--text-secondary); white-space: normal; }
 /* v519: kibicowanie: wybór w jednym okienku */
 .fan-way { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 16px; border: 1px solid var(--border-strong); border-radius: 16px; background: rgba(61, 214, 140, .08); color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
 .fan-way svg { flex: none; width: 26px; height: 26px; color: var(--accent); }
