@@ -9366,14 +9366,13 @@ function accumulatePbpSets(raw, m, side, all = false) {
 
 const COMEBACK_MIN = 3; // mniejsza strata to zwykła wymiana punktów
 
-/** v513: lotki setowe i meczowe; averages = profil i konfrontacja (średnia na set, set za pierwszą lotką). */
+/** v513: lotki setowe i meczowe; averages = profil i konfrontacja (set za pierwszą lotką). v524: bez średniej na set. */
 function shuttleStatRows(st, averages = false) {
   const rows = [];
   if (st.pbpSetPoints > 0) {
     rows.push(['Wykorzystane lotki setowe', statRatio(st.pbpSetPointsUsed, st.pbpSetPoints)]);
     if (averages) {
       rows.push(['Set za pierwszą lotką setową', statRatio(st.pbpFirstShuttle, st.pbpSetsWithShuttle)]);
-      rows.push(['Lotki setowe na set', Math.round((st.pbpSetPoints / st.pbpSets) * 10) / 10]);
     }
   }
   if (st.pbpOppSetPoints > 0) {
@@ -9476,6 +9475,22 @@ function renderSetPbpRows(m, set) {
   ${a.playSec ? `<div class="info-match-rows"><div class="info-match-row"><span>Średni czas punktu</span><strong class="info-match-row__val">${Math.round(a.playSec / a.points)} s</strong></div></div>` : ''}`;
 }
 
+/**
+ * v524: tempo = punkty obu stron na minutę, wszędzie tak samo (profil liczył wcześniej tylko własne punkty, więc wychodziła połowa).
+ * Bez setów bez zapisanego czasu i bez wyniku wklikanego po fakcie (poniżej 1,5 s na punkt, jak w getSetPointLog).
+ */
+function addSetTempo(raw, m, s) {
+  const sec = getSetPlayDurationSec(m, s) || 0;
+  const pts = (s.scoreA || 0) + (s.scoreB || 0);
+  if (!pts || sec / pts < 1.5) return;
+  raw.tempoPoints += pts;
+  raw.tempoSec += sec;
+}
+
+function tempoOf(raw) {
+  return raw.tempoSec > 0 ? Math.round((raw.tempoPoints / (raw.tempoSec / 60)) * 10) / 10 : '—';
+}
+
 function createParticipantStatsShell() {
   return {
     matchesPlayed: 0,
@@ -9492,6 +9507,12 @@ function createParticipantStatsShell() {
     maxMargin: 0,
     serveWins: 0,
     serveWinsNoShuttle: 0,
+    serveSets: 0,
+    serveSetsNoShuttle: 0,
+    tempoPoints: 0,
+    tempoSec: 0,
+    sets15: 0,
+    points15: 0,
     pbpSets: 0,
     pbpPoints: 0,
     pbpPlaySec: 0,
@@ -9517,17 +9538,14 @@ function createParticipantStatsShell() {
 
 function finalizeParticipantStats(raw) {
   const s = { ...raw };
-  s.avgPointsPerSet = s.setsPlayed > 0
-    ? Math.round((s.totalPoints / s.setsPlayed) * 10) / 10
-    : 0;
+  s.avgPointsPerSet = s.sets15 > 0 ? Math.round((s.points15 / s.sets15) * 10) / 10 : null;
   s.matchWinRate = s.matchesPlayed > 0 ? Math.round((s.matchesWon / s.matchesPlayed) * 100) : null;
   s.setWinRate = s.setsPlayed > 0 ? Math.round((s.setsWon / s.setsPlayed) * 100) : null;
   // v325: % zdobytych punktów — porównywalne między setami do 15 i do 21
   const pointsAll = s.totalPoints + (s.pointsAgainst || 0);
   s.pointWinRate = pointsAll > 0 ? Math.round((s.totalPoints / pointsAll) * 100) : null;
   s.avgMargin = s.marginCount > 0 ? Math.round((s.marginSum / s.marginCount) * 10) / 10 : null;
-  const playMin = s.totalPlaySec / 60;
-  s.tempo = playMin > 0 ? Math.round((s.totalPoints / playMin) * 10) / 10 : 0;
+  s.tempo = tempoOf(s);
   s.pbpServeRate = s.pbpServePlayed > 0 ? Math.round((s.pbpServeWon / s.pbpServePlayed) * 100) : null;
   s.pbpRecvRate = s.pbpRecvPlayed > 0 ? Math.round((s.pbpRecvWon / s.pbpRecvPlayed) * 100) : null;
   s.pbpAvgPointSec = s.pbpPoints > 0 && s.pbpPlaySec > 0 ? Math.round(s.pbpPlaySec / s.pbpPoints) : null;
@@ -9582,6 +9600,7 @@ function accumulateMatchForSide(raw, m, side, { participantId, isTeam = false, f
     const opp = side === 'A' ? s.scoreB : s.scoreA;
     raw.totalPoints += mine ? mine.own : pts;
     raw.pointsAgainst += mine ? mine.opp : opp;
+    if (getMatchSetPoints(m) === 15 && !setSubs(s)) { raw.sets15++; raw.points15 += pts; } // v524: średnia tylko z całych setów do 15
     if (pts > opp) {
       raw.setsWon++;
       const diff = pts - opp;
@@ -9591,7 +9610,9 @@ function accumulateMatchForSide(raw, m, side, { participantId, isTeam = false, f
       if (isSetOnAdvantage(s.scoreA, s.scoreB, getMatchSetPoints(m))) raw.marginSets++;
     }
     if ((s.durationSec || 0) > 0) raw.totalPlaySec += s.durationSec;
+    addSetTempo(raw, m, s);
     const server = getSetFirstServer(m, s);
+    if (server && pts !== opp) { if (server === side) raw.serveSets++; else raw.serveSetsNoShuttle++; }
     if (server === side && pts > opp) raw.serveWins++;
     else if (server && server !== side && pts > opp) raw.serveWinsNoShuttle++;
   });
@@ -12568,15 +12589,15 @@ function createGlobalStatsBucket() {
     totalPlaySec: 0,
     totalRestSec: 0,
     deuceSets: 0,
+    tempoPoints: 0,
+    tempoSec: 0,
   };
 }
 
 function finalizeGlobalStatsBucket(b) {
   const avgPointsPerSet = b.totalSets > 0 ? (b.totalPoints / b.totalSets).toFixed(1) : '0.0';
   const avgSetDurationSec = b.totalSets > 0 ? Math.round(b.totalPlaySec / b.totalSets) : 0;
-  const playMin = b.totalPlaySec / 60;
-  const tempo = playMin > 0 ? (b.totalPoints / playMin).toFixed(1) : '0.0';
-  return { ...b, avgPointsPerSet, avgSetDurationSec, tempo };
+  return { ...b, avgPointsPerSet, avgSetDurationSec, tempo: tempoOf(b) };
 }
 
 function accumulateGlobalForMatch(bucket, m) {
@@ -12589,6 +12610,7 @@ function accumulateGlobalForMatch(bucket, m) {
   sets.forEach(s => {
     bucket.totalPoints += s.scoreA + s.scoreB;
     if (isSetOnAdvantage(s.scoreA, s.scoreB, getMatchSetPoints(m))) bucket.deuceSets++;
+    addSetTempo(bucket, m, s);
   });
   if (!isManualArchiveMatch(m)) {
     const timing = computeTimingStats(m);
@@ -13762,18 +13784,20 @@ const STAT_HELP_TEXTS = {
   'Punkty przy serwisie rywali': 'Ile wymian wygrano ze wszystkich, w których serwowali rywale.',
   'Wykorzystane lotki setowe': 'Lotka setowa: brakuje jednego punktu do wygrania seta. Pierwsza liczba to wygrane sety, druga to wszystkie takie szanse.',
   'Set za pierwszą lotką setową': 'Ile setów wygrano już przy pierwszej szansie, ze wszystkich, w których była jakaś lotka setowa.',
-  'Lotki setowe na set': 'Ile lotek setowych przypada średnio na jeden set liczony na żywo.',
   'Obronione lotki setowe': 'Ile razy zdobyto punkt, gdy rywalowi brakowało jednego do seta, ze wszystkich jego lotek setowych.',
   'Najwięcej obronionych w secie': 'Najwięcej lotek setowych rywala obronionych w jednym secie.',
   'Wykorzystane lotki meczowe': 'Lotka meczowa: brakuje jednego punktu do wygrania meczu. Pierwsza liczba to wygrane mecze, druga to wszystkie takie szanse. Liczone w ostatnim secie meczów, które miały co najmniej dwa sety.',
   'Średni czas punktu': 'Ile średnio trwa jedna wymiana razem z chwilą do następnego serwisu.',
   'Skuteczność meczów': 'Ile meczów wygrano ze wszystkich rozegranych.',
   'Skuteczność setów': 'Ile setów wygrano ze wszystkich rozegranych.',
-  'Tempo (pkt/min)': 'Ile punktów pada średnio w minucie gry, bez przerw. Więcej = szybsza gra.',
+  'Tempo (pkt/min)': 'Ile punktów (obu stron razem) pada średnio w minucie gry, bez przerw. Więcej = szybsza gra. Bez setów wpisanych po fakcie.',
   'Sety na przewagi': 'Sety, w których był remis tuż przed końcem (np. 14:14) i trzeba było wygrać dwoma punktami.',
   'Wygrane na przewagi': 'Sety wygrane po grze na przewagi, np. 17:15.',
-  'Sety wygrane z pierwszym serwisem': 'Wygrane sety, w których ta strona serwowała jako pierwsza.',
-  'Sety wygrane bez pierwszego serwisu': 'Wygrane sety, w których pierwszy serwował rywal.',
+  'Sety wygrane z pierwszym serwisem': 'Ile setów wygrano ze wszystkich, w których ta strona serwowała jako pierwsza.',
+  'Sety wygrane bez pierwszego serwisu': 'Ile setów wygrano ze wszystkich, w których pierwszy serwował rywal.',
+  'Średnia przewaga': 'Iloma punktami średnio kończą się wygrane sety. Przegranych tu nie ma.',
+  'Najwyższa przewaga': 'Największa różnica punktów w wygranym secie.',
+  'Średnio punktów w secie': 'Ile własnych punktów przypada średnio na jeden set do 15. Dawnych setów do 21 tu nie ma.',
   'Przewaga': 'Różnica punktów w tym secie.',
 };
 
@@ -13788,6 +13812,8 @@ const STAT_HELP_SHARE = {
   'Wykorzystane lotki meczowe': 'Lotka meczowa: brakuje jednego punktu do wygrania meczu. Tu widać, jaki procent takich szans skończył się wygranym meczem. Liczone w ostatnim secie meczów, które miały co najmniej dwa sety.',
   'Skuteczność meczów': 'Jaki procent rozegranych meczów wygrano.',
   'Skuteczność setów': 'Jaki procent rozegranych setów wygrano.',
+  'Sety wygrane z pierwszym serwisem': 'Jaki procent setów wygrano, gdy ta strona serwowała jako pierwsza.',
+  'Sety wygrane bez pierwszego serwisu': 'Jaki procent setów wygrano, gdy pierwszy serwował rywal.',
 };
 
 function statHelpSlug(label) {
@@ -13984,14 +14010,15 @@ function isSetOnAdvantage(scoreA, scoreB, target = DEFAULT_SET_POINTS) {
 function computeFirstServeOutcomes(m) {
   const sets = (m.sets || []).filter(s => s.status !== 'live' && s.scoreA !== s.scoreB);
   const out = {
-    a: { winsWithShuttle: 0, winsNoShuttle: 0 },
-    b: { winsWithShuttle: 0, winsNoShuttle: 0 },
+    a: { winsWithShuttle: 0, winsNoShuttle: 0, first: 0 },
+    b: { winsWithShuttle: 0, winsNoShuttle: 0, first: 0 },
   };
   sets.forEach(s => {
     const server = getSetFirstServer(m, s);
     if (!server) return;
     const winner = s.scoreA > s.scoreB ? 'A' : 'B';
     const won = server === winner;
+    out[server === 'A' ? 'a' : 'b'].first++;
     if (server === 'A') {
       if (won) out.a.winsWithShuttle++;
       else out.b.winsNoShuttle++;
@@ -14039,6 +14066,8 @@ function computeSideStats(m) {
   stats.a.serveWinsNoShuttle = serve.a.winsNoShuttle;
   stats.b.serveWins = serve.b.winsWithShuttle;
   stats.b.serveWinsNoShuttle = serve.b.winsNoShuttle;
+  stats.a.serveSets = stats.b.serveSetsNoShuttle = serve.a.first;
+  stats.b.serveSets = stats.a.serveSetsNoShuttle = serve.b.first;
   return stats;
 }
 
@@ -15486,15 +15515,17 @@ function renderInfoStatRow(label, valA, valB, help = null, scope = null) {
 }
 
 /** v329: statystyki stron w meczu — bez dubli ze „Statystykami meczu” (tempo i średnia na set są tam). */
-function renderSideStatsBlock(side, scope = 'match-side', { compact = false, team = false } = {}) {
+function renderSideStatsBlock(side, scope = 'match-side', { compact = false, team = false, sets = 0 } = {}) {
+  // v524: przy jednym secie średnia = najwyższa przewaga, a „ile setów z pierwszym serwisem” nic nie mówi (kto serwował, jest w szczegółach seta)
+  const many = sets !== 1;
   return `
     <div class="info-stats${compact ? ' info-stats--compact' : ''}">
       ${renderInfoStatRow('Punkty łącznie', side.a.points, side.b.points)}
       ${renderInfoStatRow('Najwyższa przewaga', side.a.maxMargin || '—', side.b.maxMargin || '—')}
-      ${renderInfoStatRow('Średnia przewaga', side.a.avgMargin ?? '—', side.b.avgMargin ?? '—')}
+      ${many ? renderInfoStatRow('Średnia przewaga', side.a.avgMargin ?? '—', side.b.avgMargin ?? '—') : ''}
       ${renderInfoStatRow('Wygrane na przewagi', side.a.marginSets, side.b.marginSets, null, scope)}
-      ${renderInfoStatRow('Sety wygrane z pierwszym serwisem', side.a.serveWins, side.b.serveWins, null, scope)}
-      ${renderInfoStatRow('Sety wygrane bez pierwszego serwisu', side.a.serveWinsNoShuttle, side.b.serveWinsNoShuttle, null, scope)}
+      ${many ? renderInfoStatRow('Sety wygrane z pierwszym serwisem', statRatio(side.a.serveWins, side.a.serveSets), statRatio(side.b.serveWins, side.b.serveSets), null, scope) : ''}
+      ${many ? renderInfoStatRow('Sety wygrane bez pierwszego serwisu', statRatio(side.a.serveWinsNoShuttle, side.a.serveSetsNoShuttle), statRatio(side.b.serveWinsNoShuttle, side.b.serveSetsNoShuttle), null, scope) : ''}
     </div>`;
 }
 
@@ -15541,7 +15572,7 @@ function renderMatchInfoPanel(m) {
           <div class="match-info-glass__body">
         ${hasFinishedSets(m) ? `
         <p class="section-label">Statystyki stron</p>
-        ${renderSideStatsBlock(side, 'match-side', { team: isDoublesMatch(m) })}
+        ${renderSideStatsBlock(side, 'match-side', { team: isDoublesMatch(m), sets: match.setCount })}
         ${renderMatchPbpBlock(m)}
 
         <div class="info-divider"></div>
@@ -17006,13 +17037,13 @@ function softUpdatePlayerDetail(playerId) {
     'Punkty w deblu': stats.totalPoints,
     [pointsLabel]: stats.totalPoints,
     'Remisy': stats.matchesDrawn,
-    'Średnio punktów w secie': stats.avgPointsPerSet,
+    'Średnio punktów w secie': stats.avgPointsPerSet ?? undefined,
     'Tempo (pkt/min)': stats.tempo,
     'Wygrane na przewagi': stats.marginSets,
     'Najwyższa przewaga': stats.maxMargin > 0 ? stats.maxMargin : undefined,
     'Średnia przewaga': stats.avgMargin,
-    'Sety wygrane z pierwszym serwisem': stats.serveWins,
-    'Sety wygrane bez pierwszego serwisu': stats.serveWinsNoShuttle,
+    'Sety wygrane z pierwszym serwisem': statRatio(stats.serveWins, stats.serveSets),
+    'Sety wygrane bez pierwszego serwisu': statRatio(stats.serveWinsNoShuttle, stats.serveSetsNoShuttle),
     'Łączny czas gry': formatDuration(stats.totalPlaySec),
     'Czas w singlu': formatDuration(stats.totalPlaySec),
     'Czas w deblu': formatDuration(stats.totalPlaySec),
@@ -19522,7 +19553,7 @@ function renderParticipantStatsRows(stats, { formatView = 'combined', team = fal
       title: 'Punkty i tempo',
       rows: [
         [pointsLabel, stats.totalPoints],
-        ['Średnio punktów w secie', stats.avgPointsPerSet],
+        ...(stats.avgPointsPerSet != null ? [['Średnio punktów w secie', stats.avgPointsPerSet]] : []),
         ['Tempo (pkt/min)', stats.tempo],
       ],
     },
@@ -19531,8 +19562,8 @@ function renderParticipantStatsRows(stats, { formatView = 'combined', team = fal
   const flow = [{
     title: 'Pierwszy serwis w secie',
     rows: [
-      ['Sety wygrane z pierwszym serwisem', stats.serveWins],
-      ['Sety wygrane bez pierwszego serwisu', stats.serveWinsNoShuttle],
+      ['Sety wygrane z pierwszym serwisem', statRatio(stats.serveWins, stats.serveSets)],
+      ['Sety wygrane bez pierwszego serwisu', statRatio(stats.serveWinsNoShuttle, stats.serveSetsNoShuttle)],
     ],
   }];
   if (stats.pbpSets > 0) flow.push({ title: 'Punkt po punkcie', note: pbpSectionNote(stats.pbpSets), rows: pbpStatRows(stats, rivals, { ownShuttles: true }) });
@@ -19712,8 +19743,8 @@ function renderH2HComparisonStats(a, b, { scope, pointsLabel, separate = false }
     {
       title: 'Pierwszy serwis w secie',
       rows: [
-        ['Sety wygrane z pierwszym serwisem', a.serveWins, b.serveWins],
-        ['Sety wygrane bez pierwszego serwisu', a.serveWinsNoShuttle, b.serveWinsNoShuttle],
+        ['Sety wygrane z pierwszym serwisem', statRatio(a.serveWins, a.serveSets), statRatio(b.serveWins, b.serveSets)],
+        ['Sety wygrane bez pierwszego serwisu', statRatio(a.serveWinsNoShuttle, a.serveSetsNoShuttle), statRatio(b.serveWinsNoShuttle, b.serveSetsNoShuttle)],
       ],
     },
   );
