@@ -377,9 +377,14 @@
   /** Telefon: trwający mecz pokazany na ekranie. */
   function sharedMatch() {
     // po meczu debla kort jeszcze trwa: budzik dalej ma dzwonić tylko na ekranie
-    const ok = x => x?.screenOn && x.refereeToken && (x.status === 'active' || getLiveCourtEnd(x) > 0) && !isMatchArchive(x) && canEditMatch(x) && Date.now() - (x.createdAt || 0) < FOLLOW_MS;
+    // v521: także 5 minut po meczu (następny zaraz ruszy) i u kogoś z ławki z połączoną opaską, żeby ekran jej nie zgubił
+    const band = !!window.BadmintonPilot?.state(), me = Number(userSession.playerId);
+    const recent = x => x.status === 'finished' && !!x.finishedAt && Date.now() - x.finishedAt < NEXT_PLAN_MS;
+    const mine = x => canEditMatch(x) || band && (x.presentIds || []).map(Number).includes(me);
+    const ok = x => x?.screenOn && x.refereeToken && (x.status === 'active' || getLiveCourtEnd(x) > 0 || recent(x)) && !isMatchArchive(x) && mine(x) && Date.now() - (x.createdAt || 0) < FOLLOW_MS;
     const open = matches.find(x => x.id === openMatchId);
-    return ok(open) ? open : matches.find(ok) || null;
+    if (ok(open) && open.status === 'active') return open;
+    return matches.find(x => x.status === 'active' && ok(x)) || (ok(open) ? open : matches.find(ok)) || null;
   }
 
   function closeLink() {
@@ -485,11 +490,13 @@
   }
   const bandList = () => {
     const m = matches.find(x => Number(x.id) === Number(session?.matchId)), ids = m ? new Set([...getMatchPlayerIds(m), ...(m.presentIds || [])].map(Number)) : null;
-    return [...bands].filter(([by, x]) => !ids || ids.has(by)).filter(([, x]) => x.st !== 'gone' || Date.now() - x.since < 30 * 60000)
+    const over = !!m && m.status !== 'active'; // po meczu telefon może już zniknąć i to nie jest usterka
+    return [...bands].filter(([by, x]) => (!ids || ids.has(by)) && !(over && x.st === 'gone')).filter(([, x]) => x.st !== 'gone' || Date.now() - x.since < 30 * 60000)
       .map(([by, x]) => ({ by, ...x })).sort((a, b) => getPlayerName(a.by).localeCompare(getPlayerName(b.by), 'pl'));
   };
   const ago = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 15 ? 'przed chwilą' : s < 60 ? `${Math.floor(s / 10) * 10} s temu` : `${Math.floor(s / 60)} min temu`; };
-  const bandText = x => x.st === 'ok' ? ['Działa', x.at ? `Ostatni sygnał ${ago(x.at)}` : 'Połączona']
+  const sits = x => { const m = matches.find(y => Number(y.id) === Number(session?.matchId)); return !!m && m.status === 'active' && !getMatchPlayerIds(m).map(Number).includes(x.by) && Number(m.refereePlayerId) !== x.by; };
+  const bandText = x => x.st === 'ok' && sits(x) ? ['Odpoczywa', 'Połączona, policzy po wejściu na kort'] : x.st === 'ok' ? ['Działa', x.at ? `Ostatni sygnał ${ago(x.at)}` : 'Połączona']
     : x.st === 'wait' ? ['Czeka', 'Naciśnij dowolny guzik na opasce']
       : ['Brak sygnału', x.st === 'gone' ? 'Telefon stracił połączenie' : 'Inna aplikacja przejęła guziki opaski'];
   const bandButton = () => {

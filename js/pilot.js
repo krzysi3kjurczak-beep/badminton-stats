@@ -42,7 +42,38 @@
     if (v === '1') setUsed(); // zapis sprzed v463
     if (/^m:\d+$/.test(v)) { linked = Number(v.slice(2)); wanted = true; }
   } catch (_) {}
-  const inLink = m => linked == null || m.id === linked || getSeriesMatches(m).some(x => x.id === linked);
+  const sameRun = (m, id) => m.id === id || m.rematchOf === id || getSeriesMatches(m).some(x => x.id === id);
+  const inLink = m => linked == null || sameRun(m, linked);
+  /* v521: opaska przechodzi na następny mecz serii (także zaplanowany i rewanż). Po końcu meczu czeka 5 minut połączona,
+     a potem pamiętamy tylko, do której serii należała, i łączymy ją sami, gdy ta seria gra dalej. */
+  const LAST_KEY = 'badminton-pilot-last', LAST_MS = 4 * 3600000;
+  let last = null, slept = false;
+  try { const x = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); if (x && Number.isSafeInteger(x.id) && Date.now() - x.at < LAST_MS) last = x; } catch (_) {}
+  function keepLast(id) {
+    last = id == null ? null : { id, at: Date.now() };
+    try { if (last) localStorage.setItem(LAST_KEY, JSON.stringify(last)); else localStorage.removeItem(LAST_KEY); } catch (_) {}
+  }
+  const onHall = m => mayUse(m) || (m.presentIds || []).map(Number).includes(Number(userSession.playerId));
+  /** Mecz skończył się przed chwilą, a następny jeszcze nie ruszył. */
+  function restMatch() {
+    if (linked == null) return null;
+    const run = matches.filter(x => sameRun(x, linked) && !isMatchArchive(x));
+    if (run.some(x => x.status === 'active')) return null;
+    const end = run.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || b.id - a.id)[0];
+    return end?.status === 'finished' && end.finishedAt && Date.now() - end.finishedAt < NEXT_PLAN_MS && onHall(end) ? end : null;
+  }
+  const resting = () => wanted && !currentMatch() && !waitingMatch() && !!restMatch();
+  function relink() {
+    if (wanted || !last || !supported() || typeof matches === 'undefined' || window.BadmintonDesk?.on() || !userSession.loggedIn || Date.now() - last.at > LAST_MS) return;
+    const m = matches.find(x => x.status === 'active' && x.date === todayIso() && !isMatchArchive(x) && sameRun(x, last.id) && onHall(x));
+    if (!m) return;
+    wanted = true; heard = true; blocked = false; slept = false; grabs = 0;
+    saveLink(last.id);
+    armed = m.id;
+    paintButton();
+    sync();
+  }
+  setInterval(relink, 2000);
   let audio = null, matchId = null, setN = null, shown = '', shownAt = 0, shownPos = 0, starting = false, blocked = false, endTimer = 0, breakAt = 0, heard = linked != null && used(), probing = null, held = false, armed = linked, pulsing = false, pressed = false, grabs = 0;
 
   const supported = () => !!media && typeof MediaMetadata === 'function';
@@ -330,10 +361,11 @@
   function linkAlive() {
     if (!matches.length) return true; // dane jeszcze się wczytują
     const m = matches.find(x => x.id === linked);
-    return !!m && getSeriesMatches(m).some(x => x.status === 'active' && !isMatchArchive(x));
+    return !!m && (matches.some(x => sameRun(x, m.id) && x.status === 'active' && !isMatchArchive(x)) || !!restMatch());
   }
   /** Koniec meczu: następny zaczyna się bez pilota i z pytaniem o opaskę. */
   function forget() {
+    if (heard && linked != null) keepLast(linked);
     wanted = false; heard = false;
     saveLink(null);
     try { localStorage.removeItem(`${TIP_KEY}-day`); } catch (_) {}
@@ -347,10 +379,10 @@
     if (matchId == null && !starting && !linkAlive()) { forget(); return; }
     const m = currentMatch();
     if (!m) {
-      if (armed != null && matchId == null) { // połączony przed setem
-        const pre = matches.find(x => x.id === armed);
+      if (matchId == null) { // połączony przed setem; po odświeżeniu strony także, gdy siedzę na ławce
+        const pre = matches.find(x => x.id === armed), go = usable(pre) ? pre : slept ? null : waitingMatch();
         if (!usable(pre)) armed = null;
-        else if (!blocked) void start(pre);
+        if (go && !blocked) void start(go);
         return;
       }
       if (endTimer && endOver && waitingMatch()) { clearTimeout(endTimer); endTimer = 0; breakAt = Date.now(); shown = ''; } // nowa gra serii dotarła chwilę po końcu starej
@@ -359,7 +391,7 @@
         const pre = matches.find(x => x.id === matchId), back = usable(pre) ? pre : waitingMatch();
         if (back) { void start(back); return; }
       }
-      const done = matches.find(x => x.id === matchId), wait = waitingMatch(), over = !wait;
+      const done = matches.find(x => x.id === matchId), wait = waitingMatch(), rest = wait ? null : restMatch(), over = !wait && !rest;
       if (!breakAt) {
         breakAt = Date.now();
         const s = done?.sets?.find(x => x.n === setN && x.status !== 'live');
@@ -370,6 +402,11 @@
         }
       }
       const bench = !!wait && !mayUse(wait);
+      if (rest && shown !== `rest${!!getNextPlan(rest)}` && Date.now() - breakAt > 6000 && running()) { // koniec meczu: opaska zostaje, guziki nic nie robią
+        ask = null;
+        shown = `rest${!!getNextPlan(rest)}`;
+        put(getNextPlan(rest) ? 'Następny mecz' : 'Koniec meczu', getNextPlan(rest) ? 'Zaraz gramy' : BLANK);
+      }
       if (bench && shown !== 'wait' && Date.now() - breakAt > 6000) { // siedzę: guziki nic nie robią
         shown = 'wait';
         put('Czekasz na grę', BLANK);
@@ -377,10 +414,10 @@
       // wynik zostaje na chwilę, potem pytanie o kolejny set; nowe składy widać od razu
       if (wait && !bench && running() && !(shown === 'result' && wait.id === matchId && Date.now() - breakAt < ASK_MS)) putIdle(wait);
       // seria trwa: czekamy na kolejny set albo wejście na kort; po ostatnim meczu wynik zostaje na opasce jeszcze chwilę
-      if (over || Date.now() - breakAt > (bench ? WAIT_MAX_MS : BREAK_MAX_MS)) { endOver = over; endTimer = setTimeout(stop, 6000); }
+      if (over || Date.now() - breakAt > (bench ? WAIT_MAX_MS : BREAK_MAX_MS)) { endOver = over; endTimer = setTimeout(() => { slept = !endOver; stop(); }, 6000); }
       return;
     }
-    ask = null;
+    ask = null; slept = false;
     if (breakAt) { breakAt = 0; shown = ''; }
     if (endTimer) { clearTimeout(endTimer); endTimer = 0; shown = ''; }
     if (!running()) { if (!blocked) void start(m); return; }
@@ -461,6 +498,8 @@
 
   function toggle(m) {
     wanted = !wanted;
+    slept = false;
+    keepLast(null); // świadome rozłączenie: następny mecz nie łączy sam
     armed = wanted && m ? m.id : null;
     if (wanted) tipCount(0);
     if (m) tipDone(m); // kto sam łączył lub rozłączał pilota, nie potrzebuje podpowiedzi
@@ -670,7 +709,7 @@
   const RETAKE_MS = [1500, 6000, 20000];
   function offerLost() {
     if (typeof matches === 'undefined') return;
-    const el = document.getElementById('pilot-lost'), lost = wanted && blocked && !probing;
+    const el = document.getElementById('pilot-lost'), lost = wanted && blocked && !probing && !resting(); // po meczu nie odbieramy guzików muzyce, którą ktoś włączył
     if (!lost) lostAt = 0; else if (!lostAt) lostAt = Date.now();
     // Pierwszeństwa dźwięku na stałe nie da się dostać: Android oddaje go temu, kto zaczął grać ostatni (np. aparat, film, rozmowa).
     // Dlatego odbieramy go z powrotem, także w tle: po 1,5 s, potem po 6 i 20 s. Kto dalej gra, robi to celowo i mu nie przerywamy;
@@ -707,7 +746,7 @@
   }
   setInterval(offerLost, 700);
   document.addEventListener('visibilitychange', () => { // powrót np. z aparatu: opaska wraca od razu
-    if (document.hidden || !wanted || probing) return;
+    if (document.hidden || !wanted || probing || resting()) return;
     retakes = 0;
     if (blocked || matchId != null && !running()) { blocked = false; sync(); }
   });
@@ -747,7 +786,7 @@
     /** Guzik „punkt dla nas / zatwierdź” działającej opaski, do pokazania na dodatkowym ekranie. */
     startKey: () => wanted && !blocked && heard ? KEYS.find(k => keyMap()[k] === 'me') : '',
     /** v516: stan opaski na listę ekranu: ok = działa, wait = czeka na pierwszy guzik, lost = telefon stracił guziki; '' = niepołączona. */
-    state: () => !wanted ? '' : blocked ? 'lost' : heard ? 'ok' : 'wait',
+    state: () => !wanted || blocked && resting() ? '' : blocked ? 'lost' : heard ? 'ok' : 'wait',
     pressAt: () => pressAt,
     cardOpen: () => cardOpen,
     profileCard,
