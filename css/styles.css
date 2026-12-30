@@ -12005,3 +12005,16 @@ html.screen .screen-tools__bands--warn::after { content: ''; position: absolute;
 @keyframes pic-fill { to { background-size: 100% 100%; } }
 /* v517: połączona opaska i ekran wyglądają w secie tak samo jak na stronie meczu */
 html:not(.screen) #app .set-live .set-play__tools > .set-play__tool--pilot.set-play__tool--on:not(.set-play__tool--wait), html:not(.screen) #app .set-live .set-play__cast.icon-btn--cast-on { border-color: var(--accent); background: var(--accent); color: #08130d; }
+/* v517: jedna grubość linii w całej apce: ok. 1,8 punktu, niezależnie od wielkości ikonki (24 / wielkość x 1,8). Drobne znaczki przy tekście (do 14) mają własną. */
+svg[viewBox="0 0 24 24"][stroke="currentColor"][width="16"] { stroke-width: 2.45; }
+svg[viewBox="0 0 24 24"][stroke="currentColor"][width="17"], svg[viewBox="0 0 24 24"][stroke="currentColor"][width="18"] { stroke-width: 2.4; }
+svg[viewBox="0 0 24 24"][stroke="currentColor"][width="19"] { stroke-width: 2.27; }
+svg[viewBox="0 0 24 24"][stroke="currentColor"][width="20"] { stroke-width: 2.16; }
+svg[viewBox="0 0 24 24"][stroke="currentColor"][width="22"], svg[viewBox="0 0 24 24"][stroke="currentColor"][width="23"] { stroke-width: 1.95; }
+svg[viewBox="0 0 24 24"][stroke="currentColor"][width="24"] { stroke-width: 1.8; }
+.fab svg[viewBox="0 0 24 24"][stroke="currentColor"] { stroke-width: 2.5; }
+/* opaska i ekran obok siebie: ta sama wielkość i ta sama linia */
+#app :is(.set-play__tool--pilot, .icon-btn--cast) svg[viewBox="0 0 24 24"] { width: 22px; height: 22px; stroke-width: 1.95; }
+html.screen .screen-tools .clock-ctl:is(.screen-tools__bands, .screen-tools__cast) svg[viewBox="0 0 24 24"] { width: 24px; height: 24px; stroke-width: 1.8; }
+.pilot-card__icon svg[viewBox="0 0 24 24"][stroke="currentColor"] { stroke-width: 1.8; }
+#app .set-play__tool--cancel svg[viewBox="0 0 24 24"] { stroke-width: 2.45; }
