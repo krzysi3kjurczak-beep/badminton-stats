@@ -374,7 +374,7 @@
       ${here ? row('data-fan="enter"', ICON, 'Kibicuj tutaj', 'Dźwięki meczu i reakcje na tym urządzeniu') : ''}
       ${share ? row('data-action="share-watch-invite"', LINKICON, 'Wyślij link do meczu', 'Znajomi zobaczą wynik na żywo') : ''}
       ${row('data-fan="tv"', TVICON, 'Kibicuj na telewizorze', 'Duży wynik na ekranie w domu')}
-      <button type="button" class="fan-invite__back" data-fan="ways-close">Zamknij</button></div>`;
+      <button type="button" class="fan-invite__back" data-fan="ways-close" data-action="fan-ways-close">Zamknij</button></div>`;
     el.addEventListener('click', e => { if (e.target === el || e.target.closest('.fan-way')) setTimeout(closeWays, 0); });
     document.body.appendChild(el);
   }

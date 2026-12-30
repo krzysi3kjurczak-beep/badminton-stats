@@ -139,10 +139,10 @@
   }
 
   /* ---------- pilot: strzałki, OK, „Wstecz” ---------- */
-  const LAYERS = ['.tap-confirm', '#app-alert', '#app-confirm', '#screen-tv', '#fan-who', '#fan-send', '#fan-tv', '#score-pick', '.pick-dialog', '#court-alarm', '.roster-rotation-layer', '.serve-picker-layer', '.match-info-layer', '.overlay-layer'];
+  const LAYERS = ['.tap-confirm', '#app-alert', '#app-confirm', '.sub-dialog', '#band-list', '#screen-tv', '#fan-who', '#fan-send', '#fan-tv', '#score-pick', '.pick-dialog', '#court-alarm', '.roster-rotation-layer', '.serve-picker-layer', '.match-info-layer', '.overlay-layer'];
   const DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   const BACK_KEYS = new Set(['Escape', 'GoBack', 'BrowserBack', 'XF86Back']);
-  const CANCEL = '[data-action="app-confirm-cancel"], [data-action="app-alert-ok"], [data-action="score-pick-close"], [data-action="close-match-info"], [data-action="cancel-serve-picker"], .set-detail__back, [data-action="close-roster-rotation"]';
+  const CANCEL = '[data-action="app-confirm-cancel"], [data-action="app-alert-ok"], [data-action="score-pick-close"], [data-action="close-match-info"], [data-action="cancel-serve-picker"], .set-detail__back, [data-action="close-roster-rotation"], .band-list__x';
   let last = '', lastAt = null, tries = 0;
   const seen = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && getComputedStyle(el).visibility !== 'hidden'; };
   function layer() {
@@ -168,14 +168,14 @@
   }
   function next(from, [dx, dy], list) {
     const a = from.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
-    let best = null, cost = Infinity;
+    let best = null, cost = Infinity, level = false; // level: w lewo i w prawo najpierw guziki na tej samej wysokości (z plusa na drugi plus)
     for (const el of list) {
       if (el === from) continue;
       const b = el.getBoundingClientRect(), x = b.left + b.width / 2 - ax, y = b.top + b.height / 2 - ay;
       const along = x * dx + y * dy, aside = Math.abs(dx ? y : x);
       if (along < 6) continue;
-      const c = along + aside * 2.2;
-      if (c < cost) { cost = c; best = el; }
+      const c = along + aside * 2.2, same = !!dx && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.height, b.height) * .5;
+      if (same && !level || same === level && c < cost) { level = same; cost = c; best = el; }
     }
     return best;
   }

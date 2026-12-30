@@ -1,25 +1,30 @@
-const CACHE = 'badminton-stats-v521';
+const CACHE = 'badminton-stats-v522';
+/* v522: pliki z numerem wersji mają tu ten sam adres co w index.html, więc instalacja bierze je z pamięci przeglądarki,
+   zamiast pobierać drugi raz. Nagrania zmieniają się rzadko: mają własny numer (`SOUNDS` = `?v=` przy sound-data.js w index.html)
+   i osobną pamięć, która przetrwa aktualizacje. */
+const VER = CACHE.split('-v')[1];
+const SOUNDS = './js/sound-data.js?v=s515';
+const SOUND_CACHE = 'badminton-sounds-v1';
 
 const ASSETS = [
   './',
   './index.html',
   './favicon.ico',
-  './css/styles.css',
-  './css/desk.css',
-  './js/config.js',
-  './js/cloud.js',
-  './js/push.js',
-  './js/sound-data.js',
-  './js/sounds.js',
-  './js/pilot.js',
-  './js/tv.js',
-  './js/scan.js',
-  './js/screen.js',
-  './js/live.js',
-  './js/fan.js',
-  './js/desk.js',
-  './js/logo.js',
-  './js/app.js',
+  `./css/styles.css?v=${VER}`,
+  `./css/desk.css?v=${VER}`,
+  `./js/config.js?v=${VER}`,
+  `./js/cloud.js?v=${VER}`,
+  `./js/push.js?v=${VER}`,
+  `./js/sounds.js?v=${VER}`,
+  `./js/pilot.js?v=${VER}`,
+  `./js/tv.js?v=${VER}`,
+  `./js/scan.js?v=${VER}`,
+  `./js/screen.js?v=${VER}`,
+  `./js/live.js?v=${VER}`,
+  `./js/fan.js?v=${VER}`,
+  `./js/desk.js?v=${VER}`,
+  `./js/logo.js?v=${VER}`,
+  `./js/app.js?v=${VER}`,
   './js/vendor/html-to-image.js',
   './js/vendor/qrcode.js',
   './manifest.json',
@@ -50,14 +55,17 @@ const AVATAR_CACHE = 'badminton-avatars-v1';
 const AVATAR_URL = /\/storage\/v1\/object\/public\/avatars\//;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
+  e.waitUntil(Promise.all([
+    caches.open(CACHE).then(c => c.addAll(ASSETS)),
+    caches.open(SOUND_CACHE).then(async c => { if (!await c.match(SOUNDS)) await c.add(SOUNDS); }).catch(() => {}), // bez dźwięków aplikacja i tak działa
+  ]));
   self.skipWaiting();
 });
 
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE && k !== AVATAR_CACHE).map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k !== CACHE && k !== AVATAR_CACHE && k !== SOUND_CACHE).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -160,6 +168,18 @@ self.addEventListener('fetch', e => {
     return;
   }
 
+  if (path.endsWith('/js/sound-data.js')) {
+    e.respondWith(caches.open(SOUND_CACHE).then(async cache => {
+      const had = await cache.match(e.request);
+      if (had) return had;
+      const res = await fetch(e.request).catch(() => null);
+      if (!res) return await cache.match(e.request, { ignoreSearch: true }) || Response.error();
+      if (res.ok) { for (const k of await cache.keys()) await cache.delete(k); await cache.put(e.request, res.clone()); }
+      return res;
+    }));
+    return;
+  }
+
   if (NETWORK_FIRST.test(path)) {
     // v482: przy otwarciu strony zawsze pytamy serwer o nowszą wersję; inaczej przeglądarka mogła do 10 minut pokazywać starą
     e.respondWith(
@@ -171,7 +191,7 @@ self.addEventListener('fetch', e => {
           }
           return res;
         })
-        .catch(() => caches.match(e.request, { ignoreSearch: e.request.mode === 'navigate' }))
+        .catch(() => caches.match(e.request, { ignoreSearch: e.request.mode === 'navigate' }).then(x => x || caches.match(e.request, { ignoreSearch: true })))
     );
     return;
   }

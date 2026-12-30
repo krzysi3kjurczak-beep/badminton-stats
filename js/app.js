@@ -8974,22 +8974,23 @@ function updateMatchClockDOM(m) {
       wrap.insertAdjacentHTML('beforeend', `<span class="match-board__clock-sub match-board__clock-sub--break" id="match-break-clock">${formatSportClock(getInterBreakElapsed(m))}</span>`);
     } else if (!showBreak) breakEl?.remove();
   }
-  const el = document.getElementById('match-clock-display');
-  if (el) el.textContent = formatSportClock(getMatchClockElapsed(m));
-  const warmupEl = document.getElementById('match-warmup-clock');
-  if (warmupEl) warmupEl.textContent = formatSportClock(getPreMatchElapsed(m));
-  const breakEl = document.getElementById('match-break-clock');
-  if (breakEl) breakEl.textContent = formatSportClock(getInterBreakElapsed(m));
+  setText(document.getElementById('match-clock-display'), formatSportClock(getMatchClockElapsed(m)));
+  setText(document.getElementById('match-warmup-clock'), formatSportClock(getPreMatchElapsed(m)));
+  setText(document.getElementById('match-break-clock'), formatSportClock(getInterBreakElapsed(m)));
   updateSetRowLiveTimes(m);
   if (openMatchId === m.id && m.liveSet) updateLiveScoresDOM(m);
 }
+
+/** v522: odświeżanie co ułamek sekundy pisze na ekranie tylko to, co się zmieniło (mniej pracy i baterii). */
+function setText(el, v) { const t = String(v); if (el && el.textContent !== t) el.textContent = t; }
+function setClass(el, v) { if (el && el.className !== v) el.className = v; }
 
 function updateSetRowLiveTimes(m) {
   if (!m?.liveSet || m.liveSet.status !== 'running') return;
   const sec = getLiveSetElapsed(m) + (m.liveSet.serveSec || 0);
   const text = formatSportClock(sec);
   document.querySelectorAll('.set-row--live .set-row__live-time').forEach(el => {
-    el.textContent = text;
+    setText(el, text);
   });
 }
 
@@ -9009,20 +9010,20 @@ function updateLiveScoresDOM(m) {
   // v434: Cofnij punkt / Wyczyść dopiero, gdy jest co cofać
   document.querySelectorAll('.set-play__tools').forEach(t => t.classList.toggle('set-play__tools--off', !(ls.scoreA || ls.scoreB)));
   document.querySelectorAll('[data-hero-pts]').forEach(el => {
-    el.textContent = (el.dataset.heroPts === 'A' ? ls.scoreA : ls.scoreB) ?? 0;
-    el.classList.remove('match-hero__pts--off');
+    setText(el, (el.dataset.heroPts === 'A' ? ls.scoreA : ls.scoreB) ?? 0);
+    if (el.classList.contains('match-hero__pts--off')) el.classList.remove('match-hero__pts--off');
   });
   document.querySelectorAll(`.set-row--live[data-set-n="${ls.n}"]`).forEach(row => {
     const ptsA = row.querySelector('.set-row__score-side--a .set-row__pts');
     const ptsB = row.querySelector('.set-row__score-side--b .set-row__pts');
     const draw = ls.scoreA === ls.scoreB;
     if (ptsA) {
-      ptsA.textContent = ls.scoreA ?? 0;
-      ptsA.className = `set-row__pts ${draw ? 'set-row__pts--draw' : (ls.scoreA > ls.scoreB ? 'set-row__pts--win' : 'set-row__pts--lose')}`;
+      setText(ptsA, ls.scoreA ?? 0);
+      setClass(ptsA, `set-row__pts ${draw ? 'set-row__pts--draw' : (ls.scoreA > ls.scoreB ? 'set-row__pts--win' : 'set-row__pts--lose')}`);
     }
     if (ptsB) {
-      ptsB.textContent = ls.scoreB ?? 0;
-      ptsB.className = `set-row__pts ${draw ? 'set-row__pts--draw' : (ls.scoreB > ls.scoreA ? 'set-row__pts--win' : 'set-row__pts--lose')}`;
+      setText(ptsB, ls.scoreB ?? 0);
+      setClass(ptsB, `set-row__pts ${draw ? 'set-row__pts--draw' : (ls.scoreB > ls.scoreA ? 'set-row__pts--win' : 'set-row__pts--lose')}`);
     }
   });
 }
@@ -9784,7 +9785,7 @@ function resumeLiveSet(m) {
 function updateSetPlayClock(m) {
   const el = document.getElementById('set-play-clock');
   if (!el) return;
-  el.textContent = formatSportClock(getLiveSetElapsed(m));
+  setText(el, formatSportClock(getLiveSetElapsed(m)));
   el.classList.toggle('set-play__clock--h', el.textContent.length > 5);
 }
 
@@ -11985,13 +11986,19 @@ document.addEventListener('keydown', e => {
 });
 
 /** v344: jedna postać daty w całej aplikacji: „16 grudnia, środa” (rok tylko, gdy inny niż bieżący). */
+// v522: data po polsku liczy się długo, a ta sama wraca przy każdym rysowaniu listy, więc pamiętamy gotowe napisy
+const formattedDates = new Map();
 function formatDate(iso, { weekday = true } = {}) {
+  const year = todayIso().slice(0, 4), key = `${iso}|${year}|${weekday}`, had = formattedDates.get(key);
+  if (had) return had;
   const d = new Date(`${iso}T12:00:00`);
   if (Number.isNaN(d.getTime())) return 'bez daty';
   const opts = { day: 'numeric', month: 'long' };
-  if (d.getFullYear() !== Number(todayIso().slice(0, 4))) opts.year = 'numeric';
-  const day = d.toLocaleDateString('pl-PL', opts);
-  return weekday ? `${day}, ${d.toLocaleDateString('pl-PL', { weekday: 'long' })}` : day;
+  if (d.getFullYear() !== Number(year)) opts.year = 'numeric';
+  const day = d.toLocaleDateString('pl-PL', opts), text = weekday ? `${day}, ${d.toLocaleDateString('pl-PL', { weekday: 'long' })}` : day;
+  if (formattedDates.size > 3000) formattedDates.clear();
+  formattedDates.set(key, text);
+  return text;
 }
 
 function initials(name) {
@@ -26848,6 +26855,7 @@ function updateFabMenu() {
   menu.classList.toggle('fab-menu--open', show);
   fabEl.classList.toggle('fab--active', show);
   fabEl.setAttribute('aria-expanded', show ? 'true' : 'false');
+  if (show) fabEl.dataset.action = 'fab-close'; else delete fabEl.dataset.action; // v522: „wstecz” w telefonie zwija menu
 }
 
 function updateAppChrome() {
@@ -31205,7 +31213,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'test-mode-close', 'admin-unlock-close', 'admin-delete-pick-close', 'close-delete-account', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'fan-ways-close', 'fab-close', 'sub-close', 'sub-no', 'serve-change-no', 'test-mode-close', 'admin-unlock-close', 'admin-delete-pick-close', 'close-delete-account', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',

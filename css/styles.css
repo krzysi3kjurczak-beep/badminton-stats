@@ -10856,13 +10856,6 @@ html.screen .court-alarm { zoom: 1.25; }
 html.screen--gone .screen-tap { display: none !important; }
 
 /* v471: na drugim ekranie: pierwszy set i wybór serwisu są na telefonie */
-.screen-start { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0; min-height: clamp(46px, calc(9vh / var(--z, 1)), 72px); padding: 0 clamp(16px, calc(2.4vw / var(--z, 1)), 34px); border: 1.5px solid var(--accent); border-radius: 14px; background: rgba(61, 214, 140, .1); color: var(--text-primary); font-size: clamp(1rem, calc(2.9vh / var(--z, 1)), 1.45rem); font-weight: 600; text-align: center; }
-.screen-start svg { flex: none; width: 1.5em; height: 1.5em; color: var(--accent); }
-.screen-serve { position: fixed; z-index: 180; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(8, 12, 16, .72); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); animation: screen-serve-in .25s ease; }
-.screen-serve__panel { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, calc(2vh / var(--z, 1)), 18px); max-width: min(760px, 100%); box-sizing: border-box; padding: clamp(20px, calc(6vh / var(--z, 1)), 56px) clamp(22px, calc(5vw / var(--z, 1)), 64px); border: 1.5px solid var(--accent); border-radius: 26px; background: var(--bg-elevated); color: var(--text-primary); text-align: center; }
-.screen-serve__panel svg { width: clamp(48px, calc(13vh / var(--z, 1)), 110px); height: clamp(48px, calc(13vh / var(--z, 1)), 110px); color: var(--accent); animation: pilot-wait 2s ease-in-out infinite; }
-.screen-serve__panel strong { text-wrap: balance; font-size: clamp(1.4rem, min(calc(5vw / var(--z, 1)), calc(6vh / var(--z, 1))), 3rem); line-height: 1.2; }
-.screen-serve__panel p { margin: 0; color: var(--text-secondary); font-size: clamp(1rem, min(calc(3vw / var(--z, 1)), calc(3.4vh / var(--z, 1))), 1.6rem); }
 @keyframes screen-serve-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .screen-serve, .screen-serve__panel svg { animation: none; } }
 
@@ -11385,10 +11378,6 @@ html.screen .match-page__aside .set-list:has(.set-row:nth-child(4)) .set-row { f
 html.screen .match-page__aside .set-list:has(.set-row:nth-child(4)) .set-row__center { display: flex; }
 @media (orientation: portrait) { html.screen .match-page__aside .set-list:has(.set-row:nth-child(4)) { flex: none; } }
 /* v488: czekanie na telefon i start seta bez ostrych przeskoków */
-.screen-start { visibility: hidden; }
-.screen-serve { transition: opacity .42s ease; }
-.screen-serve--out { opacity: 0; pointer-events: none; }
-.screen-serve__swap { animation: screen-serve-swap .45s ease; }
 @keyframes screen-serve-swap { from { opacity: 0; transform: translateY(8px); } }
 html.screen--enter .set-live { animation: screen-set-grow .75s cubic-bezier(.2, .8, .25, 1); transform-origin: 50% 50%; }
 @keyframes screen-set-grow { from { opacity: 0; transform: scale(.72); } 45% { opacity: 1; } to { opacity: 1; transform: none; } }

@@ -585,7 +585,8 @@
     document.querySelectorAll('.icon-btn--cast').forEach(b => {
       b.hidden = !canShare(open); // mecz skończony na innym urządzeniu
       b.classList.toggle('icon-btn--cast-on', connected());
-      b.setAttribute('aria-label', connected() ? 'Mecz jest na ekranie' : 'Pokaż mecz na ekranie');
+      const name = connected() ? 'Mecz jest na ekranie' : 'Pokaż mecz na ekranie';
+      if (b.getAttribute('aria-label') !== name) b.setAttribute('aria-label', name);
     });
   }
 
