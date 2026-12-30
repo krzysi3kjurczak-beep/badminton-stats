@@ -639,6 +639,7 @@ const SOUND_GROUPS = [
   { key: 'ui', title: 'Akcje', sub: 'Wysyłanie, usuwanie, zamiana stron, ładowanie przy przytrzymaniu', sample: 'sweep' },
   { key: 'match', title: 'Mecz', sub: 'Start, punkty, koniec meczu i budzik na korcie', sample: 'point' },
   { key: 'notif', title: 'Powiadomienia', sub: 'Nowe wiadomości, wygrane, serduszka od bliskich', sample: 'ding' },
+  { key: 'fan', title: 'Reakcje kibiców', sub: 'Emotki i ich dźwięki w meczu', sample: 'fan0' },
 ];
 
 function soundsAnyOn() {
@@ -677,8 +678,53 @@ function renderSoundPanelHtml() {
         ${SOUND_GROUPS.map(g => row(g.key, g.title, g.sub, !!s[g.key], !s.on)).join('')}
       </div>
       ${window.BadmintonSounds.canVibrate() ? `<div class="sound-panel__master sound-panel__master--vib">${row('vib', 'Wibracje', '', !!s.vib, false)}</div>` : ''}
-      <div class="sound-panel__master sound-panel__master--vib">${row('fan', 'Reakcje kibiców', 'Emotki i ich dźwięki w meczu', s.fan !== false, false)}</div>
+      ${renderSystemSoundRow()}
     </div>`;
+}
+
+/* v528: dźwięk powiadomienia systemowego. Strona nie może go narzucić (Web Notifications nie ma takiego pola),
+   więc każdy pobiera plik i ustawia go w telefonie. Gdy aplikacja jest na ekranie, powiadomienia są ciche (`isAppVisible` w sw.js, push.js). */
+const SYSTEM_SOUND_FILE = 'sounds/badminton-powiadomienie.mp3';
+/** Okno systemu „gdzie zapisać” (Chrome na komputerze i na Androidzie); gdy zawiedzie, zwykłe pobranie. */
+async function saveSystemSound() {
+  let handle;
+  try {
+    handle = await window.showSaveFilePicker({ suggestedName: 'Badminton App.mp3', types: [{ description: 'Dźwięk MP3', accept: { 'audio/mpeg': ['.mp3'] } }] });
+    const blob = await (await fetch(SYSTEM_SOUND_FILE)).blob();
+    const w = await handle.createWritable();
+    await w.write(blob);
+    await w.close();
+    showToast('Dźwięk zapisany', 'success');
+  } catch (err) {
+    if (err?.name === 'AbortError' && !handle) return; // zamknięte okno zapisu
+    const a = document.createElement('a');
+    a.href = SYSTEM_SOUND_FILE;
+    a.download = 'Badminton App.mp3';
+    a.click();
+    showToast('Pobieram „Badminton App.mp3”', 'info');
+  }
+}
+let systemSoundHelpOpen = false;
+let systemSoundAudio = null;
+function renderSystemSoundRow() {
+  if (window.BadmintonScreen?.active()) return '';
+  const android = /Android/i.test(navigator.userAgent);
+  const icon = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  return `
+      <div class="sound-panel__master sound-panel__master--vib sys-sound">
+        <div class="sound-panel__row">
+          <span class="sound-panel__text"><span class="sound-panel__title">Dźwięk powiadomień telefonu</span><span class="sound-panel__sub">Gra, gdy aplikacja jest zamknięta</span></span>
+          <button type="button" class="sys-sound__btn" data-action="sys-sound-play" aria-label="Posłuchaj">${icon('<path d="M7 4.5v15l12-7.5z"/>')}</button>
+          <a class="sys-sound__btn" href="${SYSTEM_SOUND_FILE}" download="Badminton App.mp3" data-action="sys-sound-get" aria-label="Pobierz dźwięk">${icon('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>')}</a>
+        </div>
+        <button type="button" class="sys-sound__how" data-action="sys-sound-how" aria-expanded="${systemSoundHelpOpen}">Jak ustawić?</button>
+        ${!systemSoundHelpOpen ? '' : android ? `<ol class="sys-sound__steps">
+          <li>Pobierz dźwięk strzałką powyżej. Najlepiej zapisz go w folderze Notifications.</li>
+          <li>Przytrzymaj ikonę Badminton App na ekranie telefonu i wybierz informacje o aplikacji.</li>
+          <li>Wejdź w Powiadomienia, potem w kategorię powiadomień i w Dźwięk.</li>
+          <li>Wybierz plik „Badminton App”.</li>
+        </ol><p class="sys-sound__note">Nazwy w ustawieniach zależą od telefonu.</p>` : '<p class="sys-sound__note">Własny dźwięk da się ustawić na telefonie z Androidem. iPhone i komputer na to nie pozwalają.</p>'}
+      </div>`;
 }
 
 function closeSoundPanel() {
@@ -718,17 +764,26 @@ document.addEventListener('click', e => {
     if (document.getElementById('sound-panel')) closeSoundPanel(); else openSoundPanel(open);
     return;
   }
+  const sys = e.target.closest?.('[data-action^="sys-sound-"]')?.dataset.action;
+  if (sys) {
+    if (sys === 'sys-sound-play') {
+      systemSoundAudio = systemSoundAudio || new Audio(SYSTEM_SOUND_FILE);
+      systemSoundAudio.currentTime = 0;
+      systemSoundAudio.play().catch(() => showToast('Nie udało się odtworzyć dźwięku', 'error'));
+    } else if (sys === 'sys-sound-how') {
+      systemSoundHelpOpen = !systemSoundHelpOpen;
+      refreshSoundUi();
+      const p = document.getElementById('sound-panel');
+      if (p) p.style.top = `${Math.max(8, Math.min(parseFloat(p.style.top) || 8, uiVh() - p.offsetHeight - 8))}px`;
+    } else if (window.showSaveFilePicker) { e.preventDefault(); void saveSystemSound(); } // inaczej zwykłe pobieranie robi link
+    else showToast('Pobieram „Badminton App.mp3”', 'info');
+    return;
+  }
   const tog = e.target.closest?.('[data-action="sound-toggle"]');
   if (tog && !tog.disabled) {
     const S = window.BadmintonSounds;
     const key = tog.dataset.soundKey;
     const cur = S.getSettings();
-    if (key === 'fan') {
-      if (cur.fan === false) window.BadmintonFan?.clearMutes();
-      S.setSettings({ fan: cur.fan === false });
-      refreshSoundUi();
-      return;
-    }
     if (key === 'vib') {
       S.setSettings({ vib: !cur.vib });
       if (!cur.vib) {
@@ -742,6 +797,7 @@ document.addEventListener('click', e => {
       if (next) S.play('toggleOn', { force: true });
     } else {
       const next = !cur[key];
+      if (key === 'fan' && next) window.BadmintonFan?.clearMutes();
       // v429: włączenie grupy włącza też główny (reszta bez zmian); wyłączenie nigdy go nie wyłącza
       S.setSettings(next ? { [key]: true, on: true } : { [key]: false });
       if (next) S.play(SOUND_GROUPS.find(g => g.key === key)?.sample || 'pop', { force: true });

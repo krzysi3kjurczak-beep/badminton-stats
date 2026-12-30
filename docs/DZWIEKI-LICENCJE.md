@@ -29,3 +29,5 @@ v523: reakcje kibiców to prawdziwe nagrania (przycięte, wyciszone na końcu, w
 | `fan2` zaskoczenie | Freesound #870653 „Group Wow 1” | CHallSmith |
 | `fan3` smutek | Freesound #619007 „crowd oh, disappointed” | mrrap4food |
 | `fan4` siła | Freesound #274510 „Three men cheering” | jbeetle |
+
+v528: `sounds/badminton-powiadomienie.mp3` („Serwis i as”, dźwięk powiadomienia systemowego): uderzenie lotki, glockenspiel i wibrafon z Versilian Community Sample Library, CC0; przestrojone i zmiksowane.

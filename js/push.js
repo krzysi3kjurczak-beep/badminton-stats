@@ -82,6 +82,7 @@
       badge: 'icons/badge-96.png', // v426: biała sylwetka lotki na pasku stanu (Android)
       data,
       actions: notifReactActions(data),
+      silent: document.visibilityState === 'visible', // v528: na ekranie gra sama aplikacja
     });
     return true;
   }

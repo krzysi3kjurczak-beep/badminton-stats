@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v527';
+const CACHE = 'badminton-stats-v528';
 /* v527: pliki z numerem wersji mają tu ten sam adres co w index.html, więc instalacja bierze je z pamięci przeglądarki,
    zamiast pobierać drugi raz. Nagrania zmieniają się rzadko: mają własny numer (`SOUNDS` = `?v=` przy sound-data.js w index.html)
    i osobną pamięć, która przetrwa aktualizacje. */
@@ -42,6 +42,7 @@ const ASSETS = [
   './icons/fingerprint.svg',
   './icons/shuttlecock.svg',
   './icons/whistle.png',
+  './sounds/badminton-powiadomienie.mp3',
   './fonts/cascadia-mono-400.woff2',
   './fonts/cascadia-mono-500.woff2',
   './fonts/cascadia-mono-600.woff2',
@@ -89,6 +90,13 @@ function notifIconFor() {
   return 'icons/icon-192.png';
 }
 
+/** Adres github.io jest wspólny z Pompkami, więc liczą się tylko okna z naszego katalogu. */
+function isAppVisible() {
+  return clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then(list => list.some(c => c.visibilityState === 'visible' && c.url.startsWith(self.registration.scope)))
+    .catch(() => false);
+}
+
 self.addEventListener('push', event => {
   let payload = { title: 'Badminton App', body: '', data: {} };
   try {
@@ -97,7 +105,8 @@ self.addEventListener('push', event => {
   const data = payload.data || {};
   const notifId = data.notifId;
   const tag = data.tag || (notifId != null ? `plan-notif-${notifId}` : 'badminton-push');
-  event.waitUntil(
+  // v528: gdy aplikacja jest na ekranie, gra ona sama, a powiadomienie przychodzi po cichu
+  event.waitUntil(isAppVisible().then(quiet =>
     self.registration.showNotification(payload.title || 'Badminton App', {
       body: payload.body || '',
       icon: notifIconFor(data.notifType),
@@ -107,8 +116,9 @@ self.addEventListener('push', event => {
       // v380: odpowiedź serduszkiem prosto z powiadomienia „koniec na dziś”
       // v382: reakcje bliskiej osoby na każde powiadomienie osobiste
       actions: notifReactActions(data),
+      silent: quiet,
     }),
-  );
+  ));
 });
 
 self.addEventListener('notificationclick', event => {

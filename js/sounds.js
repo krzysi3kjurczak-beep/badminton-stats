@@ -14,7 +14,7 @@
     pop: 'click', toggleOn: 'click', toggleOff: 'click',
     sweep: 'ui', crumple: 'ui', shutter: 'ui', error: 'ui', send: 'ui', envelope: 'ui', join: 'ui', tourStep: 'ui', dice: 'ui', lock: 'ui', unlock: 'ui', plan: 'ui', joinGame: 'ui', report: 'ui', connected: 'ui', screenOn: 'ui', alarmSet: 'ui', swap: 'ui', hold: 'ui', // v515: zamiana stron (telefon i ekran), ładowanie przy przytrzymaniu
    
-    whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match', ratchet: 'match', shuttle: 'match', setPoint: 'match', clearScore: 'match', fan0: 'match', fan1: 'match', fan2: 'match', fan3: 'match', fan4: 'match', fan5: 'match',
+    whistle: 'match', whistleShort: 'match', whistleDouble: 'match', point: 'match', undo: 'match', ratchet: 'match', shuttle: 'match', setPoint: 'match', clearScore: 'match', fan0: 'fan', fan1: 'fan', fan2: 'fan', fan3: 'fan', fan4: 'fan', fan5: 'fan', // v528: własna grupa, jak pozostałe
     ding: 'notif', cheer: 'notif', love: 'notif', react: 'notif', winMatch: 'notif', loseMatch: 'notif', sadSent: 'notif', // v491: wynik meczu u grającego; wiadomość do bliskiej osoby po przegranej
     courtWarn: 'match', courtEnd: 'match', // v441: budzik na korcie razem z meczem
   };
@@ -73,7 +73,7 @@
 
   /** Czy cokolwiek gra — do ikonki głośniczka (przekreślony, gdy wszystko wyłączone). */
   function anyOn() {
-    return !!settings.on && (settings.click || settings.ui || settings.match || settings.notif);
+    return !!settings.on && (settings.click || settings.ui || settings.match || settings.notif || settings.fan !== false);
   }
 
   function ensureCtx() {
@@ -182,7 +182,7 @@
     if (!DATA[name]) return false;
     // v455: gdy mecz jest na tablecie, dźwięki meczu grają tylko tam (`court` = pilot z opaski, reszta `force` to próbki w ustawieniach)
     // v518: cofnięcie i wyczyszczenie punktów słychać i tu, i na tablecie, tak jak zmianę stron
-    const elsewhere = GROUP_OF[name] === 'match' && !EVERYWHERE.has(name) && (!force || params.court) && !!window.BadmintonScreen?.mutesPhone();
+    const elsewhere = ['match', 'fan'].includes(GROUP_OF[name]) && !EVERYWHERE.has(name) && (!force || params.court) && !!window.BadmintonScreen?.mutesPhone();
     if (!force) {
       vibrateFor(name); // przed sprawdzeniem wyciszenia — wibracje mają własny przełącznik
       if (!settings.on || !settings[group]) return false;

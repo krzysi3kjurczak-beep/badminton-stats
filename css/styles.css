@@ -12126,3 +12126,13 @@ html.screen .match-page__aside .screen-end--plan .btn--plan { font-size: clamp(.
 #stats-format-content > .section-label:not(:first-child) { margin-top: 22px; padding-top: 18px; }
 .h2h-result__stats > .info-stats-group { margin-top: 20px; padding-top: 16px; }
 .ranking-screen .ranking-controls { border-bottom: calc(2px / var(--z, 1)) solid rgba(255, 255, 255, 0.16); padding-bottom: 14px; margin-bottom: 14px; }
+
+/* v528: dźwięk powiadomienia systemowego w panelu dźwięków */
+.sys-sound__btn { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--accent); border-radius: 12px; background: none; color: var(--accent); cursor: pointer; }
+.sys-sound__btn:active { background: rgba(61, 214, 140, 0.16); }
+.sys-sound .sound-panel__row { gap: 8px; padding-bottom: 0; }
+.sys-sound__how { min-height: 40px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+.sys-sound__steps { margin: 0 0 8px; padding-left: 20px; font-size: 0.8rem; line-height: 1.45; color: var(--text-primary); }
+.sys-sound__steps li + li { margin-top: 5px; }
+.sys-sound__note { margin: 0 0 10px; font-size: 0.76rem; line-height: 1.4; color: var(--text-secondary); }
+.sound-panel { max-height: calc(calc(100dvh / var(--z, 1)) - 16px); overflow-y: auto; }
