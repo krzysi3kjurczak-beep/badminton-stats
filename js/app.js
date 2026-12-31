@@ -12754,6 +12754,16 @@ function statsSeasonSuffix() {
   return season === 'all' ? '' : ` w sezonie ${season}`;
 }
 
+/** v534: początek roku. Dopóki w nowym sezonie nikt nie zagrał, puste widoki prowadzą jednym dotknięciem do poprzedniego. */
+function renderNewSeasonHint() {
+  const season = getActiveStatsSeason();
+  if (season !== currentSeasonYear()) return '';
+  const pool = countedMatches();
+  if (pool.some(m => matchSeasonYear(m) >= season)) return '';
+  const last = Math.max(0, ...pool.map(matchSeasonYear));
+  return last ? `<div class="season-hint"><p>Sezon ${season} czeka na pierwszy mecz.</p><button type="button" class="btn btn--outline" data-action="set-stats-season" data-season="${last}">Pokaż sezon ${last}</button></div>` : '';
+}
+
 /** v327: każdy widok startuje od bieżącego sezonu — wybór sezonu kasowany przy zmianie ekranu. */
 let seasonViewKey = null;
 
@@ -15715,6 +15725,7 @@ function renderMatchDayGroup({ day, matches: dayMatches }, defaultOpen) {
 
 function renderMatchListHtml(list) {
   if (!list.length) {
+    if (!hasActiveMatchFilters() && renderNewSeasonHint()) return renderNewSeasonHint();
     return `<p class="match-detail__empty">${hasActiveMatchFilters() ? 'Brak meczów spełniających filtry' : `Brak meczów${statsSeasonSuffix()}`}</p>`;
   }
   // Przy filtrach użytkownik czegoś szuka — pokazujemy wszystko rozwinięte, bez grup.
@@ -19686,6 +19697,7 @@ document.addEventListener('click', e => {
 });
 
 function renderStatsGlobalContent() {
+  if (renderNewSeasonHint()) return renderNewSeasonHint(); // zamiast samych zer
   const g = computeGlobalStats();
   const b = pickGlobalStatsBucket(g, statsFormatView);
   const pool = filterMatchesByStatsFormat(getStatsSeasonMatches(), statsFormatView);
@@ -19760,7 +19772,7 @@ function renderStatsPlayersContent() {
         <span class="leaderboard__pair leaderboard__matches">${head('matches', 'Wygrane mecze', 'Zdobyte punkty', rankingColPoints)}</span>
       </div>
       ${sorted.map(row).join('')}
-    </div>` : `<p class="match-detail__empty">${isTeams ? `Brak meczów drużyn${statsSeasonSuffix()}.` : statsFormatEmptyMessage(format)}</p>`}
+    </div>` : renderNewSeasonHint() || `<p class="match-detail__empty">${isTeams ? `Brak meczów drużyn${statsSeasonSuffix()}.` : statsFormatEmptyMessage(format)}</p>`}
   `;
 }
 
@@ -19819,7 +19831,7 @@ function statsFormatEmptyMessage(formatView) {
 function renderParticipantStatsRows(stats, { formatView = 'combined', team = false } = {}) {
   const rivals = team || formatView === 'doubles';
   if (!playerHasVisibleStats(stats)) {
-    return `<p class="match-detail__empty">${statsFormatEmptyMessage(formatView)}</p>`;
+    return renderNewSeasonHint() || `<p class="match-detail__empty">${statsFormatEmptyMessage(formatView)}</p>`;
   }
   const pointsLabel = formatView === 'singles' ? 'Punkty w singlu'
     : formatView === 'doubles' ? 'Punkty w deblu' : 'Punkty łącznie';
@@ -19991,7 +20003,7 @@ function renderH2HSharedTeamsComparison(tA, tB, sharedIds) {
       </div>
       ${played
         ? renderH2HComparisonStats(a, b, { scope: 'h2h-team', pointsLabel: 'Punkty w deblu', separate: true })
-        : `<p class="match-detail__empty">Żadna z tych drużyn jeszcze nie grała${statsSeasonSuffix()}.</p>`}
+        : renderNewSeasonHint() || `<p class="match-detail__empty">Żadna z tych drużyn jeszcze nie grała${statsSeasonSuffix()}.</p>`}
     </div>`;
 }
 
@@ -20266,7 +20278,7 @@ function renderH2HTeamComparison(idA, idB) {
   const h2h = computeTeamH2HStats(idA, idB, getH2HFilteredPool(historyKey, meta));
   if (!h2h) return '<p class="match-detail__empty">Wybierz dwie różne drużyny.</p>';
   if (!h2h.matches.length) {
-    return `${filterBar}<p class="match-detail__empty">${h2hEmptyText(historyKey, meta, 'drużynami')}</p>`;
+    return `${filterBar}${renderNewSeasonHint() || `<p class="match-detail__empty">${h2hEmptyText(historyKey, meta, 'drużynami')}</p>`}`;
   }
   const a = h2h.a;
   const b = h2h.b;
@@ -20303,7 +20315,7 @@ function renderH2HComparison(idA, idB) {
   const h2h = computeH2HStats(idA, idB, getH2HFilteredPool(historyKey, meta));
   if (!h2h) return '<p class="match-detail__empty">Wybierz dwóch różnych zawodników.</p>';
   if (!h2h.matches.length) {
-    return `${filterBar}<p class="match-detail__empty">${h2hEmptyText(historyKey, meta, 'zawodnikami')}</p>`;
+    return `${filterBar}${renderNewSeasonHint() || `<p class="match-detail__empty">${h2hEmptyText(historyKey, meta, 'zawodnikami')}</p>`}`;
   }
   const formatMatches = filterMatchesByStatsFormat(h2h.matches, h2hFormatView);
   const bucket = pickH2HStatsBucket(h2h, h2hFormatView);
