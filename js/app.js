@@ -889,7 +889,6 @@ function profileRenderKey(html) {
 const OPEN_PROFILE_AFTER_LOGIN_KEY = 'badminton-open-profile-after-login';
 let notifManageOpen = null; // null = domyślnie: rozwinięte, gdy powiadomienia na telefon są włączone
 let loginSettingsError = '';
-let pinSetupOpen = false;
 let pinSetupError = '';
 let deleteTeamOpen = false;
 let deleteTeamId = null;
@@ -898,7 +897,6 @@ let deletePlayerOpen = false;
 let deletePlayerId = null;
 let deletePlayerError = '';
 let googleRelinkInProgress = false;
-let installHiddenThisProfileVisit = false;
 let openPlayerId = null;
 let openTeamId = null;
 let playersRosterTab = 'players';
@@ -1165,15 +1163,12 @@ let notifListSelectedIds = new Set();
 const notifFloatShownIds = new Set();
 let notifFloatTimer = null;
 let openMatchId = null;
-let refereeSyncPending = false;
-let matchView = 'detail';
 let matchInfoOpen = false;
 let newMatchOpen = false;
 let newMatchDraft = null;
 let teamAvatarSide = null;
 let teamAvatarEditId = null;
 let matchTeamEditSide = null;
-let matchTeamSaveToRoster = false;
 let matchTeamAvatarSide = null;
 let rosterRotationOpen = false;
 let rosterRotationDraft = null;
@@ -1391,8 +1386,6 @@ const SERVE_PICKER_KEY = 'badminton-serve-picker-match';
 function normalizeMatch(m) {
   const created = m.createdAt || Date.parse((m.date || todayIso()) + 'T12:00:00') || 0;
   return {
-    sets: [],
-    status: 'finished',
     scoreA: 0,
     scoreB: 0,
     ...m,
@@ -2475,7 +2468,6 @@ function primeWatchEntry(matchId) {
     window.BadmintonFan?.start(matchId); // v494: konto zostaje, a mecz od razu w trybie kibica
     currentTab = 'matches';
     openMatchId = matchId;
-    matchView = 'detail';
     rolePickerOpen = false;
     return;
   }
@@ -2485,7 +2477,6 @@ function primeWatchEntry(matchId) {
   watchNamePromptOpen = false;
   currentTab = 'matches';
   openMatchId = matchId;
-  matchView = 'detail';
   profileOpen = false;
   rolePickerOpen = false;
 }
@@ -2611,6 +2602,10 @@ function buildRefereeInvitePayload(m) {
   };
 }
 
+async function shareRefereeInvite(m) {
+  await shareTextInvite(buildRefereeInvitePayload(m), { copiedToast: 'Skopiowano link sędziowski' });
+}
+
 function parseRefereeFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const matchId = parseInt(params.get('referee') || '', 10);
@@ -2651,11 +2646,9 @@ function primeRefereeEntry(matchId, extras = {}) {
   });
   currentTab = 'matches';
   openMatchId = matchId;
-  matchView = 'detail';
   profileOpen = false;
   rolePickerOpen = false;
   if (!userSession.loggedIn && !getSessionRole()) setSessionRole('spectator');
-  markRefereeSyncPending();
 }
 
 function resolvePendingRefereeOnBoot() {
@@ -2783,7 +2776,6 @@ function dismissInvalidRefereeEntry(reason, matchId) {
   }
   const mid = matchId ?? openMatchId;
   clearRefereeSession();
-  clearRefereeSyncPending();
   if (openMatchId === mid) {
     openMatchId = null;
     setPlayOpen = false;
@@ -2809,24 +2801,6 @@ function applyRefereeClaimFromState() {
   }
 }
 
-function markRefereeSyncPending() {
-  const targetId = getRefereeSession()?.matchId || getRefereeTargetMatchId();
-  if (!targetId || matches.some(x => x.id === targetId)) {
-    refereeSyncPending = false;
-    return;
-  }
-  refereeSyncPending = !!getRefereeSession()?.matchId
-    && typeof BadmintonCloud !== 'undefined' && BadmintonCloud.isConfigured();
-}
-
-function clearRefereeSyncPending() {
-  refereeSyncPending = false;
-}
-
-async function shareRefereeInvite(m) {
-  await shareTextInvite(buildRefereeInvitePayload(m), { copiedToast: 'Skopiowano link sędziowski' });
-}
-
 function ensureRefereeLiveUi(m) {
   if (!isMatchRefereeMode(m) || openMatchId !== m.id) return false;
   let changed = false;
@@ -2850,7 +2824,6 @@ function ensureRefereeLiveUi(m) {
 function handleRefereeLeagueSync() {
   const targetId = getRefereeSession()?.matchId || getRefereeTargetMatchId();
   if (!targetId) {
-    clearRefereeSyncPending();
     return;
   }
   const m = matches.find(x => x.id === targetId);
@@ -2863,17 +2836,14 @@ function handleRefereeLeagueSync() {
       return;
     }
   } else if (!isMatchRefereeMode(m) && !isAssignedReferee(m)) {
-    clearRefereeSyncPending();
     return;
   }
 
   currentTab = 'matches';
   const wasOnTarget = openMatchId === targetId && document.querySelector('.match-page');
   openMatchId = targetId;
-  matchView = 'detail';
   profileOpen = false;
   ensureRefereeLiveUi(m);
-  clearRefereeSyncPending();
   if (!wasOnTarget) {
     render();
     return;
@@ -3102,7 +3072,6 @@ async function resignRefereeRole(m) {
     await BadmintonCloud.flushLeaguePush?.().catch(() => {});
   }
   clearRefereeSession();
-  clearRefereeSyncPending();
   setPlayOpen = false;
   servePickerMatchId = null;
   showToast('Zrezygnowano z sędziowania', 'info');
@@ -3194,11 +3163,9 @@ async function confirmRefereeEntry(name) {
   m.refereeGuestName = trimmed;
   touchMatchUpdated(m);
   clearRefereeNamePending();
-  clearRefereeSyncPending();
   saveState({ immediatePush: true });
   currentTab = 'matches';
   openMatchId = matchId;
-  matchView = 'detail';
   matchInfoOpen = false;
   editSetN = null;
   setDetailN = null;
@@ -5837,14 +5804,6 @@ async function enableAppNotifications() {
   return true;
 }
 
-/** v356: powiadomienia tylko w aplikacji — bez zgody systemu i bez push. */
-function enableInAppNotificationsOnly() {
-  userSession.notifications = true;
-  userSession.notificationPrefs = { ...normalizeNotificationPrefs(userSession.notificationPrefs), push: false };
-  syncNotificationPrefsToPlayer();
-  saveState({ immediatePush: true });
-}
-
 async function setPushDelivery(on) {
   const prefs = normalizeNotificationPrefs(userSession.notificationPrefs);
   if (on) {
@@ -5866,16 +5825,6 @@ async function setPushDelivery(on) {
   saveState({ immediatePush: true });
   showToast('Tylko w aplikacji', 'info');
   return true;
-}
-
-async function disableAppNotifications() {
-  userSession.notifications = false;
-  notifManageOpen = null;
-  if (typeof BadmintonPush !== 'undefined') {
-    await BadmintonPush.unsubscribePush().catch(() => {});
-  }
-  removePushSubscriptionFromLeague();
-  saveState();
 }
 
 function notifyOrganizerPlanJoin(session, joinPlayerId) {
@@ -6499,12 +6448,6 @@ function handleNotifUiClick(e) {
   if (e.target.closest('[data-action="notif-list-select-all"]')) {
     if (areAllNotifListItemsSelected()) notifListSelectedIds.clear();
     else selectAllNotifListItems();
-    refreshNotifCenterUi();
-    return;
-  }
-
-  if (e.target.closest('[data-action="notif-list-select-start"]')) {
-    enterNotifListSelectMode(null);
     refreshNotifCenterUi();
     return;
   }
@@ -8848,15 +8791,6 @@ function prepareMatchEnd(m) {
   }
   if (!commitLiveSet(m, true, { skipSettling: true })) return false;
   setPlayOpen = false;
-  return true;
-}
-
-function canPickExistingTeam(draft, side) {
-  if (!teams.length) return false;
-  if (teams.length === 1) {
-    const otherId = side === 'A' ? draft.teamIdB : draft.teamIdA;
-    if (otherId) return false;
-  }
   return true;
 }
 
@@ -11436,7 +11370,6 @@ function updateNewMatchPlayersDOM() {
   const playersEl = document.getElementById('new-match-players');
   if (playersEl && newMatchDraft) {
     const guestSlot = newMatchDraft.guestSlot;
-    const openSlot = newMatchDraft.openPlayerPickerSlot;
     patchContent(playersEl, renderNewMatchPlayersSection(newMatchDraft));
     syncMatchSubmitVisibility();
     if (guestSlot) {
@@ -12108,11 +12041,8 @@ async function finishAuthSession(user, { openProfile = false, initialPin = null 
   }
   if (initialPin) {
     await setUserPin(initialPin);
-    pinSetupOpen = false;
   } else if (needsPinSetup()) {
-    pinSetupOpen = true;
   } else {
-    pinSetupOpen = false;
   }
   const linkedPlayer = findPlayerByAuthUserId(user.id);
   saveState({
@@ -13004,7 +12934,6 @@ let h2hReturnPlayerId = null;
 /* v402: podsumowanie miesiąca — 1. dnia (albo przy pierwszym wejściu w nowym miesiącu) powiadomienie
    tylko dla zalogowanego zawodnika i tylko, gdy w poprzednim miesiącu rozegrał choć jeden mecz. */
 let monthSummaryMeta = null;
-let monthSummaryChecked = false;
 
 function monthSummaryName(month) {
   const d = new Date(`${month}-15T12:00:00`);
@@ -13078,7 +13007,6 @@ function summaryAlreadyQueued(pid, type, period) {
 
 function maybeQueueMonthlySummary() {
   if (!userSession.loggedIn || userSession.playerId == null || getSessionRole() !== 'player') return;
-  monthSummaryChecked = true;
   const targets = players.filter(p => !p.isGuest && (p.authUserId || planPlayerIdEq(p.id, userSession.playerId)));
   getDueSummaryPeriods().forEach(({ type, period }) => {
     targets.forEach(p => {
@@ -14380,7 +14308,6 @@ function computeSideStats(m) {
 
 function computeMatchStats(m) {
   const sets = (m.sets || []).filter(s => s.status !== 'live');
-  const n = sets.length;
   const timing = computeTimingStats(m);
   const skipTiming = isManualArchiveMatch(m);
   const totalDur = skipTiming ? 0 : timing.total;
@@ -14538,7 +14465,6 @@ function saveMatchTeamEdit(m, side) {
       showToast('Drużyna zapisana w lidze', 'success');
     }
   }
-  matchTeamSaveToRoster = false;
   touchMatchUpdated(m);
   saveState();
   matchTeamEditSide = null;
@@ -15072,14 +14998,6 @@ function getWinnerLabel(m) {
   if (!team) return '—';
   const side = m.scoreA > m.scoreB ? 'A' : 'B';
   return formatTeam(team, getTeamMeta(m, side), m);
-}
-
-function totalPoints(m) {
-  const sets = m.sets || [];
-  return {
-    a: sets.reduce((s, x) => s + x.scoreA, 0),
-    b: sets.reduce((s, x) => s + x.scoreB, 0),
-  };
 }
 
 function renderScore(scoreA, scoreB, live = false, sizeClass = '') {
@@ -16800,7 +16718,6 @@ document.addEventListener('click', e => {
 /* ===== v411: zgłoszenie błędu → fioletowe powiadomienie (i push) u admina ===== */
 const BUG_REPORT_MAX = 200;
 const BUG_REPORT_EMAIL = 'krzysi3k.jurczak@gmail.com';
-let bugReportOpen = false;
 let bugReportDraft = '';
 
 /** Admin oznacza swój profil, żeby inne telefony wiedziały, komu wysłać zgłoszenie. */
@@ -16933,7 +16850,6 @@ function markAdminBugsDone(ids) {
 }
 
 function openBugReport() {
-  bugReportOpen = true;
   document.getElementById('bug-report-root')?.remove();
   const el = document.createElement('div');
   el.id = 'bug-report-root';
@@ -16943,7 +16859,6 @@ function openBugReport() {
 }
 
 function closeBugReport() {
-  bugReportOpen = false;
   document.getElementById('bug-report-root')?.remove();
 }
 
@@ -17530,7 +17445,6 @@ function mergeRemoteMatchUi(prev, next) {
 function reconcileRemoteMatchView(before, m) {
   if (!before || !m) return {};
   const liveSetEnded = before.liveSetN != null && !m.liveSet;
-  const liveSetReplaced = before.liveSetN != null && m.liveSet && before.liveSetN !== m.liveSet.n;
   const serveDuelEndedWithSet = before.serveDuel && !isServeDuelActive(m) && !!m.liveSet;
   const serveFlowCanceled = before.serveDuel && !isServeDuelActive(m) && !m.liveSet;
   const matchFinished = before.matchStatus === 'active' && m.status === 'finished';
@@ -17735,7 +17649,6 @@ function renderMatchActionsHtml(m) {
   const active = isMatchActive(m);
   const editable = canEditMatch(m);
   const refereeCtl = canRefereeControlMatch(m);
-  const refereeLive = canRefereeScore(m);
   const archive = isMatchArchive(m);
   const duelActive = isServeDuelActive(m);
   const hasOngoingSet = hasActiveLiveSet(m);
@@ -19056,7 +18969,6 @@ function renderMatchDetailPage(rawM) {
   const active = isMatchActive(m);
   const finished = m.status === 'finished' && !editing;
   const archive = isMatchArchive(m);
-  const live = isMatchLiveActive(m) && !editing;
   const editable = canEditMatch(m);
   const refereeLocked = isRefereeUiLocked(m);
   const refereeMode = isMatchRefereeMode(m);
@@ -19189,7 +19101,6 @@ function openMatch(id) {
     rosterRotationSourceMatchId = null;
   }
   openMatchId = id;
-  matchView = 'detail';
   matchInfoOpen = false;
   setPlayOpen = false;
   editSetN = null;
@@ -19229,7 +19140,6 @@ function resetMatchView() {
   clearServePickerTransition();
   servePickerMatchId = null;
   openMatchId = null;
-  matchView = 'detail';
   matchInfoOpen = false;
   setPlayOpen = false;
   editSetN = null;
@@ -19367,7 +19277,6 @@ function finalizeMatch(rawM, { deferNotify = false } = {}) {
     });
     openMatchId = m.id;
     currentTab = 'matches';
-    matchView = 'detail';
     matchInfoOpen = true;
   }
   if (!m.finishedAt) m.finishedAt = Date.now();
@@ -20563,7 +20472,6 @@ function updateNewTeamFormDOM() {
   const formEl = document.getElementById('new-team-form-body');
   if (formEl && newTeamDraft) {
     const guestSlot = newTeamDraft.guestSlot;
-    const openSlot = newTeamDraft.openPlayerPickerSlot;
     patchContent(formEl, renderNewTeamFormBody(newTeamDraft));
     const save = document.querySelector('.new-team-form__save');
     if (save) save.disabled = !!getDraftExistingTeam(newTeamDraft);
@@ -21947,15 +21855,18 @@ async function captureAppView() {
   }
 }
 
-function shotNavHeight() {
+/** Ile miejsca zabiera menu: na telefonie pasek na dole, na laptopie i w poziomie kolumna z lewej (v535: dawniej zrzut wychodził tam pusty). */
+function shotNavSpace() {
   const nav = document.querySelector('.bottom-nav');
-  if (!nav || nav.hidden || !nav.getClientRects().length || getComputedStyle(nav).display === 'none') return 0;
-  return Math.round(nav.getBoundingClientRect().height);
+  if (!nav || nav.hidden || !nav.getClientRects().length || getComputedStyle(nav).display === 'none') return { bottom: 0, left: 0 };
+  const r = nav.getBoundingClientRect();
+  return r.height > r.width ? { bottom: 0, left: r.left < 1 ? Math.round(r.width) : 0 } : { bottom: Math.round(r.height), left: 0 };
 }
 
 async function captureAppViewRaw(lib) {
-  const w = window.innerWidth;
-  const h = window.innerHeight - shotNavHeight() - shotTopHeight();
+  const nav = shotNavSpace();
+  const w = window.innerWidth - nav.left;
+  const h = window.innerHeight - nav.bottom - shotTopHeight();
   const y = window.scrollY || document.documentElement.scrollTop || 0;
   const bg = getComputedStyle(document.body).backgroundColor || '#0f1419';
   return lib.toBlob(document.body, {
@@ -21965,7 +21876,7 @@ async function captureAppViewRaw(lib) {
     backgroundColor: bg,
     cacheBust: false,
     imagePlaceholder: SHOT_BLANK,
-    style: { margin: '0', marginTop: `${-y / uiZoomNow}px`, height: `${document.documentElement.scrollHeight / uiZoomNow}px` },
+    style: { margin: '0', marginTop: `${-y / uiZoomNow}px`, marginLeft: `${-nav.left / uiZoomNow}px`, width: `${window.innerWidth / uiZoomNow}px`, height: `${document.documentElement.scrollHeight / uiZoomNow}px` },
     filter: node => !(node.dataset?.shotSkip || SHOT_SKIP_IDS.includes(node.id)
       || (node.classList && SHOT_SKIP_CLASSES.some(c => node.classList.contains(c)))),
   });
@@ -22104,7 +22015,7 @@ function showShotFloat(text, withView = true) {
 /** v395: błysk i miniatura lecąca do aparatu — tylko obszar nad dolnym menu (to, co trafia do zrzutu). */
 function playShotAnimation(blob) {
   sfx('shutter'); // v427: migawka
-  const bottom = shotNavHeight();
+  const { bottom } = shotNavSpace();
   const flash = document.createElement('div');
   flash.id = 'shot-flash';
   flash.className = 'shot-flash';
@@ -22593,7 +22504,6 @@ function healOrphanUiState() {
   if (setPlayOpen) {
     const active = isMatchActive(m);
     const archive = isMatchArchive(m);
-    const editable = canEditMatch(m);
     const willShowSetPlay = !setDetailN && !editSetN && !archive && active && !reopenMatchEdit;
     const willShowArchive = shouldShowArchiveSetOverlay(m);
     const willShowDetail = !!setDetailN && !editSetN;
@@ -23236,7 +23146,6 @@ function resetAllStatsData() {
     matchesRosterTab = 'matches';
   newTeamOpen = false;
   newTeamDraft = null;
-  matchView = 'detail';
   matchInfoOpen = false;
   setPlayOpen = false;
   editSetN = null;
@@ -26898,7 +26807,6 @@ setInterval(() => {
   if (needsPinSetup()) {
     if (firstRunAsked || profileOpen) return;
     firstRunAsked = true;
-    pinSetupOpen = true;
     profileOpen = true;
     render();
   } else if (!userSession.tourDoneAt && !profileOpen) startFirstTour();
@@ -26920,7 +26828,6 @@ async function confirmPinSetup() {
   }
   try {
     await setUserPin(pin);
-    pinSetupOpen = false;
     pinSetupChosen = false;
     saveState();
     sfx('lock');
@@ -26937,7 +26844,6 @@ async function confirmRemovePin() {
   try {
     await verifyPinRemovalIdentity();
     await clearUserPin();
-    pinSetupOpen = true;
     securityPinFlow = null;
     saveState({ immediatePush: true });
     showToast('PIN usunięty — ustaw nowy', 'success');
@@ -27728,7 +27634,6 @@ function renderAuthGateContent() {
 
 // ===== v354: zaproszenie krok po kroku (przeglądarka → instalacja → logowanie) =====
 const INVITE_SKIP_INSTALL_KEY = 'badminton-invite-skip-install';
-let inviteEmailOpen = false;
 let inviteInstalledHere = false;
 let invitePasteOpen = false;
 let invitePasteError = '';
@@ -28069,7 +27974,6 @@ function render() {
   }
 
   if (profileOpen) {
-    if (needsPinSetup()) pinSetupOpen = true;
     authWantsProfile = false;
     // v356: tło (synchronizacja) nie przebudowuje profilu, gdy nic się nie zmieniło — bez migania i utraty wpisanych pól
     const profileHtml = renderProfile();
@@ -28210,9 +28114,7 @@ profileBtn?.addEventListener('click', () => {
     return;
   }
   if (!userSession.loggedIn && profileOpen) return;
-  const opening = !profileOpen;
   profileOpen = !profileOpen;
-  if (opening) installHiddenThisProfileVisit = false;
   render();
 });
 
@@ -29010,7 +28912,6 @@ async function onContentClick(e) {
     if (!isSpectatorReadOnly()) return;
     const id = parseInt(e.target.closest('[data-action="open-match-player"]').dataset.playerId, 10);
     if (!isNaN(id)) {
-      spectatorReturnMatchId = openMatchId;
       openPlayerId = id;
       render();
     }
@@ -29268,13 +29169,6 @@ async function onContentClick(e) {
   if (e.target.closest('[data-action="open-plan-notification"]')) {
     const id = parseInt(e.target.closest('[data-action="open-plan-notification"]').dataset.notifId, 10);
     if (!isNaN(id) && !e.target.closest('#notif-center-root')) openPlanNotification(id);
-    return;
-  }
-
-  if (e.target.closest('[data-action="share-plan-invite"]')) {
-    const id = parseInt(e.target.closest('[data-action="share-plan-invite"]').dataset.sessionId, 10);
-    const session = getPlannedSession(id);
-    if (session) void shareTextInvite(buildPlanInvitePayload(session), { copiedToast: 'Skopiowano link do planowania' });
     return;
   }
 
@@ -29548,13 +29442,6 @@ async function onContentClick(e) {
 
   if (e.target.closest('[data-action="delete-player-biometric"]')) {
     executeDeletePlayer({ useBiometric: true });
-    return;
-  }
-
-  if (e.target.closest('[data-action="open-add-guest"]')) {
-    if (rejectSpectatorRosterEdit()) return;
-    addGuestOpen = true;
-    render();
     return;
   }
 
@@ -29900,27 +29787,14 @@ async function onContentClick(e) {
     const m = matches.find(x => x.id === openMatchId);
     const side = e.target.closest('[data-action="edit-match-team"]').dataset.side;
     if (!m || !side || !requireMatchTeamEdit(m, side)) return;
-    matchTeamSaveToRoster = false;
     matchTeamEditSide = side;
     render();
     return;
   }
 
   if (e.target.closest('[data-action="close-team-edit"]')) {
-    matchTeamSaveToRoster = false;
     matchTeamEditSide = null;
     render();
-    return;
-  }
-
-  if (e.target.closest('[data-action="toggle-save-match-team"]')) {
-    const cb = e.target.closest('[data-action="toggle-save-match-team"]');
-    if (!cb || cb.disabled) return;
-    if (cb.checked) {
-      matchTeamSaveToRoster = true;
-      cb.disabled = true;
-      cb.closest('.new-match__save-team')?.classList.add('new-match__save-team--locked');
-    }
     return;
   }
 
@@ -30060,7 +29934,6 @@ async function onContentClick(e) {
     if (!user) return;
     registerDeviceBiometric(user)
       .then(() => {
-        pinSetupOpen = false;
         pinSetupChosen = false;
         sfx('lock');
         showToast(`${BIOMETRIC_WORDS.title}: włączono`, 'success');
@@ -30174,21 +30047,6 @@ async function onContentClick(e) {
     setUserAvatar(null);
     saveState();
     render();
-    return;
-  }
-
-  if (e.target.closest('[data-action="toggle-notifications"]')) {
-    if (userSession.notifications) {
-      void disableAppNotifications().then(() => updateProfileNotificationsCardDOM());
-    } else if (isPushDeliveryOn()) {
-      void enableAppNotifications().then(ok => {
-        if (!ok) enableInAppNotificationsOnly();
-        updateProfileNotificationsCardDOM();
-      });
-    } else {
-      enableInAppNotificationsOnly();
-      updateProfileNotificationsCardDOM();
-    }
     return;
   }
 
@@ -30321,7 +30179,6 @@ async function onContentClick(e) {
 
   if (e.target.closest('[data-action="toggle-auth-password"]')) {
     profileAuthShowPassword = !profileAuthShowPassword;
-    const btn = e.target.closest('[data-action="toggle-auth-password"]');
     document.querySelectorAll('#auth-password, #recovery-password, #recovery-password-confirm').forEach(input => {
       input.type = profileAuthShowPassword ? 'text' : 'password';
     });
@@ -30362,14 +30219,6 @@ async function onContentClick(e) {
 
   if (e.target.closest('[data-action="onboard-skip-install"]')) {
     try { sessionStorage.setItem(INVITE_SKIP_INSTALL_KEY, '1'); } catch (_) {}
-    render();
-    return;
-  }
-
-  if (e.target.closest('[data-action="onboard-email"]')) {
-    inviteEmailOpen = true;
-    profileAuthError = '';
-    if (!getPendingGuestClaim()) profileAuthMode = 'login';
     render();
     return;
   }
@@ -30416,14 +30265,6 @@ async function onContentClick(e) {
   if (e.target.closest('[data-action="close-match"]')) {
     if (isRefereeUiLocked()) return;
     closeMatch();
-    return;
-  }
-
-  if (e.target.closest('[data-action="match-back"]')) {
-    setPlayOpen = false;
-    editSetN = null;
-    setDetailN = null;
-    render();
     return;
   }
 
@@ -30552,17 +30393,6 @@ async function onContentClick(e) {
       return;
     }
     deleteSetFromMatch(m, setN);
-    return;
-  }
-
-  if (e.target.closest('[data-action="edit-set"]')) {
-    const m = matches.find(x => x.id === openMatchId);
-    if (!m || !canEditSetScores(m)) return;
-    const btn = e.target.closest('[data-action="edit-set"]');
-    editSetN = parseInt(btn.dataset.setN, 10);
-    setDetailN = null;
-    setPlayOpen = true;
-    render();
     return;
   }
 
@@ -30873,35 +30703,6 @@ async function onContentClick(e) {
     return;
   }
 
-  if (e.target.closest('[data-action="confirm-guest"]')) {
-    const draft = getPlayerFormDraft();
-    if (!draft) return;
-    if (newTeamOpen) syncNewTeamDraftFromDom();
-    else syncActiveMatchDraftFromDom();
-    const slot = e.target.closest('[data-action="confirm-guest"]').dataset.guestSlot;
-    confirmGuestFromSlot(draft, slot);
-    const doublesDraft = getDoublesMatchDraft();
-    if (doublesDraft && !newTeamOpen) {
-      const side = draftSlotSide(slot);
-      if (side) syncDraftSideTeam(doublesDraft, side);
-    }
-    if (newTeamOpen) updateNewTeamFormDOM();
-    else refreshMatchFormPlayersDOM();
-    return;
-  }
-
-  if (e.target.closest('[data-action="open-guest-slot"]')) {
-    const draft = getPlayerFormDraft();
-    if (!draft) return;
-    const slot = e.target.closest('[data-action="open-guest-slot"]').dataset.slot;
-    draft.guestSlot = slot;
-    draft.guestName = '';
-    draft.guestError = '';
-    if (newTeamOpen) updateNewTeamFormDOM();
-    else refreshMatchFormPlayersDOM();
-    return;
-  }
-
   if (e.target.closest('[data-action="pick-existing-team"]')) {
     const draft = getDoublesMatchDraft();
     if (!draft) return;
@@ -30981,26 +30782,6 @@ async function onContentClick(e) {
     if (newTeamOpen) updateNewTeamFormDOM();
     else refreshMatchFormPlayersDOM();
     setTimeout(() => document.querySelector(`[data-new-match-guest-slot="${slot}"], [data-team-guest-slot="${slot}"]`)?.focus(), 0);
-    return;
-  }
-
-  if (e.target.closest('[data-action="toggle-team-picker"]')) {
-    const draft = getDoublesMatchDraft();
-    if (!draft) return;
-    const side = e.target.closest('[data-action="toggle-team-picker"]').dataset.side;
-    draft.openTeamPickerSide = draft.openTeamPickerSide === side ? null : side;
-    draft.openPlayerPickerSlot = null;
-    refreshMatchFormPlayersDOM();
-    return;
-  }
-
-  if (e.target.closest('[data-action="toggle-save-team"]')) {
-    const draft = getDoublesMatchDraft();
-    if (!draft) return;
-    const side = e.target.closest('[data-action="toggle-save-team"]').dataset.side;
-    const checked = e.target.checked;
-    if (side === 'A') { draft.saveTeamA = checked; draft.saveTeamTouchedA = true; }
-    else { draft.saveTeamB = checked; draft.saveTeamTouchedB = true; }
     return;
   }
 
@@ -31149,37 +30930,6 @@ async function onContentClick(e) {
   if (e.target.closest('[data-action="draw-doubles-lineup"]')) {
     syncActiveMatchDraftFromDom();
     runDoublesLineupDraw();
-    return;
-  }
-
-  if (e.target.closest('[data-action="set-team-mode"]')) {
-    syncActiveMatchDraftFromDom();
-    const draft = getDoublesMatchDraft();
-    if (!draft) return;
-    const btn = e.target.closest('[data-action="set-team-mode"]');
-    const side = btn.dataset.side;
-    const mode = btn.dataset.mode;
-    if (mode === 'existing' && !canPickExistingTeam(draft, side)) return;
-    if (side === 'A') {
-      draft.teamModeA = mode;
-      if (mode === 'create') {
-        draft.teamIdA = null;
-        draft.slots.a1 = null;
-        draft.slots.a2 = null;
-        draft.teamMetaA = { name: '', avatarUrl: null };
-      }
-    } else {
-      draft.teamModeB = mode;
-      if (mode === 'create') {
-        draft.teamIdB = null;
-        draft.slots.b1 = null;
-        draft.slots.b2 = null;
-        draft.teamMetaB = { name: '', avatarUrl: null };
-      }
-    }
-    draft.openTeamPickerSide = null;
-    draft.openPlayerPickerSlot = null;
-    refreshMatchFormPlayersDOM();
     return;
   }
 
@@ -31546,7 +31296,6 @@ content?.addEventListener('pointerdown', e => {
   if (setRow && openMatchId && !e.target.closest('.ctx-actions')) {
     const m = matches.find(x => x.id === openMatchId);
     const setN = parseInt(setRow.dataset.setN, 10);
-    const set = m?.sets?.find(s => s.n === setN);
     const canCtx = m && canEditSetScores(m);
     if (canCtx) {
       longPressTimer = setTimeout(() => {
@@ -31894,7 +31643,6 @@ async function bootstrap() {
           userSession.pinHash = pinHash;
           userSession.pinKey = pinKey;
           reconcilePinKey();
-          if (hasPin()) pinSetupOpen = false;
           saveState({ skipCloudPush: true });
         },
         restoreCloudProfileAvatar,
@@ -31933,6 +31681,7 @@ async function bootstrap() {
         onLeagueRestored: () => {
           showToast('Przywrócono ligę z pamięci urządzenia do chmury', 'success');
         },
+        isSignedInAs: user => userSession.loggedIn && userSession.playerId != null && getPlayer(userSession.playerId)?.authUserId === user.id && !authFormHandling,
         onAuthChange: (user, signedIn) => {
           if (signedIn && user) {
             if (passwordRecoveryOpen) return;
@@ -31942,7 +31691,6 @@ async function bootstrap() {
               render();
             }).finally(() => {
               reconcilePinKey(user.id);
-              if (hasPin()) pinSetupOpen = false;
               saveState();
               render();
             });
@@ -32022,7 +31770,6 @@ async function bootstrap() {
     resolvePendingWatchOnBoot();
     resolvePendingRefereeOnBoot();
     reconcileRefereeSession();
-    markRefereeSyncPending();
     const seriesMigrated = migrateYesterdayMatchesToSeries();
     saveState(seriesMigrated ? { immediatePush: true } : { skipCloudPush: matches.length === 0 });
     if (matches.length === 0) {
@@ -32065,10 +31812,8 @@ async function bootstrap() {
         const refereeTarget = getRefereeTargetMatchId();
         if (refereeTarget && !matches.find(x => x.id === refereeTarget)) {
           showToast('Nie udało się wczytać meczu sędziowanego — sprawdź połączenie', 'warn');
-          clearRefereeSyncPending();
         }
       } catch (_) {
-        clearRefereeSyncPending();
       }
       saveState();
       ensureLiveMatchTickers();

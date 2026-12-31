@@ -1190,12 +1190,6 @@ input, textarea, select, [contenteditable="true"],
 }
 
 /* v331: w zwykłej karcie znacznik w prawym górnym rogu, w linii daty — nie zasłania daty */
-.match-card--selectable:not(.match-card--compact) .match-card__select-mark {
-  top: 14px;
-  left: auto;
-  right: 14px;
-  transform: none;
-}
 
 .match-card--selected {
   border-color: rgba(61, 214, 140, 0.45);
@@ -2253,17 +2247,6 @@ input, textarea, select, [contenteditable="true"],
   margin-bottom: 24px;
 }
 
-.profile-auth {
-  text-align: left;
-  padding: 32px 20px 40px;
-}
-
-.profile-auth .profile-panel__login-icon,
-.profile-auth h2,
-.profile-auth > p {
-  text-align: center;
-}
-
 .profile-auth__hint {
   font-size: 0.78rem !important;
   line-height: 1.45;
@@ -2351,10 +2334,6 @@ input, textarea, select, [contenteditable="true"],
   display: block;
   width: min(168px, calc(44vw / var(--z, 1)));
   height: auto;
-}
-
-.welcome-screen__logo {
-  flex-shrink: 0;
 }
 
 .welcome-screen__title {
@@ -3997,21 +3976,6 @@ input, textarea, select, [contenteditable="true"],
   margin-top: 8px;
 }
 
-.player-pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 0.78rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-
 .new-match__team-avatar-btn {
   width: 40px;
   height: 40px;
@@ -4793,11 +4757,6 @@ input, textarea, select, [contenteditable="true"],
 }
 .match-timeline__swatch--play { background: var(--accent); }
 .match-timeline__swatch--rest { background: var(--break); }
-
-@keyframes sheetUp {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
-}
 
 .match-detail__hero {
   padding: 8px 0 4px;
@@ -6946,11 +6905,6 @@ input, textarea, select, [contenteditable="true"],
   padding: 1px 6px;
   color: rgba(255, 255, 255, 0.45);
   background: rgba(255, 255, 255, 0.05);
-}
-
-.player-card--guest {
-  opacity: 0.85;
-  border-style: dashed;
 }
 
 .player-card__badge {
@@ -9542,8 +9496,6 @@ button { font-family: inherit; }
 .shot-gallery__back { padding: 8px 4px; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 .shot-gallery__img { width: 100%; max-height: calc(70vh / var(--z, 1)); object-fit: contain; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); }
 .shot-gallery__name { margin: 0; font-size: 0.74rem; color: var(--text-muted); text-align: center; word-break: break-all; }
-.shot-gallery__actions { display: flex; gap: 8px; }
-.shot-gallery__actions .btn { flex: 1; }
 
 /* v389: komunikat o zrzucie na dole, nad menu (u góry zasłaniała go ikona pobierania), prostokątny */
 .shot-float { top: auto; bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0) + 12px); width: calc(calc(100vw / var(--z, 1)) - 32px); max-width: 420px; justify-content: space-between; border-radius: 14px; padding: 12px 12px 12px 16px; transform: translate(-50%, 12px); }
@@ -10131,7 +10083,6 @@ body.admin-on .profile-panel .profile-avatar-stack .avatar-lg { border-color: va
 @keyframes place-red { 0%, 80% { color: var(--danger, #f87171); } }
 @keyframes place-shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-3px); } 40%, 80% { transform: translateX(3px); } }
 @keyframes place-scan { 0%, 100% { transform: scale(1) rotate(0); opacity: 1; } 50% { transform: scale(.78) rotate(90deg); opacity: .55; } }
-@keyframes place-drop { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-5px); } }
 .pick-dialog--places .pick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pick-dialog--places .pick-tile { min-height: 92px; justify-content: center; padding: 10px 8px; }
 .pick-dialog--places .pick-tile__name { font-size: .8rem; }
@@ -10409,7 +10360,7 @@ html.land {
 .land .matches-page:not(.matches-page--form-open) > .matches-page__main { display: contents; }
 .land .matches-page__main > * { grid-column: 1 / -1; min-width: 0; }
 .land .matches-page__main > .matches-page__toolbar { grid-column: 2; grid-row: 1; margin: 0; }
-.land .matches-page__toolbar:has(.match-filters--open), .land .matches-page__toolbar:has(.match-filters:not([hidden]) .match-filters__row) { min-width: 0; }
+.land .matches-page__toolbar:has(.match-filters--open) { min-width: 0; }
 .land .match-day__body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
 .land .match-day__body > :only-child { grid-column: 1 / -1; }
 .land .plan-list{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
@@ -10856,8 +10807,6 @@ html.screen .court-alarm { zoom: 1.25; }
 html.screen--gone .screen-tap { display: none !important; }
 
 /* v471: na drugim ekranie: pierwszy set i wybór serwisu są na telefonie */
-@keyframes screen-serve-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .screen-serve, .screen-serve__panel svg { animation: none; } }
 
 /* v456: zmiana składów zaczyna od propozycji */
 .present-picker__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 46px; margin: 0 0 14px; padding: 8px 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-elevated); color: var(--text-secondary); font: inherit; font-size: .92rem; cursor: pointer; }
@@ -11378,10 +11327,9 @@ html.screen .match-page__aside .set-list:has(.set-row:nth-child(4)) .set-row { f
 html.screen .match-page__aside .set-list:has(.set-row:nth-child(4)) .set-row__center { display: flex; }
 @media (orientation: portrait) { html.screen .match-page__aside .set-list:has(.set-row:nth-child(4)) { flex: none; } }
 /* v488: czekanie na telefon i start seta bez ostrych przeskoków */
-@keyframes screen-serve-swap { from { opacity: 0; transform: translateY(8px); } }
 html.screen--enter .set-live { animation: screen-set-grow .75s cubic-bezier(.2, .8, .25, 1); transform-origin: 50% 50%; }
 @keyframes screen-set-grow { from { opacity: 0; transform: scale(.72); } 45% { opacity: 1; } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { html.screen--enter .set-live, .screen-serve__swap { animation: none; } }
+@media (prefers-reduced-motion: reduce) { html.screen--enter .set-live { animation: none; } }
 html.screen .set-detail-glass .set-detail__meta { display: flex; align-items: baseline; justify-content: center; gap: .6em; padding: 0; border: 0; }
 html.screen .set-detail-glass .set-detail__bars .info-stat__label { flex: 1 1 auto; max-width: none; font-size: .82em; letter-spacing: .02em; text-transform: none; white-space: nowrap; color: var(--text-secondary); }
 html.screen .set-detail-glass .set-detail__bars .info-stat__val { font-size: 1.55em; font-weight: 700; line-height: 1.1; }
@@ -11616,7 +11564,6 @@ html.screen .match-hero__warm strong { font-size: clamp(1.2rem, calc(6vmin / var
 @media (min-width: 1700px) { .fan-who__in { zoom: 2; } }
 
 /* v498: mecz na telewizorze kibica */
-.match-invite-row--tv { flex-wrap: wrap; }
 .match-invite-row--three > .match-invite-row__btn:nth-child(3) { flex-basis: 100%; }
 .match-invite-row > .match-invite-row__btn--tv { flex: 1 0 100%; max-width: none; min-height: 40px; padding: 6px 10px; border-color: transparent; background: none; color: var(--text-secondary); box-shadow: none; }
 .match-invite-row__btn--tv svg { flex: none; width: 20px; height: 20px; }
@@ -11643,11 +11590,6 @@ html.screen .match-hero__warm strong { font-size: clamp(1.2rem, calc(6vmin / var
 .set-play__side--forced::after { content: ''; position: absolute; z-index: 3; inset: -1px; border: 3px solid var(--accent); border-radius: inherit; box-shadow: 0 0 22px rgba(61, 214, 140, .65), inset 0 0 22px rgba(61, 214, 140, .3); pointer-events: none; animation: serve-forced 1.3s ease-out forwards; }
 @keyframes serve-forced { 0% { opacity: 0; } 12%, 55% { opacity: 1; } 100% { opacity: 0; } }
 .set-play__side { user-select: none; -webkit-user-select: none; touch-action: manipulation; }
-.admin-test--serve { flex-wrap: wrap; }
-.admin-test--serve .ui-switch--on { border-color: var(--admin); background: var(--admin-bg); } .admin-test--serve .ui-switch--on .ui-switch__knob { background: var(--admin); }
-.admin-test--serve { gap: 10px 5px; padding: 12px; }
-.admin-test--serve .admin-test__text strong { font-size: .86rem; letter-spacing: -.01em; }
-@keyframes serve-hold { 0% { opacity: 0; background-size: 100% 0; } 6% { opacity: 1; } 100% { opacity: 1; background-size: 100% 100%; } }
 /* v504: pod formularzami (skład, nowy mecz, plan) nie prześwituje ekran, na którym zostały otwarte — wcześniej jego guziki wystawały nad dolnym menu */
 html:not(.land):not(.screen) .new-match-layer { background: var(--bg-base); }
 html:not(.land):not(.screen) .new-match-layer .rotation-bar { margin-bottom: -10px; }
