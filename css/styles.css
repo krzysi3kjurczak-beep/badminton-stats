@@ -12091,3 +12091,25 @@ html.screen .match-page__aside .screen-end--plan .btn--plan { font-size: clamp(.
 .season-hint { padding: 28px 16px; text-align: center; }
 .season-hint p { margin: 0 0 14px; color: var(--text-secondary); }
 .season-hint .btn { width: auto; min-width: 200px; }
+
+/* v536: wpis w archiwum otwiera to, dokąd prowadził, i da się go przywrócić */
+.notif-center__item--kept { align-items: flex-start; }
+.notif-arch__open { display: flex; align-items: center; gap: 8px; }
+.notif-arch__open[role="button"] { cursor: pointer; }
+.notif-arch__open[role="button"]:active { opacity: 0.7; }
+.notif-arch__go { flex-shrink: 0; margin: 0 8px 0 auto; color: var(--text-muted); }
+.notif-arch__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.notif-arch__back { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px 0 0; border: 0; background: none; color: var(--accent); font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+
+/* v536: porównanie z poprzednim miesiącem albo rokiem */
+.month-card__cmp { margin-bottom: 12px; padding: 12px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg-elevated); }
+.month-card__cmp--first { font-size: 0.8rem; line-height: 1.45; color: var(--text-secondary); }
+.month-card__cmp-row { display: grid; grid-template-columns: minmax(0, 1fr) 52px 52px 58px; align-items: baseline; gap: 4px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 0.82rem; }
+.month-card__cmp-row span { text-align: left; color: var(--text-secondary); }
+.month-card__cmp-row b { text-align: right; font-weight: 500; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.month-card__cmp-row b + b { font-weight: 800; color: var(--text-primary); }
+.month-card__cmp-row em { text-align: right; font-style: normal; font-weight: 700; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.month-card__cmp-row--head { border-top: 0; padding-top: 0; }
+.month-card__cmp-row--head b, .month-card__cmp-row--head b + b, .month-card__cmp-row--head em { font-size: 0.72rem; font-weight: 600; color: var(--text-muted); }
+.month-card__cmp-row em.month-card__cmp-up { color: var(--accent); }
+.month-card__cmp-row em.month-card__cmp-down { color: #f87171; }

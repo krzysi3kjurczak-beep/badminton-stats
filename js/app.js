@@ -1922,7 +1922,7 @@ function mergePlanNotifications(local, remote) {
     map.set(n.id, merged);
   });
   const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  return [...map.values()].filter(n => (n.createdAt || 0) > cutoff).slice(-200);
+  return [...map.values()].filter(n => Math.max(n.createdAt || 0, n.restoredAt || 0) > cutoff).slice(-200); // v536: przywrócone z archiwum zostaje 30 dni od przywrócenia
 }
 
 /** v362: e-mail konta nie trafia do wspólnych danych ligi (czytelnych także bez logowania). */
@@ -5452,6 +5452,8 @@ function getMatchResultLine(n) {
 
 /** v531: w trybie testowym bliscy dostają powiadomienia, ale wyraźnie oznaczone jako próba. */
 function getPlanNotificationCopy(n) {
+  // v536: przywrócone z archiwum, gdy danych do ułożenia tekstu już nie ma — pokazujemy tekst zapisany w archiwum
+  if (n.meta?.saved) return { title: n.meta.saved.title, body: n.meta.saved.body, bannerHtml: escAttr(n.meta.saved.body) };
   const c = buildPlanNotificationCopy(n);
   if (!isTestMode() || !/^personal_(start|done|more|set)/.test(n.type) || !((n.createdAt || 0) >= testMode.startedAt)) return c;
   return { ...c, title: `🧪 Test: ${c.title}`, body: `To tylko próba aplikacji. ${c.body}`, bannerHtml: `To tylko próba aplikacji. ${c.bannerHtml || escAttr(c.body)}` };
@@ -6037,6 +6039,71 @@ function writeNotifArch(a) {
 
 const getArchivedNotifs = () => readNotifArch().items.filter(x => !x.gone).sort((a, b) => b.at - a.at);
 
+/** v536: dane potrzebne, żeby z archiwum otworzyć to samo miejsce albo przywrócić wiadomość. Baza przyjmuje do 3000 bajtów na wpis. */
+function setArchSource(item, n) {
+  const { id: _id, playerId: _p, deletedAt: _d, readAt: _r, unreadAt: _u, pushPending: _pp, pushRelayedAt: _pr, restoredAt: _ra, ...rest } = n;
+  const src = Object.fromEntries(Object.entries(rest).filter(([, v]) => v != null));
+  const fits = () => new Blob([JSON.stringify(item)]).size <= 2800;
+  item.n = src;
+  if (!fits() && src.meta) { const { text: _t, saved: _s, ...meta } = src.meta; item.n = { ...src, meta }; item.lite = 1; }
+  if (!fits()) { item.n = { ...src, meta: keptNotifMeta(src) }; item.lite = 1; }
+}
+
+/** Wpisy schowane przed v536 mają sam tekst; dopóki w danych ligi jest znacznik usunięcia (30 dni), da się odtworzyć, dokąd prowadziły. */
+function fillOldArchItems() {
+  const a = readNotifArch();
+  let changed = false;
+  a.items.forEach(x => {
+    if (x.n || x.gone) return;
+    const src = planNotifications.find(n => String(n.id) === x.id && n.type === x.type && planPlayerIdEq(n.playerId, userSession.playerId));
+    if (!src) return;
+    setArchSource(x, src);
+    x.lite = 1;
+    x.dirty = true;
+    changed = true;
+  });
+  if (changed) writeNotifArch(a);
+}
+
+/** Powiadomienie odtworzone z wpisu w archiwum. */
+function archToNotif(x) {
+  const n = { ...(x.n || {}), type: x.type, playerId: userSession.playerId, createdAt: x.n?.createdAt || x.at, meta: { ...(x.n?.meta || {}) } };
+  if (['bug_report', 'bug_reply', 'admin_message', 'guest_reply'].includes(n.type) && !n.meta.text) n.meta.text = x.text;
+  return n;
+}
+
+/** Czy wpis dokądś prowadzi (pytania o bliskich działają dopiero po przywróceniu, bo guziki są w centrum). */
+function archLeads(x) {
+  if (['bug_report', 'bug_reply', 'admin_message', 'guest_reply'].includes(x.type)) return true;
+  if (!x.n || ['personal_kin_ask', 'personal_kin_added', 'league_invite'].includes(x.type)) return false;
+  if (SUMMARY_NOTIF_TYPES.includes(x.type)) return !!(x.n.meta?.month || x.n.meta?.year);
+  if (x.type === 'guest_request') return x.n.meta?.guestId != null;
+  return ['achievement', 'personal_achievement', 'rank_up'].includes(x.type) || x.n.matchId != null || x.n.sessionId != null || x.n.token != null;
+}
+
+function openArchivedNotif(id) {
+  const x = readNotifArch().items.find(i => i.id === String(id) && !i.gone);
+  if (!x || !archLeads(x)) return;
+  notifArchiveOpen = false;
+  openPlanNotification(null, archToNotif(x));
+}
+
+/** Wraca do centrum jako przeczytane, z dawną datą, bez dźwięku i bez powiadomienia na telefon. Nowy numer, bo stary ma znacznik usunięcia. */
+function restoreArchivedNotif(id) {
+  if (testMode) { showToast('W teście archiwum jest wyłączone', 'info'); return false; }
+  const x = readNotifArch().items.find(i => i.id === String(id) && !i.gone);
+  if (!x || userSession.playerId == null) return false;
+  const now = Date.now();
+  const n = { ...archToNotif(x), id: nextPlanNotificationId(), readAt: now, restoredAt: now };
+  if (x.lite || !x.n) n.meta.saved = { title: x.title, body: x.text };
+  if (x.re && !n.reaction && !n.heartAt) { n.reaction = x.re; n.reactedAt = n.createdAt; }
+  if (n.type === 'bug_report' && !n.bugDoneAt) n.bugDoneAt = now; // w panelu zgłoszeń jest już pierwszy egzemplarz
+  planNotifications.push(n);
+  saveState({ immediatePush: true });
+  removeArchivedNotif(id);
+  return true;
+}
+
 function archivePlanNotifications(ids) {
   if (testMode) { showToast('W teście archiwum jest wyłączone', 'info'); return false; }
   const set = new Set(ids.map(Number));
@@ -6046,6 +6113,7 @@ function archivePlanNotifications(ids) {
   list.forEach(n => {
     const copy = getPlanNotificationCopy(n);
     const item = { id: String(n.id), type: n.type, title: String(copy.title || '').slice(0, 200), text: String(copy.body || '').slice(0, 1200), at: n.createdAt || Date.now(), re: getNotifReaction(n) || undefined, dirty: true };
+    setArchSource(item, n);
     a.items = a.items.filter(x => x.id !== item.id).concat(item);
   });
   if (!writeNotifArch(a)) { showToast('Nie udało się schować, brak miejsca w telefonie', 'error'); return false; } // dopiero zapisane znika z centrum
@@ -6058,7 +6126,7 @@ function removeArchivedNotif(id) {
   const a = readNotifArch();
   const it = a.items.find(x => x.id === String(id));
   if (!it) return;
-  Object.assign(it, { gone: true, dirty: true, title: '', text: '' });
+  Object.assign(it, { gone: true, dirty: true, title: '', text: '', n: undefined });
   writeNotifArch(a);
   void syncNotifArchive(false);
 }
@@ -6091,6 +6159,7 @@ async function syncNotifArchive(pull) {
       });
       a.items = [...map.values()];
       writeNotifArch(a);
+      if (rows.length) fillOldArchItems();
       if (rows.length && notifArchiveOpen) refreshNotifCenterUi();
     }
   } catch (err) { console.warn('archiwum powiadomień', err?.message || err); } finally { notifArchBusy = false; }
@@ -6108,6 +6177,7 @@ function openNotifArchive() {
   notifCenterOpen = true;
   notifArchiveOpen = true;
   notifArchAskId = null;
+  fillOldArchItems();
   exitNotifListSelectMode();
   refreshNotifCenterUi();
   void syncNotifArchive(true);
@@ -6124,17 +6194,28 @@ function renderNotifArchivePanel() {
         <h2 class="notif-center-panel__title">Archiwum powiadomień</h2>
         <div class="notif-center-panel__actions"><button type="button" class="icon-btn" data-action="close-notif-center" aria-label="Zamknij"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       </div>
-      <div class="notif-center-panel__list">${items.length ? items.map(n => `<div class="notif-center__item notif-center__item--kept${notifItemTone(n)}">
+      <div class="notif-center-panel__list">${items.length ? items.map(n => {
+        const leads = archLeads(n);
+        return `<div class="notif-center__item notif-center__item--kept${notifItemTone(n)}">
         <span class="notif-center__item-icon notif-center__item-icon--${escAttr(n.type)}">${getPlanNotificationIcon(n.type)}</span>
-        <span class="notif-center__item-body">
-          <span class="notif-center__item-title">${escAttr(n.title)}</span>
-          <span class="notif-center__item-text">${escAttr(n.text)}</span>
-          <span class="notif-center__item-time">${formatNotifFullDate(n.at)}${n.re && PERSONAL_REACTIONS[n.re] ? ` · Twoja reakcja: ${PERSONAL_REACTIONS[n.re].emoji || '❤️'}` : ''}</span>
-        </span>
-        ${notifArchAskId === n.id
-          ? `<button type="button" class="notif-arch__sure" data-action="notif-arch-remove" data-arch-id="${escAttr(n.id)}">Usuń na zawsze</button>`
-          : `<button type="button" class="notif-arch__del" data-action="notif-arch-ask" data-arch-id="${escAttr(n.id)}" aria-label="Usuń z archiwum">${TRASH_ICON}</button>`}
-      </div>`).join('') : '<p class="match-detail__empty notif-center__empty">Archiwum jest puste. W centrum powiadomień przesuń wiadomość w lewo albo przytrzymaj ją, zaznacz i wybierz „Archiwum”.</p>'}</div>
+        <div class="notif-center__item-body">
+          <div class="notif-arch__open"${leads ? ` role="button" tabindex="0" data-action="notif-arch-open" data-arch-id="${escAttr(n.id)}"` : ''}>
+            <span class="notif-center__item-body">
+              <span class="notif-center__item-title">${escAttr(n.title)}</span>
+              <span class="notif-center__item-text">${escAttr(n.text)}</span>
+              <span class="notif-center__item-time">${formatNotifFullDate(n.at)}${n.re && PERSONAL_REACTIONS[n.re] ? ` · Twoja reakcja: ${PERSONAL_REACTIONS[n.re].emoji || '❤️'}` : ''}</span>
+            </span>
+            ${leads ? '<svg class="notif-arch__go" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>' : ''}
+          </div>
+          <div class="notif-arch__row">
+            <button type="button" class="notif-arch__back" data-action="notif-arch-restore" data-arch-id="${escAttr(n.id)}">${LIVE_UNDO_ICON}Przywróć</button>
+            ${notifArchAskId === n.id
+              ? `<button type="button" class="notif-arch__sure" data-action="notif-arch-remove" data-arch-id="${escAttr(n.id)}">Usuń na zawsze</button>`
+              : `<button type="button" class="notif-arch__del" data-action="notif-arch-ask" data-arch-id="${escAttr(n.id)}" aria-label="Usuń z archiwum">${TRASH_ICON}</button>`}
+          </div>
+        </div>
+      </div>`;
+      }).join('') : '<p class="match-detail__empty notif-center__empty">Archiwum jest puste. W centrum powiadomień przesuń wiadomość w lewo albo przytrzymaj ją, zaznacz i wybierz „Archiwum”.</p>'}</div>
     </div>`;
 }
 
@@ -6153,6 +6234,7 @@ function renderNotifArchivePanel() {
     }
     under.style.top = `${el.offsetTop}px`;
     under.style.height = `${el.offsetHeight}px`;
+    under.style.opacity = Math.max(0, Math.min(1, (Math.abs(dx) - 16) / 50)); // v536: przy cofaniu palca ikona gaśnie razem z ruchem
     under.className = `notif-swipe ${dx < 0 ? 'notif-swipe--keep' : 'notif-swipe--del'}${Math.abs(dx) >= SWIPE_DELETE_PX ? ' notif-swipe--ready' : ''}`;
   };
   const reset = el => {
@@ -6432,6 +6514,15 @@ function handleNotifUiClick(e) {
     if (remove) showToast('Usunięto z archiwum', 'success');
     return;
   }
+  const archGo = e.target.closest('[data-action="notif-arch-open"], [data-action="notif-arch-restore"]');
+  if (archGo) {
+    if (archGo.dataset.action === 'notif-arch-open') { openArchivedNotif(archGo.dataset.archId); return; }
+    const back = restoreArchivedNotif(archGo.dataset.archId);
+    notifArchAskId = null;
+    refreshNotifCenterUi();
+    if (back) showToast('Wróciło do centrum powiadomień', 'success');
+    return;
+  }
   if (e.target.closest('[data-action="notif-list-select-archive"]')) {
     const n = notifListSelectedIds.size;
     if (n && archivePlanNotifications([...notifListSelectedIds])) showToast(`W archiwum: ${n} ${plCountLabel(n, { one: 'powiadomienie', few: 'powiadomienia', many: 'powiadomień' })}`, 'success');
@@ -6657,8 +6748,8 @@ function focusNotifTarget({ sel, achId }) {
   setTimeout(() => el.classList.remove('notif-focus'), 3200);
 }
 
-function openPlanNotification(notifId) {
-  const n = planNotifications.find(x => Number(x.id) === Number(notifId));
+function openPlanNotification(notifId, archived = null) {
+  const n = archived || planNotifications.find(x => Number(x.id) === Number(notifId));
   if (!n || n.deletedAt) return false;
   // v433: pytanie o bliską osobę — zostajemy w centrum, tam są guziki
   if (n.type === 'personal_kin_ask' || n.type === 'personal_kin_added') return openNotifCenterAt(n.id);
@@ -13111,6 +13202,65 @@ function renderYearRanks(s) {
         <div class="month-card__verdict"><span aria-hidden="true">${v.icon}</span><div><strong>${escAttr(v.title)}</strong><p>${escAttr(v.text)}</p></div></div>`;
 }
 
+/** v536: poprzedni miesiąc albo rok, w którym ten zawodnik grał. `period` = 'RRRR-MM' albo 'RRRR'. */
+function previousPlayedPeriod(pid, period) {
+  return countedMatches()
+    .filter(m => m.status === 'finished' && !isNoWinnerMatch(m) && playerSideInMatch(pid, m))
+    .map(m => String(m.date || '').slice(0, period.length))
+    .filter(k => k.length === period.length && k < period)
+    .sort().pop() || null;
+}
+
+/** v536: tabelka „ten okres a poprzedni”. Zielone i czerwone tylko tam, gdzie więcej znaczy lepiej. */
+function renderSummaryCompare(s, yearly) {
+  const pid = Number(s.playerId);
+  if (s.playerId == null || !Number.isFinite(pid)) return '';
+  const period = String(yearly ? s.year : s.month);
+  const prevKey = previousPlayedPeriod(pid, period);
+  if (!prevKey) {
+    return `<div class="month-card__cmp month-card__cmp--first">${yearly
+      ? `To Twój pierwszy rok w aplikacji. W następnym podsumowaniu zobaczysz porównanie z rokiem ${escAttr(period)}.`
+      : 'To Twój pierwszy miesiąc w aplikacji. W następnym podsumowaniu zobaczysz porównanie z tym.'}</div>`;
+  }
+  const p = computeMonthSummary(pid, prevKey);
+  if (!p) return '';
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+  const rows = [
+    ['Mecze', p.played, s.played],
+    ['Wygrane mecze', pct(p.won, p.played), pct(s.won, s.played), { unit: '%', rate: true }],
+    ['Wygrane sety', pct(p.setsW, p.setsW + p.setsL), pct(s.setsW, s.setsW + s.setsL), { unit: '%', rate: true }],
+    ['Zdobyte punkty', p.points, s.points],
+    ['Najlepsza seria', p.streak, s.streak, { rate: true }],
+    ['Dni gry', p.days, s.days],
+  ];
+  if (yearly) {
+    let before = {};
+    try { before = computeYearRanks(pid, prevKey).ranks; } catch (_) {}
+    [['combined', 'Ranking łączny'], ['singles', 'Ranking singla'], ['doubles', 'Ranking debla']].forEach(([k, label]) => {
+      if (before[k] && s.ranks?.[k]) rows.push([label, before[k].r, s.ranks[k].r, { unit: '.', rate: true, place: true }]);
+    });
+  }
+  const sameYear = prevKey.slice(0, 4) === period.slice(0, 4);
+  const head = k => {
+    if (yearly) return k;
+    const d = new Date(`${k}-15T12:00:00`);
+    return `${d.toLocaleDateString('pl-PL', { month: 'short' }).replace('.', '')}${sameYear ? '' : ` ${k.slice(0, 4)}`}`;
+  };
+  const change = (a, b, { rate, place } = {}) => {
+    if (a == null || b == null) return '<em>—</em>';
+    const d = place ? a - b : b - a;
+    if (!d) return '<em aria-label="bez zmian">=</em>';
+    return `<em class="${rate ? (d > 0 ? 'month-card__cmp-up' : 'month-card__cmp-down') : ''}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}</em>`;
+  };
+  const cell = (v, unit = '') => (v == null ? '—' : `${v}${unit}`);
+  return `
+        <div class="month-card__cmp">
+          <p class="month-card__ranks-title">Porównanie: ${yearly ? `rok ${escAttr(prevKey)} i ${escAttr(period)}` : `${escAttr(monthSummaryName(prevKey))} i ${escAttr(monthSummaryName(period))}`}</p>
+          <div class="month-card__cmp-row month-card__cmp-row--head"><span></span><b>${escAttr(head(prevKey))}</b><b>${escAttr(head(period))}</b><em>zmiana</em></div>
+          ${rows.map(([label, a, b, o = {}]) => `<div class="month-card__cmp-row"><span>${label}</span><b>${cell(a, o.unit)}</b><b>${cell(b, o.unit)}</b>${change(a, b, o)}</div>`).join('')}
+        </div>`;
+}
+
 function renderStatsMonthSummary(s) {
   const yearly = !!s.year && !s.month;
   // v533: liczone przy otwarciu, więc wchodzą też mecze rozegrane po wysłaniu (20:00 ostatniego dnia) i późniejsze poprawki wyników
@@ -13148,6 +13298,7 @@ function renderStatsMonthSummary(s) {
           ${tile(s.streak, 'najlepsza seria', s.streak >= 3)}
           ${tile(s.days, plCountLabel(s.days, { one: 'dzień gry', few: 'dni gry', many: 'dni gry' }))}
         </div>
+        ${renderSummaryCompare(s, yearly)}
         ${yearly && s.bestMonth ? `<div class="month-card__person"><span><small>Najlepszy miesiąc</small>${escAttr(monthSummaryName(s.bestMonth))} <em>· ${s.bestMonthW} ${plCountLabel(s.bestMonthW, { one: 'wygrana', few: 'wygrane', many: 'wygranych' })} w ${s.bestMonthN} ${plCountLabel(s.bestMonthN, { one: 'meczu', few: 'meczach', many: 'meczach' })}</em></span></div>` : ''}
         ${person(s.partnerId, s.partnerN, 'Najczęściej w parze')}
         ${person(s.rivalId, s.rivalN, 'Najczęstszy rywal')}
@@ -16205,6 +16356,35 @@ function patchContent(el, html) {
 /** v445: ten sam ekran po zmianie danych dostaje tylko różnice; inny ekran rysuje się od zera. */
 let paintedScreen = '';
 let paintedFirst = null;
+/* v536: aplikacja zostawiona w tle dniami trzymała starą wersję, aż ktoś ją zamknął. Po powrocie (po co najmniej 10 min przerwy)
+   sprawdzamy numer i odświeżamy od razu, ale nie w trakcie meczu, przy otwartym oknie, w teście ani po pierwszym dotknięciu. */
+let hiddenSince = 0;
+const OUTDATED_TRY_KEY = 'badminton-update-try';
+function canRefreshQuietly() {
+  return document.visibilityState === 'visible' && !testMode && !newMatchOpen && !setPlayOpen && !openMatchId && !notifCenterOpen
+    && !isRefereeLinkSession() && !isSpectatorReadOnly() && !window.BadmintonScreen?.active()
+    && !matches.some(m => m.status === 'active' && Date.now() - (m.updatedAt || m.createdAt || 0) < 6 * 3600000)
+    && ![...document.querySelectorAll('input:not([type="hidden"]), textarea')].some(x => x.offsetParent && (x === document.activeElement || (x.value && x.type !== 'checkbox' && x.type !== 'radio' && x.type !== 'search')));
+}
+async function refreshIfOutdated() {
+  if (document.visibilityState !== 'visible') { hiddenSince = Date.now(); return; }
+  if (!hiddenSince || Date.now() - hiddenSince < 10 * 60000 || !navigator.onLine || !canRefreshQuietly()) return;
+  hiddenSince = 0;
+  let touched = false;
+  const touch = () => { touched = true; };
+  document.addEventListener('pointerdown', touch, { capture: true, once: true });
+  try {
+    const have = Number(document.querySelector('script[src*="js/app.js?v="]')?.src.split('?v=')[1]);
+    const text = await (await fetch(`sw.js?x=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) })).text();
+    const live = Number(text.match(/badminton-stats-v(\d+)/)?.[1]);
+    if (!have || !(live > have) || touched || !canRefreshQuietly()) return;
+    const tried = JSON.parse(localStorage.getItem(OUTDATED_TRY_KEY) || 'null');
+    if (tried?.v === live && Date.now() - tried.at < 30 * 60000) return; // serwer jeszcze podaje starą stronę
+    localStorage.setItem(OUTDATED_TRY_KEY, JSON.stringify({ v: live, at: Date.now() }));
+    location.reload();
+  } catch (_) { /* bez sieci: następnym razem */ } finally { document.removeEventListener('pointerdown', touch, { capture: true }); }
+}
+
 function getScreenKey() {
   return JSON.stringify([profileOpen, adminArchiveOpen, adminBugsOpen, adminSub, currentTab,
     currentTab === 'stats' ? [statsSubView, h2hEntityView] : currentTab === 'matches' ? matchesRosterTab : playersRosterTab,
@@ -31784,6 +31964,7 @@ async function bootstrap() {
       if (typeof BadmintonCloud === 'undefined') return;
       void BadmintonCloud.catchUp?.();
     });
+    document.addEventListener('visibilitychange', () => { void refreshIfOutdated(); });
     window.addEventListener('online', () => {
       if (typeof BadmintonCloud === 'undefined') return;
       void BadmintonCloud.catchUp?.();
