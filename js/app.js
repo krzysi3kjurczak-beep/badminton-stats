@@ -6754,6 +6754,7 @@ function openPlanNotification(notifId, archived = null) {
   // v433: pytanie o bliską osobę — zostajemy w centrum, tam są guziki
   if (n.type === 'personal_kin_ask' || n.type === 'personal_kin_added') return openNotifCenterAt(n.id);
   if (!isNotifRead(n)) n.readAt = Date.now();
+  let openStory = 0;
   notifCenterOpen = false;
   profileOpen = false;
   setPlayOpen = false;
@@ -6816,6 +6817,7 @@ function openPlanNotification(notifId, archived = null) {
     if (statsSubView === 'h2h') resetH2HView();
     statsSubView = 'month';
     monthSummaryMeta = { ...(n.meta || {}), playerId: Number(n.playerId) };
+    if (n.type === 'yearly_summary') openStory = Number(n.meta?.year) || 0; // v537: opowieść na wierzchu, pod nią tabela
   } else if (n.type === 'rank_up') {
     currentTab = 'players';
     openMatchId = null;
@@ -6847,6 +6849,7 @@ function openPlanNotification(notifId, archived = null) {
   }
   saveState();
   render();
+  if (openStory) window.BadmintonStory?.open(openStory, Number(n.playerId));
   if (pendingNotifScroll) {
     const target = pendingNotifScroll;
     pendingNotifScroll = null;
@@ -13289,6 +13292,7 @@ function renderStatsMonthSummary(s) {
           <span class="month-card__big">${s.won}<small>:${s.lost}</small></span>
           <span class="month-card__hero-label">bilans meczów${s.draw ? ` · remisy: ${s.draw}` : ''}</span>
         </div>
+        ${yearly && window.BadmintonStory && planPlayerIdEq(s.playerId, userSession.playerId) ? `<button type="button" class="btn btn--primary btn--full month-card__story" data-action="story-open" data-year="${escAttr(s.year)}">Obejrzyj „Twój rok na korcie”</button>` : ''}
         ${yearly ? renderYearRanks(s) : ''}
         <div class="month-card__grid">
           ${tile(s.played, plCountLabel(s.played, { one: 'mecz', few: 'mecze', many: 'meczów' }))}
@@ -16361,7 +16365,7 @@ let paintedFirst = null;
 let hiddenSince = 0;
 const OUTDATED_TRY_KEY = 'badminton-update-try';
 function canRefreshQuietly() {
-  return document.visibilityState === 'visible' && !testMode && !newMatchOpen && !setPlayOpen && !openMatchId && !notifCenterOpen
+  return document.visibilityState === 'visible' && !window.BadmintonStory?.isOpen() && !testMode && !newMatchOpen && !setPlayOpen && !openMatchId && !notifCenterOpen
     && !isRefereeLinkSession() && !isSpectatorReadOnly() && !window.BadmintonScreen?.active()
     && !matches.some(m => m.status === 'active' && Date.now() - (m.updatedAt || m.createdAt || 0) < 6 * 3600000)
     && ![...document.querySelectorAll('input:not([type="hidden"]), textarea')].some(x => x.offsetParent && (x === document.activeElement || (x.value && x.type !== 'checkbox' && x.type !== 'radio' && x.type !== 'search')));
@@ -20512,6 +20516,7 @@ function sortPlayersForRanking(list, formatView = 'combined') {
 
 function renderStatsMenu() {
   return `
+    ${window.BadmintonStory?.banner('stats') || ''}
     <div class="menu-list">
       <button class="menu-card" data-stats-view="global" type="button">
         <div class="menu-card__icon">${STATS_GLOBAL_ICON}</div>
@@ -21150,6 +21155,7 @@ function renderMatches() {
     <div class="matches-page${newMatchOpen ? ' matches-page--form-open' : ''}${matchListSelectMode ? ' matches-page--select-mode' : ''}">
       ${tabs}
       <div class="matches-page__main">
+        ${newMatchOpen || matchListSelectMode ? '' : window.BadmintonStory?.banner('matches') || ''}
         ${renderMatchesToolbar()}
         <div class="match-list">${renderMatchListHtml(list)}</div>
       </div>
@@ -28543,6 +28549,7 @@ function markNewsSeen() {
 }
 
 function canShowTourHint() {
+  if (window.BadmintonStory?.isOpen()) return false;
   return appTourStep < 0 && !shotBtn?.hidden && !notifCenterOpen && !setPlayOpen && !newMatchOpen && !profileOpen && !needsPinSetup()
     && !document.querySelector('.pick-dialog, #app-confirm, #app-alert, #bug-report-root, #score-pick, .confirm-sheet, .tap-confirm');
 }
@@ -31562,7 +31569,7 @@ if (teamAvatarInput) {
  * a „wstecz” klika ten sam przycisk zamknięcia/strzałkę, którego użyłby użytkownik.
  */
 const BACK_OVERLAY_ACTIONS = [
-  'app-confirm-cancel', 'sound-close', 'fan-ways-close', 'fab-close', 'sub-close', 'sub-no', 'serve-change-no', 'test-mode-close', 'admin-unlock-close', 'admin-delete-pick-close', 'close-delete-account', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
+  'app-confirm-cancel', 'story-close', 'sound-close', 'fan-ways-close', 'fab-close', 'sub-close', 'sub-no', 'serve-change-no', 'test-mode-close', 'admin-unlock-close', 'admin-delete-pick-close', 'close-delete-account', 'time-close', 'court-edit-close', 'place-back', 'place-close', 'score-pick-close', 'close-bug-report', 'close-install-sheet', 'shot-select-cancel', 'shot-view-back', 'shot-gallery-close', 'close-invite-share', 'close-forgot-password', 'close-delete-account',
   'close-delete-player', 'close-delete-team', 'close-reset-stats', 'close-change-google',
   'close-login-settings', 'close-add-guest', 'cancel-guest', 'close-team-edit',
   'close-league-inapp-invite', 'close-plan-inapp-invite', 'plan-close-picker', 'h2h-close-picker', 'filter-close-picker',

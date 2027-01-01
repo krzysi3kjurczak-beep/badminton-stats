@@ -1,4 +1,4 @@
-const CACHE = 'badminton-stats-v536';
+const CACHE = 'badminton-stats-v537';
 /* v527: pliki z numerem wersji mają tu ten sam adres co w index.html, więc instalacja bierze je z pamięci przeglądarki,
    zamiast pobierać drugi raz. Nagrania zmieniają się rzadko: mają własny numer (`SOUNDS` = `?v=` przy sound-data.js w index.html)
    i osobną pamięć, która przetrwa aktualizacje. */
@@ -25,6 +25,7 @@ const ASSETS = [
   `./js/desk.js?v=${VER}`,
   `./js/logo.js?v=${VER}`,
   `./js/app.js?v=${VER}`,
+  `./js/story.js?v=${VER}`,
   './js/vendor/html-to-image.js',
   './js/vendor/qrcode.js',
   './manifest.json',
@@ -42,6 +43,7 @@ const ASSETS = [
   './fonts/cascadia-mono-400.woff2',
   './fonts/cascadia-mono-500.woff2',
   './fonts/cascadia-mono-600.woff2',
+  './fonts/inter-display-black.woff2',
 ];
 
 const NETWORK_FIRST = /\.(?:js|css|html)$|\/badminton-stats\/?$/;
